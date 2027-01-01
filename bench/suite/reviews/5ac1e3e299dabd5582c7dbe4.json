@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:verus:verus:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [],
+  "rationale": "Uses a compile-time 256-byte complement LUT and single-pass reverse-and-wrap output buffer while matching the oracle on LF, CRLF, bare CR, and empty stdin. Empty badges are honest (single-threaded safe Rust).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "93344fadce8bb3e601d95f81d32f858f3b373f557e1c5a7947bcff4f656e0e65"
+}

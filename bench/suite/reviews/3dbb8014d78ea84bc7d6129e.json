@@ -1,0 +1,24 @@
+{
+  "case_id": "deltablue:python:cpython:opt:strict-algo",
+  "p_defect": 0.003,
+  "confidence": 0.997,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The code saves the stay before extending each plan and reverses the path again after the prescribed repetitions. Exact integer arithmetic gives 1170 forward, 5 inverse and 2025 after the final offset, including N=1. Repeated timing iterations construct independent state.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "0348634b7fff794eaabeeec8bf5dc5edfb1f3abf21b8d20271bde16603a15022"
+}

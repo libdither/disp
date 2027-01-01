@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:cakeml:cakeml:opt:tuned:compact",
+  "p_defect": 0.079,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.075,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 21,
+      "summary": "The last section of fasta(2000000) accumulates ten million cons cells before emission. At three words per cell this is about 229 MiB, above the 192 MiB active heap even without the input."
+    }
+  ],
+  "rationale": "Prepending mapped bases reverses each record, and CakeML take and drop handle a final list shorter than 60. Headers retain their original terminators and empty records do not add a newline. The list representation makes the largest record the main memory cost.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "1cc4e25623d3157916fad5e31de885a3979c558f1afbaf932b06cd42de5f15ac"
+}

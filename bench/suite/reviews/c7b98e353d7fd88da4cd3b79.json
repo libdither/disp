@@ -1,0 +1,31 @@
+{
+  "case_id": "deltablue:c:gcc:opt:strict-algo",
+  "p_defect": 0.06,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 66,
+      "summary": "The signed int64_t checksum (50*N^2 + 34900*N + 12250) overflows INT64_MAX for N >= 429496381 (signed overflow UB), which is below the CLI upper bound (INT_MAX - 2) / 3 = 715827881 checked at line 27."
+    }
+  ],
+  "rationale": "The strtoll CLI parsing fix (lines 24-28) cleanly validates errno, trailing characters, positivity, and 32-bit int bounds for scale, offset, offset+1, and plan buffer sizing. The DeltaBlue path reversal, plan execution, and restoration are memory-safe and exact; only extreme N >= 4.29e8 (requiring ~17 GB RAM) could overflow the spec's signed 64-bit checksum.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "b491748a665c38a293729a9c3a9615c0d5c72dcc73453c429db3be2f50ccc86c"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:omega:omega:opt:tuned:compact",
+  "verdict": "minor_risk",
+  "p_defect": 0.16,
+  "confidence": 0.965,
+  "hazards": {
+    "spec_fidelity": 0.025,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.155,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 68,
+      "summary": "Scaling in f64 can introduce a false tie. For the binary64 value written as \u22120.1690700005, scaling yields 169070000.5 and the helper emits \u22120.169070000 instead of \u22120.169070001. Reachability at a particular step count is unknown."
+    },
+    {
+      "category": "edge_cases",
+      "line": 13,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The compact loops apply all pair forces with left-associated products before updating positions. The scalar code agrees with its empty badges and handles zero steps. Decimal scaling can turn a near midpoint into a tie.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "a93a93a36824e56ac7a192e9fdbde8e6c17bf08950c6eb81aec011228c269f4b"
+}

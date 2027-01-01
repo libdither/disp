@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:omega:omega:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 139,
+      "summary": "Silently returns `(0, 0)` for `n > 32u64` due to `[u64; 32]` stack arrays (computationally unreachable); `count_flips_fast` scalar-`k` reversal and `perm1[k] == 0` 1-flip shortcut are mathematically exact, and badges `[]` are honest."
+    }
+  ],
+  "rationale": "Carries `perm[0]` in scalar `k`, writes `perm[k] = k` while reversing `perm[1..k-1]`, and fast-paths `perm1[k] == 0` to 1 flip, which is algebraically identical to full prefix reversal on every permutation. Single-threaded, safe Omega with honest empty badges and only an unreachable `N > 32` cap.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "7cc814fb100b42aaef877285d15080815f9f7c876aa5098dbbc0db531331f708"
+}

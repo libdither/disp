@@ -1,0 +1,43 @@
+{
+  "case_id": "spectralnorm:omega:omega:opt:tuned:compact",
+  "verdict": "minor_risk",
+  "p_defect": 0.14,
+  "confidence": 0.965,
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.135,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 38,
+      "summary": "The binary64 value written as 1.2742200035 scales to a false tie and prints 1.274220004 instead of 1.274220003. This illustrates the formatter risk without establishing a reachable N."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 22,
+      "summary": "At N=2^31+1 the last diagonal has i+j=2^32. The triangular product wraps before halving, producing a different denominator. This is far beyond feasible matrix workloads."
+    },
+    {
+      "category": "edge_cases",
+      "line": 11,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The transpose flag exchanges the indices and each power iteration uses four distinct input-to-output passes in the right order. The positive result needs no sign handling and the scalar implementation needs no badges. Scaling before rounding and the triangular product have finite-width limits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "48d3350975c662a197f411da7e6dc2e9d3ac2da2b39fe116dfebafbef2dde4d8"
+}

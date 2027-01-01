@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Word64 conversion wraps the state and checksum products, and the shifts and masks select the oracle fields. Detach and push preserve both sentinel links, including a singleton, and a new key cannot be the linked eviction victim. The final traversal mixes keys and low 32-bit values in MRU order.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "cb299ab56866188aae6d4b5dcbd7518e8869b98ad1966de513478e72e3789744"
+}

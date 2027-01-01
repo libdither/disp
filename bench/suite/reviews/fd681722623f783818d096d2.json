@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:verus:verus:opt:tuned:compact",
+  "p_defect": 0.017,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.016,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "The section lengths use usize products and 5*n exceeds the type above usize::MAX/5, outside practical output sizes."
+    }
+  ],
+  "rationale": "Both integer threshold lists agree with the oracle over all 139968 possible states, and the largest LCG intermediate is 542681632. The exact ALU, 60-column wrapping and shared seed are preserved using ordinary safe scalar code consistent with empty badges.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "e45e7f9aed22a20a8141acfd42323b4a66c71677148d712073baf7cc4b5397c7"
+}

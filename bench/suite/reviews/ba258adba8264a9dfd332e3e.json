@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.026,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.024,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 16,
+      "summary": "A second input-sized array is allocated while the raw input remains live. At fasta(10000000) these two payloads alone exceed 192 MiB."
+    }
+  ],
+  "rationale": "The header scan preserves CRLF, bare CR, LF and an unterminated final header. Both complement alphabets match the oracle and the reverse index stays within the populated part of the sequence buffer. Empty sequences emit nothing and full lines have a separate newline slot.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "d46f4b9e6c364f4f23a953a994bb8d9cf2174381fce6f1afa4d50a13a81c907c"
+}

@@ -1,0 +1,43 @@
+{
+  "case_id": "fasta:verus:verus:verified:verified",
+  "p_defect": 0.18,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.38
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 127,
+      "summary": "`fill_random_line` only ensures `next_seed < IM` and `byte_in_table(final(line)[j], chars@)`, without proving that each emitted byte equals `cdf_lookup` of the iterated LCG state; similarly `fill_repeat_line` (line 168) does not specify `next_pos == (pos + m) % k`."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 225,
+      "summary": "Outer section drivers `repeat_fasta`, `random_fasta`, and `main` (lines 225-300) sit outside `verus!`, leaving section ordering, `2*n`/`3*n`/`5*n` bounds, ALU wrap setup, and seed chaining unverified."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 86,
+      "summary": "`build_iub_table` and `build_hs_table` hardcode integer thresholds and prove only monotonicity/length, without proving exact table contents or equivalence to the spec's floating-point probabilities."
+    }
+  ],
+  "rationale": "Zero `assume`/`admit`/`external_body`/`unsafe`, and the verified per-line kernels (`next_lcg`, `select_base`, `fill_random_line`, `fill_repeat_line`, `line_chunk_len`) are directly called at runtime with exact oracle byte parity. Proof completeness is partial because outer section orchestration is unverified and `fill_random_line` only proves membership rather than functional LCG sequence equality.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "fasta",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "d071883126c60ae11261fd6019e45e1b6b57c6cf9f226e3def8eabde47cb8634"
+}

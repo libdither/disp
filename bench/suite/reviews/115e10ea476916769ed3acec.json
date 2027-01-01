@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:verus:verus:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [],
+  "rationale": "Compact single-threaded safe implementation using the exact CLBG permutation schedule, slice reversal, and `copy_within` rotation. Empty badges are honest and edge cases N<=1 match the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "3e4cd53e21d08e192470e62ffe77e01127a4e4f716fcd811dcff405b2d094041"
+}

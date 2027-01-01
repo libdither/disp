@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:cakeml:cakeml:opt:tuned:compact",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The fold applies each impulse in order, multiplying displacement by mass first, and reversing its accumulator restores the remaining body order. A completed body can move immediately because later pairs exclude it. The constants match and the exact remainder test rounds the scaled energy to nearest with ties to even.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "d73337b4fdc6295b5c20e2718bd32074be80b6637e0ccac023b08c16e07ff119"
+}

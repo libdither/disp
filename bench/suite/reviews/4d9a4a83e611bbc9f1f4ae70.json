@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:omega:omega:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 264,
+      "summary": "Section counts `n *% 2/3/5` (lines 258, 261, 264) wrap at `n > u64::MAX / 5`, LUT allocation failure silently exits 0 (line 277), and `write_stdout_bytes` errors are ignored (line 59); badges `[]` are honest."
+    }
+  ],
+  "rationale": "Pre-extends the ALU to 347 bytes (verified byte-exact against `ALU + ALU[:60]`) and writes directly into the 64 KiB `OutBuf` with `FLUSH_LIMIT = 65400` leaving 136 bytes of headroom for each 61-byte line. Exact byte parity with the oracle and honest empty badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "cc7136c2d8b90b706f112466638defb330b21df268e4aaa237129a3d86cdc1c2"
+}

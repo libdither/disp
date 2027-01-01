@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:omega:omega:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 143,
+      "summary": "`print_f64_9` multiplies `rem * 1000000000.0` in `f64` before half-to-even rounding (lines 143-149), creating a rare double-rounding edge case near exact `x.xxxxxxxxx5` halfway points (and `N = 0` formats `NaN` as `0.000000000`, outside the `N >= 1` contract)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 46,
+      "summary": "`(s *% (s +% 1u64)) >>% 1u64` overflows `u64` only for `N >= 2^31 + 1` (unreachable in RAM), and OOM in `allocate` (line 290) silently exits 0."
+    }
+  ],
+  "rationale": "Computes `eval_a(i, j) * u[j]` (`(1.0 / denom) * u[j]`) in exact IEEE-754 `f64` order matching `oracle.py` across 10 power iterations with static termination proofs and linear buffer cleanup. Only the `rem * 1e9` double-rounding edge case in `print_f64_9` and unreachable `N >= 2^31` wrapping remain.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "d5a7ae13b20344689d41670ed43fb595abfad7da68bf62f0b0ecc4f4fc9fb76d"
+}

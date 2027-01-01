@@ -1,0 +1,24 @@
+{
+  "case_id": "merkletrees:blood:blood:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Postorder construction keeps integer child indices across vector growth and finishes before the independent verification walk. No internal right child can occupy slot zero, so the sentinel works even when the first left leaf has index zero. Both mix multiplications wrap and the complementary shift counts implement the specified rotation.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "021ae079721e4a4f7f8966c0500bfcf84c42c1ad1249190c554e797ac22ec2b8"
+}

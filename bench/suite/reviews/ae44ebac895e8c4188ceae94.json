@@ -1,0 +1,43 @@
+{
+  "case_id": "merkletrees:omega:omega:opt:strict-algo",
+  "verdict": "likely_buggy",
+  "p_defect": 0.995,
+  "confidence": 0.998,
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.995,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 311,
+      "summary": "At depth 32 the root index is 2^33\u22122. Narrowing to u32 selects leaf 2^32\u22122, so verification returns 1 while the printed hash comes from the true root."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 110,
+      "summary": "At depth 32 internal links can collide with the NONE sentinel or wrap into the leaf range. Slice guards cannot detect these valid-looking low indices."
+    },
+    {
+      "category": "edge_cases",
+      "line": 44,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "Bottom-up pairing materializes the correct order of leaves and uses the required wrapping mix and rotate operations. A separate traversal checks internal hashes, including a correct single-leaf base case. Verification and hashing address different nodes once the root index overflows.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "02a33d9729f52adfe68ac640876cdabe55e0a90e99b0e373a8501380e68c22bd"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:blood:blood:opt:tuned:fast",
+  "p_defect": 0.18,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 13,
+      "summary": "Computes x / denom (one IEEE-754 rounding) instead of (1.0 / denom) * x (two roundings as in oracle.py), causing ULP-level divergence on 34/199 sizes in N=1..199 (including N=10) with potential 9th-decimal mismatch near tie boundaries."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "Maintains integer matrix denominators incrementally in f64 (row * (row + 1.0) * 0.5 + 1.0 and denom += step), which loses exact integer representation once denom > 2^53 (N > ~6.7e7, beyond practical O(N^2) runtime)."
+    }
+  ],
+  "rationale": "The algebraic strength reduction for adjacent matrix denominators is exact for both normal and transposed passes up to 2^53 and badges are honestly empty, but dividing x / denom directly instead of multiplying by 1.0 / denom introduces ULP-level floating-point divergence relative to oracle.py.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "a492eb11cba4ef33903df4e680a261e911b08ef62d5ea77b42000fd3cbfc123c"
+}

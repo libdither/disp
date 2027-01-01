@@ -1,0 +1,31 @@
+{
+  "case_id": "verify_lcp:lean4:lean:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 80,
+      "summary": "On verification failure `solve` returns `\"invalid rank\"` or `\"invalid suffix order or LCP\"` (L84) and prints it with exit status 0 instead of exiting non-zero; `n = 0` is also accepted via `toNat?` (L91)."
+    }
+  ],
+  "rationale": "As a `strict-algo` implementation, the Lean 4 code accurately implements the `UInt32` LCG generator, stable two-pass counting sort (`sortByRank`), prefix doubling (`suffixArray`, where `[:n]` always exceeds the required `<= ceil(log2 n) + 1` rounds for `n >= 1`), Kasai's algorithm with explicit `sa.size - max i j` bound, linear verification (`validPair`), and overflow-free `Nat` hash and sum.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "6a7080d73f10457b6f94c91a2fad26f1b7589b8ab9cba6bb33f3bd151219daac"
+}

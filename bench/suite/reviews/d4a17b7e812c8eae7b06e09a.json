@@ -1,0 +1,37 @@
+{
+  "case_id": "binarytrees:omega:omega:opt:tuned:fast",
+  "p_defect": 0.14,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.2,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 98,
+      "summary": "Child indices use `narrow_u64_to_u32_wrapping` (lines 98-99), wrapping and colliding with `NONE = 0xFFFFFFFFu32` at `stretch_depth >= 31` (`N >= 30`)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 168,
+      "summary": "Wrapping shifts `(1u64 <<% depth <<% 1u64) -% 1u64` (lines 167-168, 186-187, 227) overflow at `N >= 62`; `build_only` returns `0` on resize failure (line 172), silently emitting `check: 0`. Badges `[]` are honest (single-threaded, safe Omega)."
+    }
+  ],
+  "rationale": "Contiguous heap-indexed `Node` slice construction with a 64-entry DFS stack and `fuel = total` produces exact CLBG counts for all reachable depths (`N <= 29`), with honest empty badges. Large-N `u32` index wraparound (`N >= 30`) and wrapping shifts (`N >= 62`) silently corrupt counts instead of failing.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "67d75ff67b995aa8b1ac842bba768e6e7c6c870ec4e8fad0e2631bbe6886cced"
+}

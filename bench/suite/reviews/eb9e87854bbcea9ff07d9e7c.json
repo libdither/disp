@@ -1,0 +1,43 @@
+{
+  "case_id": "verify_lcp:lean4:lean:verified:verified",
+  "p_defect": 0.3,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.56
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 5,
+      "summary": "Formal verification is restricted to `validPair` (3-line `decide` over 10 scalar `Nat`s, L1-3) and `validPair_sound` (4-line `of_decide_eq_true` + `omega` unpacking, L5-10); `validPair_sound` is never composed into any theorem over `text`/`sa`/`rank`/`lcp`, leaving `sortByRank` (L12), `suffixArray` (L30), `kasai` (L50), `solve` (L66), and global SA/LCP verifier soundness completely unproved."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 15,
+      "summary": "Array bounds safety is not verified anywhere in the runtime: `sortByRank`, `suffixArray`, `kasai`, and `solve` rely on panicking `!` indexing/mutation (`rank[i + shift]!`, `counts[key]!`, `text[i + k]!`, etc. across L15-83) rather than statically proved `Fin` indices."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 80,
+      "summary": "Verification failure returns an error string printed with exit code 0 (L80, L84), and `n = 0` is accepted without error (L91)."
+    }
+  ],
+  "rationale": "The executable algorithm is sound, overflow-free (`Nat` + `UInt32` LCG), zero-`sorry`/zero-`axiom`, and invokes `validPair` directly at runtime (L83). On the verified track, however, proof coverage is minimal: `validPair_sound` only unpacks `decide` on scalar `Nat` arguments without proving array bounds safety, `suffixArray`/`kasai` correctness, or the global theorem that the linear pass guarantees a valid sorted suffix array and LCP bounds.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "verify_lcp",
+  "track": "verified",
+  "backend": "lean",
+  "profile": "verified",
+  "source_sha256": "6a7080d73f10457b6f94c91a2fad26f1b7589b8ab9cba6bb33f3bd151219daac"
+}

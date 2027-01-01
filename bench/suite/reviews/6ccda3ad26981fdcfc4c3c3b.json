@@ -1,0 +1,49 @@
+{
+  "case_id": "spectralnorm:verus:verus:verified:verified",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.79,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.999
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 99,
+      "summary": "The Verus block ends before reciprocal conversion, matrix products, power iteration, dot products, square root and formatting. The injectivity proof at line 24 has no caller in this computation."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 65,
+      "summary": "The unit and zero vector builders only promise lengths. Neither contract proves the initial element values used by the iteration."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 140,
+      "summary": "The wrapper accepts N=1000000 although both builders require N < 1000000. N above that also permits denominator indices outside the proved range."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 59,
+      "summary": "Once outside the preconditions, i=j=2147483648 makes the checked u64 product overflow before division by two."
+    }
+  ],
+  "rationale": "The executed denominator is specified exactly within its bounds, and the floating-point loops appear faithful by inspection. The standalone injectivity lemma does not verify the runtime matrix products or the printed norm.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "spectralnorm",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "f5b09563d59a0f7fda4dc884b661a4dcb09f1e15f27932cea3360f82eb7c9351"
+}

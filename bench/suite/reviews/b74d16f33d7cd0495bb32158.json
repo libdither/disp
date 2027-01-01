@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:cakeml:cakeml:opt:tuned:compact",
+  "p_defect": 0.008,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The diagonal includes the constant one, and the selected row or column supplies the remaining offset. The nineteenth application yields the final v and the twentieth yields u, with forward accumulation in both products. For positive N the norm has one integer digit, including 1 at N=1, so splitting the ties-to-even rounded string is valid.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "7ad571c7a4fe4ed3bbb425d7f1c5bddb5df9b911d3a0cb2db1e9e28d9b28ec70"
+}

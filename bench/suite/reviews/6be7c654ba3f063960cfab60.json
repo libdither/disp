@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:omega:omega:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 49,
+      "summary": "`parse_u64` wraps silently via `*%`/`+%` if `argv[1]` exceeds `u64::MAX`; all cache operations, eviction logic, FNV-1a checksums, and 128-byte output formatting are exact."
+    }
+  ],
+  "rationale": "Implements the exact O(1) 512-key direct table and 256-node doubly-linked recency list on the stack with zero heap allocations, exact LCG/FNV-1a constants, proper 1-element and full-capacity eviction handling, and lowercase 16-hex formatting. No semantic or memory bugs found.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "f61346fd261e32bb3f4b3b73182b883c35d3b84325258541c724866c3eff25d3"
+}

@@ -1,0 +1,49 @@
+{
+  "case_id": "fasta:verus:verus:verified:verified",
+  "p_defect": 0.997,
+  "confidence": 0.997,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.017,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.997
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 143,
+      "summary": "fill_random_line guarantees membership, length, newline and a bounded seed. It does not relate each byte or the returned seed to the m successive LCG states."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 90,
+      "summary": "Both table contracts constrain lengths and monotonicity without fixing the symbols or cutoffs to the reference probabilities."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 181,
+      "summary": "Repeat bytes are specified for this slice, but next_pos need only be in range. The chunk contract also permits short lines and the section loops at lines 235 and 256 are outside Verus."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 295,
+      "summary": "The wrapper has no bound for the checked 5 * n section length."
+    }
+  ],
+  "rationale": "The running program calls the proved LCG and selector, and the concrete thresholds match every oracle seed. The contracts do not compose into a proof of the generated stream or of seed continuity between sections.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "fasta",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "d071883126c60ae11261fd6019e45e1b6b57c6cf9f226e3def8eabde47cb8634"
+}

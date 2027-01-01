@@ -1,0 +1,31 @@
+{
+  "case_id": "coro:blood:blood:opt:strict-algo",
+  "p_defect": 0.24,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.24,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 10,
+      "summary": "Stores Filter { prime } in a flat contiguous Vec and scans sequentially (stage += 1) instead of linking heap/arena filter stages via explicit next references or chained closures/streams as specified for coro strict-algo."
+    }
+  ],
+  "rationale": "Output is exact for all N >= 0 (including N = 0 producing empty stdout), uses safe checked u64 arithmetic, and correctly omits any sqrt trial-division shortcut. The main risk is strict-algo structural fidelity: using a flat contiguous array scan rather than a linked stage chain or chained stream.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "35c0c4b68bb361928221fb942a7a62c6529454cbe7186e362461d9c407769d2c"
+}

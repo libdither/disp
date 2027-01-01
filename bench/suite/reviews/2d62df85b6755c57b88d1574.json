@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:blood:blood:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Faithfully allocates recursive enum Tree nodes and traverses them recursively with exact CLBG depths, iteration counts, long-lived tree lifetime, and tab-separated formatting. All arithmetic and shifts are 64-bit checked (only trapping at unreachable depths >= 64 well beyond memory limits) and there is no unsafe code, FFI, or closed-form shortcut.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "2afd7dd05b84524e61202be1d1a38d34e142062d359fa38f1fb0a81d41e3d0a0"
+}

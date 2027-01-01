@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:verus:verus:opt:tuned:compact",
+  "p_defect": 0.026,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.024,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "The u64 sum at depth 4 exceeds its range at N=60, beyond feasible boxed trees. The u32 stretch increment also overflows for u32::MAX."
+    }
+  ],
+  "rationale": "The temporary stretch tree drops at the end of its print statement, and the loop sums separate recursive constructions. The N=0 floor and odd final depth are correct, and the empty badges fit serial safe Rust.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "9cc44d093c60820ec8479580a2842ff38f111cb96819504d0e8c381af49cf1f2"
+}

@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Starting at k=1 accounts for the oracle's increment before each term. Both extraction divisions use the updated values and a positive denominator, and the signed accumulator uses arbitrary-precision integers. The final line needs no spaces at a multiple of ten and is padded to width ten otherwise.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "8eaab747ebf4bef9a7b022dbcf7ea591e9d8b24f469e70043c2d0bd1ec8051b4"
+}

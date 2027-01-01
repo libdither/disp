@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:blood:blood:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Semantically identical to the strict-algo binarytrees implementation using recursive enum allocation and traversal with exact output formatting. The empty badges list is honest because no arena reuse, parallelism, SIMD, unsafe code, or FFI is used.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "cbd088c3c96ab5355a7dcc62c95283cf75b153ac130d7ba43f69aa8b7b24771f"
+}

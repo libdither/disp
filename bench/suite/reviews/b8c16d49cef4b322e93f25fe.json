@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.035,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1] instead of defaulting to 10."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 5,
+      "summary": "build terminates only at d = 1 without a d <= 0 base case; safe at all current call sites because deepest = max n 6 >= 6 and levels starts at 4, but would infinitely recurse if called with d = 0."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 17,
+      "summary": "Under CML_HEAP_SIZE=384 MiB (~192 MiB live in the copying GC), building the stretch tree at depth deepest+1 exhausts heap space once N >= 22."
+    }
+  ],
+  "rationale": "Unrolls the depth-1 base case (Branch Leaf Leaf / check => 3) in pure safe CakeML with honest badges=[] and exact CLBG output parity across all N >= 0. Remaining risks are limited to unchecked CLI parsing, the d = 1 base-case precondition, and the fixed 384 MiB heap ceiling.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "a35b14ee2c2f4aa40b9c553c3515191e019eeba496feb22819f286d50b03242f"
+}

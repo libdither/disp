@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:blood:blood:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 26,
+      "summary": "Hand-written parser intentionally handles only the unescaped ASCII, non-negative u64, whitespace-free JSON subset produced by generate(n) and relies on Blood's checked indexing if given truncated input."
+    }
+  ],
+  "rationale": "Generates the exact compact JSON schema, parses it into a recursive Value AST preserving object key order via a hand-written recursive-descent parser (no built-in JSON library), walks and re-serializes canonically, asserts exact byte-for-byte roundtrip equality, and hashes with @overflow(wrap) 64-bit FNV-1a. Handles N = 0 and larger N cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "31fcb74a6c949c09e9c1cabef3b37b94737c94cfd20017926f0971b61ba0f752"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:verus:verus:opt:tuned:par",
+  "p_defect": 0.04,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.02,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 108,
+      "summary": "Fixed stack arrays `[0usize; 20]` (lines 8-11) and `fact = [1u64; 21]` (line 107) panic out-of-bounds and overflow `u64` if `n > 20`, though N > 20 is computationally unreachable."
+    }
+  ],
+  "rationale": "Parallel factorial-chunk unranking matches the CLBG permutation order and parity, the inner flip loop correctly tracks `k` as logical `perm[0]` without copying when `perm1[k] == 0`, and `['par']` badge is honest. Only bound is the fixed `n <= 20` buffer limit.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "faa660285fac8153c5403a16f560e0cc758a63da02346e26cc205a53ce02675e"
+}

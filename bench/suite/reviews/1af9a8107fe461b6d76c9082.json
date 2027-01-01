@@ -1,0 +1,31 @@
+{
+  "case_id": "binarytrees:verus:verus:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 63,
+      "summary": "Left shift `1u64 << (max_depth - depth + min_depth)` panics on overflow for N >= 64 (and `max_depth + 1` overflows at u32::MAX), though tree memory is exhausted far earlier."
+    }
+  ],
+  "rationale": "Allocates and recursively traverses boxed binary trees in exact CLBG order, drops the stretch tree before building the long-lived tree, and matches exact tab-separated output formatting. `#![forbid(unsafe_code)]` eliminates memory UB, and integer overflow at N >= 64 is unreachable in RAM.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "3d934f700fc92196b885ed3049006d73041ca021b523f2c880e4375c33b928d7"
+}

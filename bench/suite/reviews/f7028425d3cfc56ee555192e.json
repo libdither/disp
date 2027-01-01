@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1]."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 19,
+      "summary": "emit terminates on start = length rather than start >= length, so an out-of-contract negative N causes an infinite loop."
+    }
+  ],
+  "rationale": "Verified all 15 IUB and 4 Homo sapiens integer cutoffs against oracle.py's exact IEEE-754 cumulative probability thresholds and verified the 287-byte ALU string byte-for-byte. 60-byte line buffering handles N=0, multiples of 60, and partial final lines cleanly with exact LCG state continuity.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "d3240f94feab718a6714ea9a42c6fcffd6c785553e3daba778cabd0c2a06b7e1"
+}

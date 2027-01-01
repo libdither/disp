@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:verus:verus:opt:tuned:par",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.995,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.999,
+    "concurrency_determinism": 0.002,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 109,
+      "summary": "At N=21 the checked multiplication for 21! exceeds u64 and the factorial array has no slot 21. The CLI accepts 21 and fails before enumeration."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 8,
+      "summary": "The worker arrays hold only 20 elements, so widening the factorial alone would still leave perm1[20] out of bounds."
+    }
+  ],
+  "rationale": "For N through 20 the factoradic rotations initialize each chunk in oracle order, and the implicit first element in the flip loop preserves the count. Chunk parity uses the global index and the par badge is accurate. N=21 fails during setup.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "faa660285fac8153c5403a16f560e0cc758a63da02346e26cc205a53ce02675e"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.044,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.042,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 30,
+      "summary": "At depth 23 the 8,388,607 internal nodes alone need about 256 MiB for headers and three fields, beyond the 192 MiB active heap even before storing leaves."
+    }
+  ],
+  "rationale": "Rotating right by 47 is equivalent to rotating left by 17, and both multiplications wrap when converted back to Word64. The root is fully constructed before a separate traversal checks each internal hash and propagates failures. Depth zero yields the salted leaf and a count of one.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "4795ca88a32f45defde7158eece01859ec4c465a0140ad24bb7cb210af73db88"
+}

@@ -1,3 +1,5 @@
+#include <errno.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,8 +13,14 @@ static void sort_by(int n, int *order, int *out, int *rank, int shift, int *coun
 }
 
 int main(int argc, char **argv) {
-    int n = argc > 1 ? atoi(argv[1]) : 256;
-    if (n < 1 || n > 10000000) return 1;
+    int n = 256;
+    if (argc > 1) {
+        errno = 0;
+        char *end = NULL;
+        long long parsed = strtoll(argv[1], &end, 10);
+        if (errno != 0 || end == argv[1] || *end != '\0' || parsed < 1 || parsed > (INT_MAX - 5) / 2) return 1;
+        n = (int)parsed;
+    }
     int *text = calloc(2*n+1, sizeof(int)), *rank = calloc(2*n+1, sizeof(int));
     int *next = calloc(2*n+1, sizeof(int)), *counts = calloc(n+5, sizeof(int));
     int *sa = calloc(n, sizeof(int)), *tmp = calloc(n, sizeof(int)), *lcp = calloc(n, sizeof(int));

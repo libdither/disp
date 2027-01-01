@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.035,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1], and out-of-contract N <= 0 raises Subscript (N < 0) or feeds NaN into fixed (N = 0)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "Accumulating row denominators via repeated Double addition (add denom delta) is bit-exact for all denominators <= 2^53 (N <= 6.7e7) and would drift only at unreachable matrix sizes."
+    }
+  ],
+  "rationale": "Exploits the constant second-difference recurrence of matrix denominators in both A and A^T (verified bit-identical to oracle.py across all practical N), with exact left-to-right IEEE-754 Double accumulation and exact half-to-even %.9f formatting. Pure safe CakeML with honest badges=[] and only minor CLI/non-positive-N edge cases.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "f51e4d1567e91ae599a927e28276232722a909e4cd602635318687ebf1b4e35e"
+}

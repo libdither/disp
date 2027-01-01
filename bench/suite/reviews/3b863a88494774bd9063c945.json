@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:verus:verus:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [],
+  "rationale": "Exact CLBG ALU constant (287 bytes), LCG constants, and IEEE-754 f64 cumulative probability selection matching the oracle byte-for-byte. Uses a Verus-verified `next_lcg` and safe single-threaded buffered I/O.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "0ad877f4cec87b60f935b07313e3074820745be92708242276da09461de346f8"
+}

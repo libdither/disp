@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:omega:omega:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 72,
+      "summary": "Section lengths `n *% 2u64`, `n *% 3u64`, `n *% 5u64` (lines 68, 70, 72) wrap silently at `n > u64::MAX / 5`, and `write_stdout_bytes` errors are ignored (line 20); badges `[]` are honest."
+    }
+  ],
+  "rationale": "Zero-heap stack-buffered implementation using the exact left-to-right cumulative `f64` sum (`mkc`) and `r < ps[i]` scan (`pick`), which is bit-for-bit equivalent to `oracle.py`'s LUT for every PRNG state in `0..139967`. Badges `[]` are honest and all termination/bounds checks are statically verified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "f33777fbfc3fad7ca11316689d74c6c24965ec9440d1a6f6c3205fbca22d4b99"
+}

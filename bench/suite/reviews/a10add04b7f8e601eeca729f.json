@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The 287 ALU bytes and both sets of integer cutoffs match the oracle at every probability boundary. The updated seed is shared between the random sections. The 61-byte line buffer has room for the newline even at exactly 60 bases.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "d3240f94feab718a6714ea9a42c6fcffd6c785553e3daba778cabd0c2a06b7e1"
+}

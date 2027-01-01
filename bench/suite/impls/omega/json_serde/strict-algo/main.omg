@@ -791,6 +791,26 @@ machine append_hex16(out: @mutable |db|::DynamicBuffer<u8>, v: u64, i: u64)
     }
 }
 
+machine bytes_equal(a: @[u8], b: @[u8], i: u64) -> bool8
+    requires i <= a.length
+    terminates by a.length - i
+    reaches none {
+    transition a.length != b.length {
+        true -> false,
+        false -> {
+            transition i < a.length {
+                false -> true,
+                true -> {
+                    transition a[i] == b[i] {
+                        false -> false,
+                        true -> bytes_equal(a, b, i + 1u64)
+                    }
+                }
+            }
+        }
+    }
+}
+
 machine run_json_serde(
     raw: @mutable |db|::DynamicBuffer<u8>,
     nodes: @mutable |db|::DynamicBuffer<JsonNode>,
@@ -809,18 +829,23 @@ machine run_json_serde(
     let wr: WalkRes = walk_ast(nodes_s, wstk, root);
     serialize_ast(raw_s, nodes_s, sstk, wstk, out, root);
     let out_s: @[u8] = |db|::as_slice::<u8>(@($out));
-    let ser_len: u64 = out_s.length;
-    let h: u64 = fnv1a_64(out_s, 0u64, FNV_OFFSET);
-    |db|::clear::<u8>(out);
-    append_u64(out, ser_len);
-    _ = |db|::push_in_place::<u8>(out, 32u8);
-    append_u64(out, wr.nodes);
-    _ = |db|::push_in_place::<u8>(out, 32u8);
-    append_i64(out, wr.int_sum);
-    _ = |db|::push_in_place::<u8>(out, 32u8);
-    append_hex16(out, h, 0u64);
-    _ = |db|::push_in_place::<u8>(out, 10u8);
-    _ = |console|::Console::write_stdout_bytes(|db|::as_slice::<u8>(@($out)));
+    transition bytes_equal(raw_s, out_s, 0u64) {
+        false -> {},
+        true -> {
+            let ser_len: u64 = out_s.length;
+            let h: u64 = fnv1a_64(out_s, 0u64, FNV_OFFSET);
+            |db|::clear::<u8>(out);
+            append_u64(out, ser_len);
+            _ = |db|::push_in_place::<u8>(out, 32u8);
+            append_u64(out, wr.nodes);
+            _ = |db|::push_in_place::<u8>(out, 32u8);
+            append_i64(out, wr.int_sum);
+            _ = |db|::push_in_place::<u8>(out, 32u8);
+            append_hex16(out, h, 0u64);
+            _ = |db|::push_in_place::<u8>(out, 10u8);
+            _ = |console|::Console::write_stdout_bytes(|db|::as_slice::<u8>(@($out)));
+        }
+    }
 }
 
 public machine main()

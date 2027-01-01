@@ -1,0 +1,31 @@
+{
+  "case_id": "merkletrees:blood:blood:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 20,
+      "summary": "Uses checked u64 index * 2 and index * 2 + 1 instead of wrapping idx << 1; could trap only at depth >= 64, which is unreachable due to 2^(D+1)-1 node materialization memory."
+    }
+  ],
+  "rationale": "Materializes the full binary Merkle tree in a post-order Vec<Node> before running a separate recursive verification pass, using exact SplitMix64 constants with @overflow(wrap) and exact 17-bit left rotation. The leaf check node.right == 0 is sound for all D >= 0 because post-order internal nodes always have right >= 1.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "merkletrees",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "021ae079721e4a4f7f8966c0500bfcf84c42c1ad1249190c554e797ac22ec2b8"
+}

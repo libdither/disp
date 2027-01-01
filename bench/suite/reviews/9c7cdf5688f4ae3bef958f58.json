@@ -1,0 +1,43 @@
+{
+  "case_id": "binarytrees:omega:omega:opt:tuned:fast",
+  "verdict": "likely_buggy",
+  "p_defect": 0.98,
+  "confidence": 0.99,
+  "hazards": {
+    "spec_fidelity": 0.97,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 98,
+      "summary": "At N=31 the depth-32 stretch tree needs 2^33\u22121 nodes. Wrapping child indices into u32 collides with NONE at 2^32\u22121 and then aliases earlier nodes."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 172,
+      "summary": "A failed stretch resize returns a zero check, which run_bt formats like a successful traversal. The long-lived build result is also discarded at line 258."
+    },
+    {
+      "category": "edge_cases",
+      "line": 24,
+      "severity": "low",
+      "summary": "The digit-only parser reads +7 as zero, although the oracle accepts it as 7. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "Heap filling and bounded stack traversal agree with the oracle for representable trees. The scalar optimization requires no special badges, but the fuel bound cannot repair corrupted links.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "67d75ff67b995aa8b1ac842bba768e6e7c6c870ec4e8fad0e2631bbe6886cced"
+}

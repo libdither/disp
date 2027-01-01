@@ -3,3 +3,8 @@ sources = ["main.omg"]
 tracks = ["verified"]
 badges = []
 is_verified_source = true
+
+[negative_mutation]
+file = "main.omg"
+find = "        65u8 -> 84u8,"
+replace = "        65u8 -> 67u8,"

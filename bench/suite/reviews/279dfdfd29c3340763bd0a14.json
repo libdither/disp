@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:verus:verus:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The direct index and doubly linked list handle empty insertion, existing heads, tail promotion and full-cache slot reuse. The generator, get checksums and final head-to-tail fold use the specified wrapping arithmetic, while each counter is bounded by the operation count.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "9d32766b3c5ce023e0fb775e8e015ef2bfbcde66bddeaddc23d48a9b3e739ef6"
+}

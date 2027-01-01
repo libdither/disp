@@ -1,0 +1,31 @@
+{
+  "case_id": "lru:omega:omega:opt:strict-algo",
+  "verdict": "clean",
+  "p_defect": 0.035,
+  "confidence": 0.99,
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "line": 49,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The table sentinel is outside the slot range, fresh nodes are initialized before linking and eviction removes the old mapping before reusing the tail. Get and put transitions preserve MRU order, and the wrapping generator, hit/miss mixing and final 16-digit hash match the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "f61346fd261e32bb3f4b3b73182b883c35d3b84325258541c724866c3eff25d3"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "helloworld:omega:omega:verified:verified",
+  "verdict": "minor_risk",
+  "p_defect": 0.065,
+  "confidence": 0.99,
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.065
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 95,
+      "summary": "The console call supplies the thirteenth byte and main has no stdout or exit-status postcondition. The separate Nat addition lemmas do not prove this I/O effect."
+    }
+  ],
+  "rationale": "All twelve bytes are specified by the postcondition on greeting_bytes and main passes precisely that array to write_line. No explicit escape was found. The only remaining behavior depends on the console and entry-point boundary.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "helloworld",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "8b62b58dc21658eda49a239d09823e2f210656d785a77481ef3cf0978e453b67"
+}

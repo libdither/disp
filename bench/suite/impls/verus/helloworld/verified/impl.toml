@@ -3,3 +3,8 @@ sources = ["main.rs"]
 tracks = ["verified"]
 badges = []
 is_verified_source = true
+
+[negative_mutation]
+file = "main.rs"
+find = "out.len() == 13,"
+replace = "out.len() == 14,"

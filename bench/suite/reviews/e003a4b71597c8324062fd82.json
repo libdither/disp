@@ -1,0 +1,24 @@
+{
+  "case_id": "verify_lcp:c:gcc:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.995,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The strtoll range and end checks protect the conversion, doubled array lengths and shifted indices. Stable counting passes keep the zero sentinel below every real rank, and distinct suffixes cannot both reach the sentinel at the same comparison. The singleton case, Kasai carry, verification pass and 64-bit aggregates agree with the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "60bdace9cdd89897037a414d18864633e7acbeb79eb39cdc256b1a42fe67797e"
+}

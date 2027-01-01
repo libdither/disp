@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:omega:omega:opt:tuned:compact",
+  "p_defect": 0.025,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 67,
+      "summary": "Fixed `[u64; 32]` arrays silently return `(0, 0)` for `n > 32u64` (computationally unreachable); 96-byte output buffer safely fits all `i64`/`u64` values (max 77 bytes), and badges `[]` are honest."
+    }
+  ],
+  "rationale": "Compact stack-only implementation of the exact CLBG permutation rotation and prefix-flip algorithm, with safe two's-complement negation for negative checksums and honest empty badges. Only the unreachable `N > 32` cap silently returns zeros.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "bc7e746d600a318b31f51e1d42aa96731fcd07b8658177b3341bd3c687ea6ef6"
+}

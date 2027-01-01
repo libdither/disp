@@ -27,7 +27,7 @@ function solve(n) {
     value[src + n] = value[src] * 10 + 1000;
   }
 
-  let checksum = 0;
+  let checksum = 0n;
   const edits = [[0, 0], [2 * n, 17], [3 * n, 1050], [scale, 5], [offset, 2000]];
   for (const [edit, target] of edits) {
     const plan = redirect(owner, edit);
@@ -44,16 +44,17 @@ function solve(n) {
         if (dst > 2 * n) x = x * value[scale] + value[offset];
         else if (dst > n) x = Math.trunc((x - value[offset]) / value[scale]);
         value[dst] = x;
-        checksum += x;
+        checksum += BigInt(x);
       }
     }
     redirect(owner, stay);
   }
-  return [checksum, value[n], value[2 * n], value[3 * n]].join(" ") + "\n";
+  return [checksum.toString(), value[n], value[2 * n], value[3 * n]].join(" ") + "\n";
 }
 
 const arg = process.argv[2];
-const n = arg !== undefined && arg !== "" ? parseInt(arg, 10) : 50;
+const n = arg !== undefined && arg !== "" ? Number(arg) : 50;
+if (!Number.isInteger(n) || n < 1) process.exit(1);
 const rawIters = process.env.BENCH_ITERS;
 const iters = rawIters ? parseInt(rawIters, 10) : 0;
 if (Number.isInteger(iters) && iters > 0) {

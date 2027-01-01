@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:verus:verus:opt:tuned:par",
+  "p_defect": 0.14,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.03,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 52,
+      "summary": "4-way unrolled dot-product accumulation `(acc[0] + acc[1]) + (acc[2] + acc[3])` in `mul_av_rows` (lines 42-52) and `mul_atv_rows` (lines 66-76) reassociates IEEE-754 summation relative to the oracle's left-to-right fold, risking a 1-ULP / 9th-decimal tie flip on unlucky N."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 16,
+      "summary": "Computes triangular denominators in `f64` (`s * (s + 1.0) * 0.5 + fi`, also lines 31, 55, 79) rather than integer arithmetic, losing exactness above `i + j > 1.34e8` (unreachable in O(N^2) time)."
+    }
+  ],
+  "rationale": "Barrier-synchronized multi-threaded power iteration over disjoint row slices is deadlock-free and deterministic with an honest `['par']` badge. The main correctness risk is 4-way floating-point summation reassociation breaking strict bit-for-bit parity with the oracle.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "e5420ee63b9834b1062a3e94ef2761e929b666cd3cff9921042dc88cae17fae6"
+}

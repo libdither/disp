@@ -1,0 +1,24 @@
+{
+  "case_id": "spectralnorm:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The triangular term and row offset are exact at sizes that fit these arrays, and flipping the entry arguments implements the transpose. Ten pairs of applications and forward dot products preserve the oracle order without fused operations. The bit-based formatter rounds to nearest with even ties and handles N=1 exactly.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "b51d9f218feecc6ebdedeea8bcec5784dd33bfbf7d1b0a8378811cbb9d617551"
+}

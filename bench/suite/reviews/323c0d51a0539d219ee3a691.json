@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:verus:verus:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.02
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 10,
+      "summary": "`eval_a_denom` has `requires i < 1_000_000, j < 1_000_000` unchecked by `main()`, though actual `u64` overflow does not occur until `i + j >= 6.07e9`; `N=0` prints `NaN` (spec requires positive N)."
+    }
+  ],
+  "rationale": "Exact scalar IEEE-754 f64 matrix-vector multiplication order, 10 power iterations, and round-half-to-even `{:.9}` formatting matching the oracle for all valid positive N.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "9862d20265a74915d8a54ac4ddb17467b41591b912f4b6e8367b1a807d515797"
+}

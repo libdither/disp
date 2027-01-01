@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:blood:blood:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Implements the exact CLBG perm/count rotation schedule and prefix-flip loop with signed i64 checksum/best tracking, matching the oracle on N = 0, 1, 2, and larger N. All indexing is bounds-checked, count[r] never underflows u64, and no unsafe code, SIMD, or lookup tables are used.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "b235fa77f3ba568f280b9c1f26efca80d360582604bed664c839af5bd0623753"
+}

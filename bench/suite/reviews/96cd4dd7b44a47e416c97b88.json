@@ -1,0 +1,37 @@
+{
+  "case_id": "mandelbrot:cakeml:cakeml:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1] instead of defaulting to 200."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 24,
+      "summary": "Out-of-contract negative N raises Subscript in List.tabulate n id after already printing the P4 header on line 17."
+    }
+  ],
+  "rationale": "Pure safe CakeML (badges=[] is honest) reproducing the exact scalar IEEE-754 Double escape loop and MSB-first binary P4 packing of oracle.py across all N >= 0. Only minor edge-case gaps are unchecked CLI parsing and negative N handling.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "d5bba7332121cbb766d8d7597af9ea755ff856e8832f4e0fcebc5fb696e18957"
+}

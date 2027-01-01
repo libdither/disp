@@ -1,0 +1,24 @@
+{
+  "case_id": "deltablue:lean4:lean:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.994,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Each acyclic path reaches its stay within the owner array bound, including the single equality at N=1. Restoring from the original path endpoint preserves fanout, and Nat arithmetic is exact because the inverse subtracts 1000 from 1050 before division by 10.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "lean4",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "lean",
+  "profile": "opt",
+  "source_sha256": "02e4115f8566c7eaa62d9d07917ba80eed9c0c0d15e510bd5a3c6ebd3baf5098"
+}

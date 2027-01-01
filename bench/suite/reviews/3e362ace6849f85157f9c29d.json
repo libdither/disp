@@ -1,0 +1,37 @@
+{
+  "case_id": "knucleotide:omega:omega:opt:strict-algo",
+  "p_defect": 0.85,
+  "confidence": 0.96,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.78,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.82,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 304,
+      "summary": "`next_pow2` hard-caps hash table capacity at `16777216` (`2^24`, line 304) and `ht_inc` never resizes, silently dropping insertions once `fuel == 0` (lines 321-322). For `k = 18` on inputs with >= 16.7M distinct 18-mers (e.g., `fasta(N)` for `N >= 3.4M`, well below the standard CLBG `N = 25,000,000` / 125M-base workload), the table fills, degrades to O(2^24) probes/base, and silently outputs wrong counts."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 36,
+      "summary": "Stdin read errors (`IoResult::Error`, line 43) and `DynamicBuffer` OOM failures (lines 36, 154, 403, 523) are silently ignored, exiting 0 with wrong or empty counts; `append_pct_half_up` (line 210) uses exact integer half-up `(200000 * cnt + total) / (2 * total)` safely."
+    }
+  ],
+  "rationale": "Extraction of `>THREE`, 1-mer/2-mer sorting, and exact integer half-up percentage formatting match `oracle.py` cleanly on small/medium inputs. However, capping the open-addressed k-mer hash table at 16,777,216 slots without resizing causes silent insertion drops and severe probe-loop blowup on large `k = 18` workloads (including standard CLBG `N = 25,000,000`).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "1f520824d483e8f853e0b5deec09044aa7903e4da67b606e333558f9e8a76936"
+}

@@ -1,0 +1,43 @@
+{
+  "case_id": "lru:omega:omega:verified:verified",
+  "verdict": "likely_buggy",
+  "p_defect": 0.992,
+  "confidence": 0.99,
+  "hazards": {
+    "spec_fidelity": 0.009,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.992
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 240,
+      "summary": "run_steps guarantees only result.len \u2264 CAP. It has no relation between the table, the linked list, the expected eviction victim and the final MRU hash."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 65,
+      "summary": "The two trace lemmas concern addition on Nat and never relate get events to the runtime hit or miss fields. fnv_step also has no functional postcondition."
+    },
+    {
+      "category": "edge_cases",
+      "line": 128,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The executed driver has a real capacity postcondition and uses bounded keys, operation codes and length updates. No explicit escape was found. Its contracts allow incorrect recency order, statistics or hashes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "lru",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "e98b78f252b07a7cb5890f347b345da8d64f7f276cc436224ccfbd239feddc1c"
+}

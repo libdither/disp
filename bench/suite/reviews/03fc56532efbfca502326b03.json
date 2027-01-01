@@ -1,0 +1,24 @@
+{
+  "case_id": "pidigits:blood:blood:opt:strict-algo",
+  "p_defect": 0.007,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The signed standard-library BigInt accumulator supports negative remainders after digit elimination, and both trial quotients have nonnegative numerators and a positive denominator. The next-term update and digit test follow the spigot in order, with conversion only after agreement. The padding expression yields zero at multiples of ten and the required spaces otherwise.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "pidigits",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "7870c3c214c60be2cb76607f80afbde72f506f88c23183063152349a48cf5ee3"
+}

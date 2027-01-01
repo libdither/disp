@@ -1,4 +1,6 @@
+#include <errno.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -17,8 +19,14 @@ static int redirect(int *owner, int root, int *plan) {
 }
 
 int main(int argc, char **argv) {
-    int n = argc > 1 ? atoi(argv[1]) : 50;
-    if (n < 1 || n > 10000000) return 1;
+    int n = 50;
+    if (argc > 1) {
+        errno = 0;
+        char *end = NULL;
+        long long parsed = strtoll(argv[1], &end, 10);
+        if (errno != 0 || end == argv[1] || *end != '\0' || parsed < 1 || parsed > (INT_MAX - 2) / 3) return 1;
+        n = (int)parsed;
+    }
     int scale = 3*n+1, offset = scale+1;
     int64_t *value = calloc(offset+1, sizeof(*value));
     int *owner = calloc(offset+1, sizeof(*owner));

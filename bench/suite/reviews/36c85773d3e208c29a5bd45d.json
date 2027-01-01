@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Each body has distinct coordinate and velocity references, and the ten explicit pairs follow the oracle order before any position moves. The constants and left-associated impulse products match the scalar calculation. Both reports use exact significand scaling with ties to even, and zero steps leave the starting values intact.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "f98a5e5822716f96f181eaf9f9c960ddc6628cb771c9c12297ee4e649f92c540"
+}

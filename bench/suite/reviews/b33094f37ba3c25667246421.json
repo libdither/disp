@@ -1,0 +1,37 @@
+{
+  "case_id": "coro:omega:omega:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 137,
+      "summary": "Return values of `|db|::push_in_place` (lines 51-52, 58, 84, 137) and `Console::write_stdout_bytes` (line 161) are discarded, and `CreateOutcome::Failed` (lines 151, 155) silently exits 0 with empty output."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 25,
+      "summary": "`parse_u64` wraps silently via `*%`/`+%` if `argv[1]` exceeds `u64::MAX`, and `cand +% 1u64` (line 119) / `p +% 1u64` (line 138) wrap at `u64::MAX` (unreachable in practice)."
+    }
+  ],
+  "rationale": "Implements McIlroy's daisy-chained prime filter pipeline faithfully using dynamically appended `FilterStage` records with full chain trial checks (no `sqrt` shortcut or bit sieve), exact handling of `N = 0` and default `100`, and linear buffer release. Only minor OOM/I/O error silencing and extreme-input wrapping exist.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "coro",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "755843c3b543bb129dcda91629d68db16a5c7869601f2f994acbbf098eefa516"
+}

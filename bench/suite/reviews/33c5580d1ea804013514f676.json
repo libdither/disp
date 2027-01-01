@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:cakeml:cakeml:opt:tuned:compact",
+  "p_defect": 0.12,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 21,
+      "summary": "Accumulating each section as a char list (comp (at i)::l) consumes ~24 bytes per base in CakeML's 64-bit heap; under lang.toml's fixed CML_HEAP_SIZE=384 MiB (~192 MiB live in the copying GC), any section above ~8M bases (fasta ~1.6M) exhausts the heap."
+    }
+  ],
+  "rationale": "Pure safe CakeML (badges=[] is honest) with exact complement table, LF/CRLF/CR header and sequence handling, empty-stdin safety, and clamping List.take/List.drop 60-char wrapping. Its main defect risk is the 24-byte-per-base char list representation exhausting the fixed 384 MiB copying heap on multi-megabase FASTA sections.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "1cc4e25623d3157916fad5e31de885a3979c558f1afbaf932b06cd42de5f15ac"
+}

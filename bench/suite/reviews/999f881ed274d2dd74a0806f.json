@@ -1,0 +1,49 @@
+{
+  "case_id": "verify_lcp:disp:disp:verified:verified",
+  "p_defect": 0.992,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.018,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.38,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0.99
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 49,
+      "summary": "cert_bounds establishes only the two U64.le_u tests over Tree arguments. Neither certificate establishes suffix order, prefix equality, Kasai correctness or the printed aggregates."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 178,
+      "summary": "main reaches solve_lcp through solve, whose :: signature is documentation only. The generator, doubling, Kasai and verify_rows also use unchecked :: declarations, so importing this module does not verify their bodies."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 168,
+      "summary": "The runtime checks call lcp_fits but do not imply exact LCP. For N=2 (CA), j=1, i=0, a hypothetical k=1 passes bounds and the sentinel < A test even though A and CA have LCP zero."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 180,
+      "summary": "The buffer needs 8N+6 words. At N=1048576 that exceeds the x86 IO arena of 8388608 words even before metadata. Native WordBuf lowering checks capacity and traps, though a pure trie fallback would have a different limit."
+    }
+  ],
+  "rationale": "The imported proofs use case splits on the same lcp_fits predicate called by verify_rows, without an evident placeholder. They establish symmetry and two Boolean comparisons while the implementation of the solver remains unchecked. This is a proof coverage gap even when the runtime answer is correct.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "task": "verify_lcp",
+  "track": "verified",
+  "backend": "disp",
+  "profile": "verified",
+  "source_sha256": "a7df1a7452ce1ea055dbc5e8b803ae14808f5e943cc37a3999c4a8b722b9788e"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1] instead of falling back to default 7."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 3,
+      "summary": "Out-of-contract negative N causes Array.tabulate n id to raise Subscript rather than returning (0, 0) as the oracle does."
+    }
+  ],
+  "rationale": "Exact CLBG prefix-rotation permutation generator and prefix-reversal flip loop using arbitrary-precision integers (no checksum overflow) and explicit '-' formatting for negative checksums (avoiding CakeML's '~' prefix). Handles N=0, N=1, and N=2 cleanly with only minor CLI parsing edge cases.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "bf1c827675c5a2cc0a8ee55b62a45ec76e44df0c9ab215f4594865c2c30c512f"
+}

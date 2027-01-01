@@ -1,0 +1,37 @@
+{
+  "case_id": "verify_lcp:c:gcc:opt:strict-algo",
+  "p_defect": 0.995,
+  "confidence": 0.997,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.12,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 15,
+      "summary": "N=10000001 exits without output solely because of the hard cap. This valid positive size still fits the array-index and aggregate types."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 14,
+      "summary": "atoi runs before the range check. A positive decimal such as 2147483648 exceeds the target int range and makes this conversion undefined under C17."
+    }
+  ],
+  "rationale": "The reverse scatter is stable and zero padding separates unequal-length suffixes, including the singleton case. Under the imposed cap the doubled rank offsets, 32-bit generator and 64-bit aggregates are safe, but parsing and the cap restrict the stated domain.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "gcc",
+  "profile": "opt",
+  "source_sha256": "94cb9262f11248a2a79ae977dc4a744d87f0dd45c33c2eee4000500e5bbeec9c"
+}

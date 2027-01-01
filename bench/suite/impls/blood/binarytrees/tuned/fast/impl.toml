@@ -1,4 +1,4 @@
 entry = "main.blood"
 tracks = ["tuned"]
 variant = "fast"
-badges = []
+badges = ["arena"]

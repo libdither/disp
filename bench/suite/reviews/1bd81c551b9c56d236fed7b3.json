@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:blood:blood:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses a safe 256-byte complement LUT and reverse-scanning flush over std.bytes.find_byte header boundaries, correctly ignoring mid-line '>' bytes, preserving LF/CRLF/CR headers verbatim, and handling empty stdin cleanly. Empty badges are accurate for this safe single-threaded variant.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "ed63b9f99d0b2708ab3928e237fd69d81164c0ac9205688daa3e8e8b7aacc574"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:blood:blood:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "while value >= cumulative[j] omits an explicit j + 1 < cumulative.len() guard; safe for both hardcoded CLBG tables because their f64 sums (1.0000000000000002 and 1.0) strictly exceed 139967.0 / 139968.0."
+    }
+  ],
+  "rationale": "ALU sequence, LCG PRNG constants, cumulative probability tables, and 60-character line wrapping match oracle.py exactly across all 139,968 PRNG states. The unguarded cumulative scan is mathematically guaranteed in-bounds for the fixed tables.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "fasta",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "4692abe6f4f0883e9a6530e3beeaff2365772cdd914af07bd5784e86af0c1bac"
+}

@@ -1,0 +1,43 @@
+{
+  "case_id": "json_serde:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.0,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1], and negative N raises Subscript in List.tabulate on line 21."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 32,
+      "summary": "readWhile calls peek () without checking !pos < String.size raw and omits whitespace/escape/negative-number handling; safe for the generated compact JSON grammar (and guarded by byte-for-byte roundtrip equality on line 78), though not a general-purpose JSON parser."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 75,
+      "summary": "Keeping raw, the parsed AST, and re-serialized output simultaneously live in CML_HEAP_SIZE=384 MiB (~192 MiB live in the copying GC) caps N at roughly 100k items."
+    }
+  ],
+  "rationale": "Hand-written recursive-descent JSON parser, recursive AST walker, canonical order-preserving serializer, byte-for-byte roundtrip check (Runtime.exit 1 on mismatch), and exact 64-bit FNV-1a hash via Word64. Uses arbitrary-precision int for node counts and int_sum, matching oracle.py across all N >= 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "50161e9a556084f4fd9360f5e42c75280fb7b2e63713d959b4f5176bcbfa2fa3"
+}

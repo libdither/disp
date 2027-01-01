@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:blood:blood:opt:tuned:fast",
+  "p_defect": 0.019,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The early accepts use interior cardioid and period-two bulb tests with an inward margin of about 1e-12. All other points use the oracle's 50 scalar checks and the same MSB-first row padding. This tuned shortcut uses no SIMD, unsafe code or external library.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "99e8a578d31f26a805158652c95d287cf5c895f9fea0b62b9c01f310bce56d3c"
+}

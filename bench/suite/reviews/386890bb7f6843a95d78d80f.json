@@ -1,0 +1,31 @@
+{
+  "case_id": "deltablue:rust:rustc:opt:strict-algo",
+  "p_defect": 0.2,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.2,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 53,
+      "summary": "At N=429496381 the exact checksum is 9223372054028567200. Default optimized i64 addition wraps to -9223372019680984416, while overflow-checked builds would panic. This is beyond the specified signed width."
+    }
+  ],
+  "rationale": "The vector indices and inverse division are safe for the representable checksum domain. Each plan saves the original stay before expansion and restores the network after the correct number of steps. Larger inputs expose the signed-output limit left unspecified by the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "rust",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "rustc",
+  "profile": "opt",
+  "source_sha256": "0ffd719e99ec075a5182e49303292e3f932208ff580ca3e58aa4e0de323003cf"
+}

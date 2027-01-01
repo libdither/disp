@@ -1,0 +1,37 @@
+{
+  "case_id": "fasta:omega:omega:opt:tuned:compact",
+  "verdict": "minor_risk",
+  "p_defect": 0.09,
+  "confidence": 0.98,
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.088,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 72,
+      "summary": "The third section uses wrapping 5 \u00d7 N, which becomes 4 for N=3689348814741910324. This is beyond feasible output sizes but the CLI has no explicit bound."
+    },
+    {
+      "category": "edge_cases",
+      "line": 9,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The direct search uses strict comparison against cumulative f64 probabilities in oracle order, with the last entry as fallback. Both the 287-byte repeat and continued random stream wrap at 60 columns. The scalar search needs no special badge.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "f33777fbfc3fad7ca11316689d74c6c24965ec9440d1a6f6c3205fbca22d4b99"
+}

@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:blood:blood:opt:tuned:compact",
+  "p_defect": 0.14,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.138,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 10,
+      "summary": "Dividing v[j] by the denominator rounds once instead of rounding the reciprocal before multiplying. At N=3 the modeled norm is 1.2336445009884913 versus the oracle's 1.233644500988491."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 10,
+      "summary": "The checked triangular product overflows before division by two at i=j=2147483648 for N=2147483649."
+    }
+  ],
+  "rationale": "The transpose and ten iterations are correct, and ties-to-even formatting matches. Direct division changes the unformatted binary64 norm for N=3, although both paths still print 1.233644501. No nine-decimal mismatch was established.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "a71bc006d9e58a5a1be88ccef9cd52910f84f9b8b45f741e6b084d2db3ab2c4e"
+}

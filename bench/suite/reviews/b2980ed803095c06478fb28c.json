@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:blood:blood:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Each group performs eight shifts but adds a pixel only for x below N, so the low padding bits are zero even for N=1. The 50 tests and scalar recurrence match the oracle. Adding seven to N can trap only at the top of u64, where the image cannot be buffered.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "cd3e79d17e6cb55d5b36b9d2e2771a772c0083eb34149cb16fe5a032055ccdd2"
+}

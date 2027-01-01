@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:verus:verus:opt:strict-algo",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [],
+  "rationale": "Scalar IEEE-754 f64 Mandelbrot iteration matches the oracle's exact 50 escape checks and MSB-first PBM P4 packing (including trailing zero padding when N % 8 != 0) with no FMA contraction and `#![forbid(unsafe_code)]`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "66cf634bfa05c1894338983d900fc360e7c14f92e5ba15845494c6d946e219d9"
+}

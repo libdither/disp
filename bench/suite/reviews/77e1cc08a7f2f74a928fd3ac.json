@@ -1,0 +1,24 @@
+{
+  "case_id": "verify_lcp:python:cpython:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.996,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Stable tail and head passes write fresh padded rank lists, and the row-zero predecessor lookup uses a valid negative index whose value is ignored. The zero sentinel stops each Kasai extension and the separate pass verifies order, bounds and mismatch. Python integers preserve the masked state and exact aggregates.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "185a273f594b55c8e0369636d399607360acb807a2819e57a6bf6113ff26e015"
+}

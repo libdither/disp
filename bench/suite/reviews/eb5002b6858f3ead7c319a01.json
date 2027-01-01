@@ -1,0 +1,31 @@
+{
+  "case_id": "knucleotide:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.085,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.08,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.009,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 55,
+      "summary": "With fasta(1500000), each of the 12-mer and 18-mer tables needs two arrays of 15,000,001 word slots each, about 229 MiB before input storage. This exceeds the 192 MiB active heap."
+    }
+  ],
+  "rationale": "The CR and LF handling, complete frequency tables, tie order and exact integer half-up formula match generated FASTA. The rolling keys need at most 36 bits and the number of distinct keys is below half the table capacity. Empty input produces zero frequencies while the oracle divides by zero, outside the required nonempty THREE section.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "7cf748f92ee15e6c0005f01d8ff2c7a8485431890ac3106e2b7649fa820c6b1a"
+}

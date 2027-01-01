@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:blood:blood:opt:tuned:compact",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "All 35 initial fields, including the precomputed velocities and masses, match the oracle's binary64 values before the momentum offset. Each kick multiplies by mass first, and no later pair reads an already drifted position. Energy uses the same accumulation order and nine-place ties-to-even formatting.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "f491baa42eb77801a74db0a2f178313862b0b0183cc27f079189b9de32fee4ba"
+}

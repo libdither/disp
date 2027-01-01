@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:blood:blood:opt:tuned:fast",
+  "p_defect": 0.14,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.138,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 13,
+      "summary": "The term x / denom omits the oracle's rounded reciprocal. At N=3 the modeled norm is 1.2336445009884913 versus 1.233644500988491."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 14,
+      "summary": "For very large rows, successive f64 additions lose integer units. In untransposed row zero, column 134217729 uses 9007199456067584 instead of the correctly converted denominator 9007199456067586."
+    }
+  ],
+  "rationale": "The denominator increments are correct for both orientations while the integers are exactly representable. Direct division changes the binary64 norm at N=3 but both paths print 1.233644501. No nine-decimal mismatch was established.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "a492eb11cba4ef33903df4e680a261e911b08ef62d5ea77b42000fd3cbfc123c"
+}

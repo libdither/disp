@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:blood:blood:opt:tuned:compact",
+  "p_defect": 0.16,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 10,
+      "summary": "Computes v[j] / denom (one IEEE-754 rounding) instead of (1.0 / denom) * v[j] (two roundings as in oracle.py); verified to cause ULP-level divergence on 34/199 sizes in N=1..199 (including public N=10), which can flip the 9th decimal digit at any N near a 0.5e-9 tie."
+    }
+  ],
+  "rationale": "Algorithmic structure, ties-to-even formatting, and empty badges are sound, but collapsing (1.0 / denom) * v[j] into v[j] / denom alters IEEE-754 rounding and produces ULP differences against the reference oracle (though all tested sizes up to N=500 still round identically at 9 decimals).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "a71bc006d9e58a5a1be88ccef9cd52910f84f9b8b45f741e6b084d2db3ab2c4e"
+}

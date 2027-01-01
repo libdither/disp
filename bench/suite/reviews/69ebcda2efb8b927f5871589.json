@@ -1,0 +1,43 @@
+{
+  "case_id": "spectralnorm:verus:verus:opt:tuned:par",
+  "p_defect": 0.45,
+  "confidence": 0.995,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.23,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.45,
+    "edge_cases": 0.038,
+    "concurrency_determinism": 0.025,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 52,
+      "summary": "For N=4, the first Av at zero-based row 3 gives 0.2640601503759399 with the paired sum versus 0.26406015037593983 in oracle order. The transpose repeats the reassociation at line 76."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 17,
+      "summary": "The triangular product rounds before adding the row offset. For i=67108864 and column 67108865 the floating denominator is 9007199523176448 versus 9007199523176450 after exact integer evaluation."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 139,
+      "summary": "If thread creation fails after a worker starts, that worker can block forever at the fixed-size barrier while scope unwinding waits to join it."
+    }
+  ],
+  "rationale": "The par badge is accurate and workers publish disjoint results before each synchronized swap. Four-way accumulation changes binary64 intermediates even in the serial path, although the final formatting rounds ties to even. A nine-decimal output mismatch has not been established.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "spectralnorm",
+  "track": "tuned",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "e5420ee63b9834b1062a3e94ef2761e929b666cd3cff9921042dc88cae17fae6"
+}

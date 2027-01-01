@@ -1,0 +1,37 @@
+{
+  "case_id": "spectralnorm:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 1,
+      "summary": "Option.valOf (Int.fromString s) raises an uncaught Option exception on empty, whitespace-padded, or non-numeric argv[1], and out-of-contract N <= 0 either raises Subscript (N < 0) or produces NaN fed into fixed's exp 2 (1075 - 2047) (N = 0)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 25,
+      "summary": "Precomputing diagonal and offset as Double via Double.fromInt (64-bit signed FFI) and adding them in float64 matches exact integer denominators for all N <= 6.7e7 (2^53 limit), diverging only at unreachable matrix sizes."
+    }
+  ],
+  "rationale": "Exact 10-iteration power method (v = (A^T A)^19 u0, next = (A^T A)^20 u0) with strict left-to-right IEEE-754 Double accumulation, no FMA contraction, and exact binary64 half-to-even %.9f formatting matching oracle.py for all N >= 1. Minor edge-case risks are unchecked CLI parsing and out-of-contract N <= 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "b51d9f218feecc6ebdedeea8bcec5784dd33bfbf7d1b0a8378811cbb9d617551"
+}

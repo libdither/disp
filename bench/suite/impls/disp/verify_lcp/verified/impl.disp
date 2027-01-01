@@ -108,11 +108,13 @@ rec assign_ranks :: Buf -> U64 -> U64 -> U64 -> U64 -> U64 -> U64 -> Buf :=
 	{b, n, rank, dest, span, r, group} =>
 	if (U64.eq(r, n)) { put(b, counts(n), group) } else {
 		let i := at_idx(b, sa(n), r)
-		let j := at_idx(b, sa(n), dec(r))
-		let tail_rank := add(rank, span)
-		let same := U64.eq(at_idx(b, rank, i), at_idx(b, rank, j)) &&
-			U64.eq(at_idx(b, tail_rank, i), at_idx(b, tail_rank, j))
-		let g := if (U64.is_zero(r) || not(same)) { inc(group) } else { group }
+		let g := if (U64.is_zero(r)) { inc(group) } else {
+			let j := at_idx(b, sa(n), dec(r))
+			let tail_rank := add(rank, span)
+			let same := U64.eq(at_idx(b, rank, i), at_idx(b, rank, j)) &&
+				U64.eq(at_idx(b, tail_rank, i), at_idx(b, tail_rank, j))
+			if (not(same)) { inc(group) } else { group }
+		}
 		assign_ranks(put(b, add(dest, i), g), n, rank, dest, span, inc(r), g)
 	}
 

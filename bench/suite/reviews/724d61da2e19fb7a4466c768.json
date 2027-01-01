@@ -1,0 +1,37 @@
+{
+  "case_id": "fannkuchredux:omega:omega:verified:verified",
+  "p_defect": 0.38,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.45
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 205,
+      "summary": "No proof escapes (`sorry`/`axiom`), and `swap_pair`/`max_u64_checked`/`checksum_step` are executed, but core routines `reverse_prefix` (line 141), `count_flips` (line 156), `advance_perm` (line 182), `solve_fannkuch` (line 205), and `loop_perms` (line 219) lack functional postconditions and termination proofs (`terminates?`)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 77,
+      "summary": "`fact_nat` and `theorem_fact_succ_comm` (lines 68-84) are disconnected Peano `Nat` lemmas never linked to `advance_perm` or the $N!$ permutation count; `checksum_step` (lines 30-31) specifies wrapping `+%`/`-%` without proving non-overflow."
+    }
+  ],
+  "rationale": "Runtime behavior matches the CLBG oracle cleanly with zero proof escapes and kernel-verified atomic step helpers (`swap_pair`, `max_u64_checked`, `checksum_step`) actually called in execution. However, termination and functional correctness of prefix reversal, flip counting, and $N!$ permutation enumeration remain unproved, and `theorem_fact_succ_comm` is a disconnected Peano lemma.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fannkuchredux",
+  "track": "verified",
+  "backend": "omega",
+  "profile": "verified",
+  "source_sha256": "700fcdfac5cd2e8eb31662efd26c5113970cda79458cc0cd956259a9bfc42de4"
+}

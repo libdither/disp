@@ -1,0 +1,24 @@
+{
+  "case_id": "revcomp:blood:blood:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Uses the same exact line-splitting and header-echoing logic as strict-algo with a compact ASCII case-folding lookup over the 16 IUB codes, matching oracle.py across empty, CRLF, CR, and boundary-length inputs. Empty badges are honest.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "revcomp",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "b38a8e7013013c72bce81dd1651892c3245ba50f0ce505593c49d4cb92e99ae9"
+}

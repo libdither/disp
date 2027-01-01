@@ -1,0 +1,31 @@
+{
+  "case_id": "deltablue:python:cpython:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 56,
+      "summary": "`int(sys.argv[1])` does not reject `n <= 0` (`n = 0` prints `0 99 99 99`, negative `n` raises `IndexError`), and arbitrary-precision `int` avoids 64-bit signed wrapping at unreachable `n > 4.29e8`."
+    }
+  ],
+  "rationale": "The Python implementation directly and cleanly executes the DeltaBlue owner-path reversals, cached plans, stay restorations, and all five edits with exact arbitrary-precision integer arithmetic matching the oracle for every positive `n`. No semantic, memory, or numeric defects exist on valid inputs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "python",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "cpython",
+  "profile": "opt",
+  "source_sha256": "0348634b7fff794eaabeeec8bf5dc5edfb1f3abf21b8d20271bde16603a15022"
+}

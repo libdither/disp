@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:blood:blood:opt:strict-algo",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The recursive enum builds two independent children per branch, and count visits both. The stretch temporary ends before the retained tree is created, and depth starts at four with a minimum limit of six. At N=60 the first total would exceed u64, far beyond the size of a materializable stretch tree.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "binarytrees",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "2afd7dd05b84524e61202be1d1a38d34e142062d359fa38f1fb0a81d41e3d0a0"
+}

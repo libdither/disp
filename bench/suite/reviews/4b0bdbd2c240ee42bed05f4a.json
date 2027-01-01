@@ -1,0 +1,31 @@
+{
+  "case_id": "spectralnorm:verus:verus:opt:strict-algo",
+  "p_defect": 0.12,
+  "confidence": 0.993,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.055,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 24,
+      "summary": "The caller does not ensure both indices are below 1000000. Larger indices first leave the helper's proof domain, and at N=2147483649 the largest s*(s+1) exceeds u64 before division."
+    }
+  ],
+  "rationale": "The forward and transposed loops preserve increasing column order across all ten rounds and use integer denominators before conversion. The final dot products and nine-place ties-to-even formatting agree for ordinary positive sizes, including N=1.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "spectralnorm",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "9862d20265a74915d8a54ac4ddb17467b41591b912f4b6e8367b1a807d515797"
+}

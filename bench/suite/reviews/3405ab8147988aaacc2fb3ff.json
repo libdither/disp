@@ -1,0 +1,31 @@
+{
+  "case_id": "revcomp:omega:omega:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 57,
+      "summary": "Silently ignores stdin/stdout `IoResult::Error` (lines 64, 220) and `DynamicBuffer` OOM failures (lines 57, 103, 178, 182, 200); empty stdin, LF, CRLF, lone CR, empty sections, and missing trailing newlines all match `oracle.py`."
+    }
+  ],
+  "rationale": "Exact 32-entry IUB complement LUT, verbatim header echoing (preserving LF/CRLF/CR), sequence CR/LF stripping, 60-column wrapping, and empty-stdin handling match `oracle.py` across all edge cases. Only silent OOM and I/O error handling are minor risks.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "revcomp",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "722e0abd3a857bc3b18880c27084c9d16eb224b3eb9fdbd099f9c7b6257a3554"
+}

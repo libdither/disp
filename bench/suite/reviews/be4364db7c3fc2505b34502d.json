@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:cakeml:cakeml:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The orbit starts at the pixel coordinate and tests exactly 50 squared magnitudes with separate binary64 operations. Each byte is built most significant bit first and unused pixels contribute zero. The length-based row write preserves embedded NUL bytes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "3521d6d71e6a7ab61dc95aec5dcc28437230c19f6c812c3bf0a0b0c51bb6379c"
+}

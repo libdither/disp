@@ -1,0 +1,37 @@
+{
+  "case_id": "nbody:omega:omega:opt:tuned:fast",
+  "verdict": "minor_risk",
+  "p_defect": 0.16,
+  "confidence": 0.965,
+  "hazards": {
+    "spec_fidelity": 0.025,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.155,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 221,
+      "summary": "Scaling in f64 can introduce a false tie. For the binary64 value written as \u22120.1690700005, scaling yields 169070000.5 and the helper emits \u22120.169070000 instead of \u22120.169070001. Reachability at a particular step count is unknown."
+    },
+    {
+      "category": "edge_cases",
+      "line": 31,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The ten unrolled pairs use the correct opposite masses and signs in lexicographic order, with each displacement multiplied by mass first. All velocities are committed before the position updates and the unrolling is scalar. The remaining risk is the decimal conversion.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "fce12872089976a43fcc7d9c5067dcedc6c86074dc6d772f21f1c41244f4ac8a"
+}

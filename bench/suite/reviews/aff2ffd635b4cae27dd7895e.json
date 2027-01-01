@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:omega:omega:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 20,
+      "summary": "Ignores `Console::write_stdout_bytes` error status (line 20) and `p64` wraps on `> u64::MAX` (line 9); badges `[]` are honest (single-threaded, safe scalar `f64`)."
+    }
+  ],
+  "rationale": "Zero-heap stack-buffered Mandelbrot renderer matching exact IEEE-754 `f64` arithmetic, PBM `P4` header format, and non-multiple-of-8 trailing zero-bit padding, with static termination proofs and honest empty badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "ff4c28dfa423d11e912dd94a5656c139e7a9a962b2b688ad01917637e4aff47d"
+}

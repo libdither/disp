@@ -1,0 +1,31 @@
+{
+  "case_id": "fasta:blood:blood:opt:tuned:compact",
+  "p_defect": 0.04,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.035,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "Uses sequential subtraction (while r >= p[j] { r -= p[j]; j += 1 }) without a j + 1 < p.len() guard instead of cumulative sums; exhaustively verified to produce 0 mismatches and 0 out-of-bounds across all 139,968 PRNG seeds for both hardcoded CLBG tables, though fragile if weights were altered."
+    }
+  ],
+  "rationale": "Although repeated floating-point subtraction differs algebraically from cumulative-sum comparison and lacks a loop-bound guard, exhaustive verification over all 139,968 possible LCG outputs confirms exact byte-for-byte parity with oracle.py for both fixed tables. Badges are honestly empty.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "34b4e8e5b4a688e86dd6fa423c07f031a5b4977f3cdd027afe73f9be867fe1ff"
+}

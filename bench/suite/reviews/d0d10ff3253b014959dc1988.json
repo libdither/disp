@@ -1,0 +1,37 @@
+{
+  "case_id": "json_serde:omega:omega:opt:strict-algo",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "high",
+      "line": 833,
+      "summary": "A failed byte comparison takes an empty branch. The caller releases the buffers and returns normally, so a mismatch suppresses stdout without the required nonzero exit."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 212,
+      "summary": "String and key offsets are narrowed to u32 with wrapping. For N=42956684, the final item starts at byte 4294967379, so its id key starts at 4294967381 and is read back from byte 85. Serialization then copies unrelated bytes even if every allocation succeeds."
+    }
+  ],
+  "rationale": "The new comparison checks both lengths and every byte before hashing the serialized buffer. Generation, traversal and FNV-1a agree with the oracle for ordinary sizes, but the mismatch path lacks an error exit and offsets wrap beyond 4 GiB.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "783d7fea7e752d8b0ded23a7d1c20ddcb4b49525d7aafa28283808bd995e2dda"
+}

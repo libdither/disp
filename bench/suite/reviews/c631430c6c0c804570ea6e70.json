@@ -1,0 +1,24 @@
+{
+  "case_id": "regexredux:blood:blood:opt:strict-algo",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "All 65536 ACGT windows map to the same pattern IDs as the nine oracle regexes. Per-pattern end limits prevent overlaps, and eight fresh bases displace stale bits after ambiguity codes. The five ordered passes alternate separate buffers and reconsider the second adjacent bar when a nonempty match is required.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "5aa920c4e0767297b259d7fede64dc4025f863cfbdc7615ff4a0f8a0f600be4e"
+}

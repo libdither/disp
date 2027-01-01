@@ -1,0 +1,37 @@
+{
+  "case_id": "mandelbrot:omega:omega:opt:tuned:fast",
+  "verdict": "clean",
+  "p_defect": 0.035,
+  "confidence": 0.96,
+  "hazards": {
+    "spec_fidelity": 0.018,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.027,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 227,
+      "summary": "The fixed-size PBM capacity wraps for extreme dimensions. For example N=2^34 yields a 64-byte capacity, after which the guarded stores silently omit pixels. The true output is larger than u64."
+    },
+    {
+      "category": "edge_cases",
+      "line": 18,
+      "severity": "low",
+      "summary": "The digit-only parser reads +2 as zero, although the oracle accepts it as 2. This affects noncanonical CLI spelling. Values above u64 also wrap during parsing."
+    }
+  ],
+  "rationale": "The two-step loop performs both escape checks, and the conservative cardioid and bulb tests accept only interior points with a margin. The eight scalar evaluations pack high bit first and the tail preserves low zeroes. No special badge is indicated.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "e5b7525025e96e81db383df6f5b42b6aa8c5be594919c18daa0eb0865029ffb3"
+}

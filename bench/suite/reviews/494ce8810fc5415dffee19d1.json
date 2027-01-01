@@ -1,0 +1,31 @@
+{
+  "case_id": "regexredux:omega:omega:opt:strict-algo",
+  "verdict": "clean",
+  "p_defect": 0.023,
+  "confidence": 0.98,
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.018,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 246,
+      "summary": "The third substitution can expand two bytes to three. Dynamic growth handles this normally, but failed extensions are ignored and would corrupt the final length under memory pressure."
+    }
+  ],
+  "rationale": "All nine masks and printed patterns match the oracle, and each separate last_end enforces non-overlap. The five case-sensitive substitutions use alternating buffers and the last pass requires a nonempty span. Empty input and a final unterminated header follow the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "295cd6083e8b183f037713c3699df76507e94f9725ce3f1a57bd5c778a36233a"
+}

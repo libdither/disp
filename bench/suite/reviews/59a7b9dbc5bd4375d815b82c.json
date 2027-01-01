@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:blood:blood:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All 29 precomputed initial position, velocity, and mass literals match the IEEE-754 double values computed by oracle.py bit-for-bit (0 bit differences). Velocity updates preserve left-associative (dx * m) * mag rounding, formatting uses ties-to-even, and empty badges are honest.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "nbody",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "f491baa42eb77801a74db0a2f178313862b0b0183cc27f079189b9de32fee4ba"
+}

@@ -1,0 +1,43 @@
+{
+  "case_id": "merkletrees:verus:verus:verified:verified",
+  "p_defect": 0.22,
+  "confidence": 0.91,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.15,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.32
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 197,
+      "summary": "Unverified `main()` passes arbitrary parsed `depth: u32` to `run_merkle(depth)` without checking its `requires depth <= 30` precondition (line 177)."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 100,
+      "summary": "`valid_merkle` accepts any leaf hash (`MerkleNode::Leaf { .. } => true`) and `run_merkle` (lines 176-180) states no postcondition on `res.0` (`root_hash`), leaving leaf-index hashing and root-hash functional equivalence unspecified."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 117,
+      "summary": "`lemma_node_count_pos` is an unused standalone proof lemma."
+    }
+  ],
+  "rationale": "Zero `assume`/`admit`/`external_body`/`unsafe`, and genuinely verifies `mix64`, `node_hash`, exact node count `2^(D+1) - 1`, and `verify` soundness/completeness on the executed code. Gaps are the unchecked `depth <= 30` precondition at `main()` and missing root/leaf hash functional postcondition.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "6e19370bcca34d8d63b7707b61a0d7e3c4892af783a20143bf24e8899718dd0b"
+}

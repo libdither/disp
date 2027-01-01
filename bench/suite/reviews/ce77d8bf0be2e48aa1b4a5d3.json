@@ -1,0 +1,24 @@
+{
+  "case_id": "fasta:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The two tables fill every index through 139967 using the oracle cutoffs and share the running seed. The 287-byte repeat literal matches as well. The buffer size is a multiple of 61, so every skipped newline slot stays initialized across flushes and section changes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "fasta",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "1d0784d2288cdf236eee2cb85381ce0e05235a0e03893d127dba5431c0f95d88"
+}

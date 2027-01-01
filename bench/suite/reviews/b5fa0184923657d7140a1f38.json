@@ -1,0 +1,24 @@
+{
+  "case_id": "knucleotide:verus:verus:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.998,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The THREE scanner recognizes CR, LF and CRLF and stops at the next header. The 36-bit maximum key cannot hit the empty sentinel, probing retains slack, and the numeric key order breaks ties lexicographically. Exact u128 half-up division and a minimum pair denominator of one match the oracle for nonempty generated DNA.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "aca28c0752ec00423e378dca72a7060efadd516a0bf521466285be906bb043a2"
+}

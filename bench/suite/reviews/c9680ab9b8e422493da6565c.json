@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:blood:blood:opt:strict-algo",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Each prefix reversal uses a private copy, and the rotation carries reset each count before advancing. Parity changes even on zero-flip permutations, so N=1 and N=2 yield 0 and -1 respectively. No factorial index or narrow signed accumulator is used.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "b235fa77f3ba568f280b9c1f26efca80d360582604bed664c839af5bd0623753"
+}

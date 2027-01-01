@@ -1,0 +1,31 @@
+{
+  "case_id": "deltablue:node:node:opt:strict-algo",
+  "p_defect": 0.035,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 56,
+      "summary": "Number accepts nondecimal forms such as 0x10 and exponent notation such as 1e2, and an explicit empty argument selects 50. The oracle rejects these strings with int(arg), though malformed arguments are outside the positive-N workload."
+    }
+  ],
+  "rationale": "Each projected value is an exact integer in binary64 throughout the signed-checksum range, and conversion to BigInt before accumulation avoids loss above 2^53. Reversing the owner path and restoring the stay gives the oracle checksum and final values even at N=1. The guard rejects nonpositive and nonintegral numeric values but permits additional input spellings.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "ac1a548c3e43005989da73a19904efaba62df3df93aaba9eeb613f6153452404"
+}

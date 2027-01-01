@@ -1,0 +1,24 @@
+{
+  "case_id": "lru:blood:blood:opt:strict-algo",
+  "p_defect": 0.015,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Implements an O(1) direct-indexed table and sentinel doubly-linked recency list (slot 512) with exact capacity 256, key space 0..511, and @overflow(wrap) on both LCG state transitions and FNV-1a checksum updates. All hit, miss, update, eviction, N = 0, and final MRU-to-LRU traversal paths match oracle.py exactly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "lru",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "ad9813250a2f274c186a7bcca7b04181e808e403591f1c5954ab58f5b1b4bf89"
+}

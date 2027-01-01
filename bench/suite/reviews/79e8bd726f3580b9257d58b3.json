@@ -1,0 +1,43 @@
+{
+  "case_id": "merkletrees:verus:verus:verified:verified",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.007,
+    "edge_cases": 0.84,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.999
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 100,
+      "summary": "Every leaf satisfies valid_merkle regardless of its hash. The build postconditions do not connect leaf hashes to idx or require the specified perfect shape."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 179,
+      "summary": "run_merkle constrains only res.1. An arbitrary res.0 would still satisfy its contract even though main prints this hash."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 197,
+      "summary": "The wrapper admits D=31 and above without establishing the depth <= 30 requirement."
+    }
+  ],
+  "rationale": "The live verifier proves the correct count or rejection for a tree with consistent internal hashes. The construction uses the right salts and indices by inspection, but the proof never determines the required root hash from the depth.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "merkletrees",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "6e19370bcca34d8d63b7707b61a0d7e3c4892af783a20143bf24e8899718dd0b"
+}

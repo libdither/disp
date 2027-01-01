@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:blood:blood:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Starting at c and testing before each of 50 updates checks exactly the oracle's iterates. Blood's non-fused f64 operations preserve the grouping. The u8 accumulator resets every eight pixels and a partial row shifts only by one through seven bits.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "mandelbrot",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "d953153f7227c35c8350e214574cbed23173f645484d0cc060309cf457c05dac"
+}

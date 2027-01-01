@@ -1,0 +1,37 @@
+{
+  "case_id": "lru:verus:verus:verified:verified",
+  "p_defect": 0.998,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.998
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 579,
+      "summary": "run_lru only bounds the first four outputs and never constrains res.4. Its invariants omit the reference operation history, generator state and checksum fold."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 547,
+      "summary": "put establishes the new head, value and whether an eviction occurs, without specifying which old key disappears or preserving other values and order. The get contract likewise lacks a full recency transition."
+    }
+  ],
+  "rationale": "The ghost order is tied to real predecessor and successor arrays, and the traversal follows that order. The executable operations look consistent with the oracle, but the proof does not determine the final counters, size or checksum.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "lru",
+  "track": "verified",
+  "backend": "verus",
+  "profile": "verified",
+  "source_sha256": "3446153adce1684b615fe610d6dd324a6b32ee7b77980ff3056765cab667b7ed"
+}

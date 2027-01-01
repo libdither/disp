@@ -1,0 +1,24 @@
+{
+  "case_id": "nbody:blood:blood:opt:strict-algo",
+  "p_defect": 0.004,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The orbital literals, solar scaling and momentum order match the oracle. Each velocity change computes (delta * mass) * mag without fusion, and drifting i after its final pair cannot affect later pairs. Both energies use exact binary64 ties-to-even formatting with nine decimals, including identical lines at N=0.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "nbody",
+  "track": "strict-algo",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "2d029c89c018e67ca2534170d2b6ddfec8fb4a44ac8536c7fb15b975ad849b01"
+}

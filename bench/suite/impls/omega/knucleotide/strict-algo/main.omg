@@ -301,7 +301,7 @@ machine count_2mers(seq: @[u8], counts: @mutable [u64], i: u64)
 machine next_pow2(min_cap: u64, cur: u64) -> u64
     terminates?
     reaches none {
-    transition cur >= min_cap || cur >= 16777216u64 {
+    transition cur >= min_cap || cur >= 0x4000000000000000u64 {
         true -> cur,
         false -> next_pow2(min_cap, cur <<% 1u64)
     }

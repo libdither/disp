@@ -1,0 +1,24 @@
+{
+  "case_id": "fannkuchredux:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.007,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "After each reversal the previous head belongs at index k and the old element at k becomes the next head. Keeping that head in a parameter makes the stale slot zero irrelevant, and a zero at k ends the count after one more flip. The copy is refreshed before every multi-flip run.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "fannkuchredux",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "a55b4b9e2c1380583462f7eba7933595dd2d71bc78e6758e0e067f6db4a9f21c"
+}

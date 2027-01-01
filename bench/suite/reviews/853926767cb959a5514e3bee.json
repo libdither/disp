@@ -1,0 +1,31 @@
+{
+  "case_id": "verify_lcp:go:go:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.045,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 29,
+      "summary": "`n, _ = strconv.Atoi(os.Args[1])` ignores parse errors, silently running with `n = 0` (`0 0 0`) on empty/non-numeric arguments, while negative `n` panics `make` on L31."
+    }
+  ],
+  "rationale": "The Go implementation cleanly reproduces the `uint32` LCG DNA generator, two-pass stable counting sort with 0-sentinel tails, Kasai LCP pass, linear inverse-rank/order/LCP verifier, and `int64` rolling hash and LCP sum. Allocation of a fresh `next` slice on L43 avoids mutating `text`, and all accesses remain in bounds for all positive `n`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "go",
+  "task": "verify_lcp",
+  "track": "strict-algo",
+  "backend": "go",
+  "profile": "opt",
+  "source_sha256": "fb62d7e6c32b2a4cc39ea5c0db45458669447440cba4c7753a5a49c3f19af73d"
+}

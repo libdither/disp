@@ -1,0 +1,37 @@
+{
+  "case_id": "regexredux:omega:omega:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 26,
+      "summary": "Ignores `IoResult::Error` on stdin read (line 33), `write_stdout_bytes` errors (line 440), and `DynamicBuffer` OOM failures (lines 26, 71, 77, 192, 196, 389), which would silently truncate buffers and print wrong `clen`/`flen`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 284,
+      "summary": "Unclosed `<` in `sub_pass4` (line 284) or `|` in `sub_pass5` (line 315) rescans to EOF via `find_byte`, giving O(N^2) runtime on adversarial non-FASTA inputs (though output stays exact)."
+    }
+  ],
+  "rationale": "Header/newline stripping matches `re.sub(r\">.*\\n|\\n\", \"\", text)` exactly (including mid-line `>` and EOF without LF), all 9 DNA variant bitmasks and non-overlapping `last_end` checks are verified exact, and all 5 linear substitution passes match the oracle's regexes. Only silent OOM/I/O error handling and adversarial unclosed-delimiter quadratic scans remain.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "regexredux",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "295cd6083e8b183f037713c3699df76507e94f9725ce3f1a57bd5c778a36233a"
+}

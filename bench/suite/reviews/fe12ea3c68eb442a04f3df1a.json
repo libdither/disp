@@ -1,0 +1,43 @@
+{
+  "case_id": "knucleotide:omega:omega:opt:strict-algo",
+  "verdict": "minor_risk",
+  "p_defect": 0.12,
+  "confidence": 0.97,
+  "hazards": {
+    "spec_fidelity": 0.045,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.105,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 304,
+      "summary": "Capacity stops at 2^24 entries. On arbitrary DNA with more distinct 18-mers, exhausted probes at line 321 silently drop later new keys, possibly including the query."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 210,
+      "summary": "The numerator wraps when 200000 \u00d7 count + total exceeds u64, for example with count = total = 92233259202252. This matters only at enormous sizes."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 153,
+      "summary": "Non-ACGT bytes are deleted, whereas the oracle retains internal ambiguity symbols. An arbitrary THREE sequence ANA would create an extra AA pair here. The generator emits only ACGT in THREE."
+    }
+  ],
+  "rationale": "The encoded sort keys implement lexicographic ties and the integer formula gives exact half-up rounding while its intermediates fit. The specified FASTA generator has at most 139968 seed states, which bounds the number of distinct windows well below the table cap. The broader input risks do not imply failure on generated benchmark streams.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "knucleotide",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "1f520824d483e8f853e0b5deec09044aa7903e4da67b606e333558f9e8a76936"
+}

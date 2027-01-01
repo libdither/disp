@@ -1,0 +1,31 @@
+{
+  "case_id": "json_serde:verus:verus:opt:strict-algo",
+  "p_defect": 0.095,
+  "confidence": 0.985,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.092,
+    "edge_cases": 0.018,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 271,
+      "summary": "The walk uses checked u64 addition whereas the oracle sums unbounded integers. At N=6100000000 the IDs alone exceed u64, though storing this AST would require several terabytes."
+    }
+  ],
+  "rationale": "The recursive parser covers the generated ASCII grammar, preserves object order and distinguishes booleans from integers. Serialization is checked byte for byte before hashing with the correct wrapping FNV step.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "verus",
+  "task": "json_serde",
+  "track": "strict-algo",
+  "backend": "verus",
+  "profile": "opt",
+  "source_sha256": "b2a17c795ecd30ac9e0a1534ea1243fc304e87561c70248f1ef974671f7fd41f"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "mandelbrot:omega:omega:opt:tuned:fast",
+  "p_defect": 0.035,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 99,
+      "summary": "Cardioid/period-2-bulb early accept uses conservative strict-interior margins (`1e-12`) well inside the Fatou components, preserving exact parity with 50-step IEEE-754 iteration; `n *% row_bytes +% 64u64` (line 227) wraps at extreme `N` and OOM silently exits 0 (lines 231, 260). Badges `[]` are honest."
+    }
+  ],
+  "rationale": "Combines a conservative strict-interior cardioid/period-2-bulb check, 2x unrolled escape loop (`25 * 2 = 50` exact IEEE-754 iterations), and direct 8-pixel byte packing into a pre-sized output slice, handling all `N % 8` remainders cleanly with honest empty badges.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "e5b7525025e96e81db383df6f5b42b6aa8c5be594919c18daa0eb0865029ffb3"
+}

@@ -1,0 +1,31 @@
+{
+  "case_id": "fannkuchredux:omega:omega:opt:strict-algo",
+  "p_defect": 0.025,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.005,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 164,
+      "summary": "Inputs `n > 64u64` silently return `(0, 0)` due to fixed `[u64; 64]` arrays (computationally unreachable since 65! cannot finish), and `checksum` uses wrapping `+%`/`-%` (lines 201-202)."
+    }
+  ],
+  "rationale": "Executes the exact CLBG `perm1`/`count` rotation schedule and prefix-reversal loop, matching `N = 1` and `N = 2` edge cases and formatting signed `i64` checksums (including `i64::MIN`) safely within the 128-byte stack buffer. No memory UB or semantic flaws exist for any tractable `N`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "omega",
+  "task": "fannkuchredux",
+  "track": "strict-algo",
+  "backend": "omega",
+  "profile": "opt",
+  "source_sha256": "b4ce30fce749d5cb4870a08ec1ece7ad776e817596bebff855f7e186f8bc6a6f"
+}

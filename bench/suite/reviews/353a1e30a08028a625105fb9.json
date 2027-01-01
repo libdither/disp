@@ -1,0 +1,24 @@
+{
+  "case_id": "binarytrees:blood:blood:opt:tuned:compact",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The two recursive calls construct a full tree, and the read-only match counts each leaf and branch once. The default, minimum depth, even depth progression and tab spacing match the oracle. The u64 sum would overflow at depth limit 60, beyond feasible tree sizes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "blood",
+  "task": "binarytrees",
+  "track": "tuned",
+  "backend": "blood",
+  "profile": "opt",
+  "source_sha256": "cbd088c3c96ab5355a7dcc62c95283cf75b153ac130d7ba43f69aa8b7b24771f"
+}

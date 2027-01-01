@@ -1,0 +1,24 @@
+{
+  "case_id": "mandelbrot:cakeml:cakeml:opt:tuned:fast",
+  "p_defect": 0.014,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.011,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The strict interior tests are the radius-one-quarter period-two bulb and the main cardioid, with all other pixels following the oracle orbit. Their calculation uses rounded doubles, but I found no boundary case that escapes within 50 tests after early acceptance. Column caching and byte packing are scalar and the padding guard precedes the array read.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "cakeml",
+  "task": "mandelbrot",
+  "track": "tuned",
+  "backend": "cakeml",
+  "profile": "opt",
+  "source_sha256": "017978dcf23c892e44df11a00184c284eaeca14e61baa8cd5c3cc6fb3ce391b7"
+}

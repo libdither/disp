@@ -1,0 +1,31 @@
+{
+  "case_id": "deltablue:node:node:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 57,
+      "summary": "CLI validation rejects non-integers and N < 1, but does not cap N to signed 32-bit Int32Array limits (3*N+2 <= 2^31-1) and Number(arg) accepts whitespace/hex/scientific notation; an empty string argument also falls back to default 50."
+    }
+  ],
+  "rationale": "Both prior defects are cleanly fixed: checksum now accumulates in BigInt (lines 30, 45, 50) eliminating IEEE-754 53-bit precision loss, and lines 55-57 validate the CLI argument with Number.isInteger(n) && n >= 1. The constraint network, owner-path reversal, plan reuse, stay restoration, and output match the spec and oracle exactly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "node",
+  "task": "deltablue",
+  "track": "strict-algo",
+  "backend": "node",
+  "profile": "opt",
+  "source_sha256": "ac1a548c3e43005989da73a19904efaba62df3df93aaba9eeb613f6153452404"
+}
