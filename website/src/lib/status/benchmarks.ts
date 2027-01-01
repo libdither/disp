@@ -171,6 +171,75 @@ export interface BenchmarkVariantsPayload {
   byBenchmark: Record<string, BenchmarkVariantRow[]>
 }
 
+export interface FrontierTaskPick {
+  task: string
+  variantId: string
+  backendLabel: string
+  variant: string
+  track: string
+  elapsedSec: number
+  speedRatio: number
+  memMb: number
+  gzBytes: number
+  compileMs: number | null
+  startupMs: number | null
+  assurance: number
+  assuranceLo?: number
+  assuranceHi?: number
+  assuranceClass?: AssuranceEvidenceClass
+  perfScore: number
+  speedScore: number
+  ramScore: number
+  startupScore: number | null
+  compileScore: number
+  sourceFile?: string
+}
+
+export interface FrontierDotDetail {
+  x: number
+  y: number
+  lambda?: number
+  perf?: number
+  speedScore?: number
+  ramScore?: number
+  startupScore?: number | null
+  compileScore?: number
+  sizeScore?: number
+  speedRatio?: number
+  memMb?: number
+  gzBytes?: number
+  startupMs?: number | null
+  compileMs?: number | null
+  assurance?: number
+  assuranceLo?: number
+  assuranceHi?: number
+  rps?: number
+  latAvgMs?: number
+  latMaxMs?: number
+  hv?: number | null
+  framework?: string
+  codeUrl?: string
+  backend?: string
+  backendLabel?: string
+  mode?: 'opt' | 'dev'
+  nTasks?: number
+  verifiedTasks?: number
+  pickIdx?: number[]
+  tasks?: FrontierTaskPick[]
+}
+
+export type FrontierKey = 'ps' | 'psWarm' | 'pa' | 'paWarm' | 'ss' | 'ssWarm' | 'sm' | 'smWarm' | 'sc' | 'web'
+
+export interface LangFrontierDetails {
+  picks: FrontierTaskPick[]
+  frontiers: Partial<Record<FrontierKey, FrontierDotDetail[]>>
+}
+
+export interface FrontierDetailsPayload {
+  generatedAt: string
+  byLang: Record<string, LangFrontierDetails>
+}
+
 export interface BenchmarkTaskMeta {
   id: string
   domain: DomainId
