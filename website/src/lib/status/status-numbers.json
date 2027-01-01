@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T19:39:40.389Z",
+  "generatedAt": "2027-01-01T20:48:02.821Z",
   "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (39 languages, 55,823 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
   "bounds": {
     "d1": {
@@ -314,7 +314,7 @@
       "name": "helloworld",
       "category": "startup",
       "isClbg": false,
-      "sourceFile": "bench/helloworld.disp",
+      "sourceFile": "lib/bench/helloworld.disp",
       "medianMs": 1.315,
       "cMedianMs": 0.95,
       "ratioVsC": 1.389,

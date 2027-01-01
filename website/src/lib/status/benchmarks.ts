@@ -214,8 +214,11 @@ export interface FrontierDotDetail {
   assuranceLo?: number
   assuranceHi?: number
   rps?: number
+  rpsScore?: number
   latAvgMs?: number
+  latAvgScore?: number
   latMaxMs?: number
+  latMaxScore?: number
   hv?: number | null
   framework?: string
   codeUrl?: string

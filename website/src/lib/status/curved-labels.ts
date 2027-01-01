@@ -19,7 +19,6 @@ export interface CurveInput {
   pts: Vec2[]
   rawPts: [number, number][]
   score: number | null
-  isKey: boolean
 }
 
 export interface LabelSample {
@@ -32,7 +31,6 @@ export interface CurvedLabelLayout {
   lang: HvLangRow
   text: string
   score: number | null
-  isKey: boolean
   prominence: number
   frontLayer: number
   isParetoFront: boolean
@@ -44,7 +42,6 @@ export interface CurvedLabelLayout {
   y: number
   anchor: 'start' | 'middle' | 'end'
   fontSize: number
-  haloWidth: number
   normalOffset: number
   samples: LabelSample[]
   collided: boolean
@@ -246,7 +243,7 @@ function fmtN(v: number): string {
   return v.toFixed(1)
 }
 
-/// Build a C1-smooth monotone cubic Bezier spline that passes exactly through
+/// Build a smooth monotone-clamped cubic Bezier spline that passes exactly through
 /// every vertex without overshoot.
 function buildSmoothSpline(rawPts: Vec2[]): SampledSpline {
   const pts = dedupePts(rawPts)
@@ -522,15 +519,66 @@ function orientLeftToRight(pts: Vec2[]): Vec2[] {
   return pts
 }
 
+function clipSegmentToBox(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+): [number, number] | null {
+  let t0 = 0
+  let t1 = 1
+  const dx = x1 - x0
+  const dy = y1 - y0
+  const checks: [number, number][] = [
+    [-dx, x0 - minX],
+    [dx, maxX - x0],
+    [-dy, y0 - minY],
+    [dy, maxY - y0],
+  ]
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-12) {
+      if (q < 0) return null
+    } else {
+      const r = q / p
+      if (p < 0) {
+        if (r > t1) return null
+        if (r > t0) t0 = r
+      } else {
+        if (r < t0) return null
+        if (r < t1) t1 = r
+      }
+    }
+  }
+  return t0 <= t1 ? [t0, t1] : null
+}
+
 function visibleArcInterval(sp: SampledSpline, b: PlotBounds): [number, number] | null {
+  const pad = 2
+  const minX = b.xMin - pad
+  const maxX = b.xMax + pad
+  const minY = b.yMin - pad
+  const maxY = b.yMax + pad
   let firstS: number | null = null
   let lastS: number | null = null
-  const pad = 2
-  for (const sm of sp.samples) {
-    if (sm.x >= b.xMin - pad && sm.x <= b.xMax + pad && sm.y >= b.yMin - pad && sm.y <= b.yMax + pad) {
-      if (firstS == null) firstS = sm.s
-      lastS = sm.s
-    }
+
+  if (sp.samples.length === 1) {
+    const sm = sp.samples[0]!
+    if (sm.x >= minX && sm.x <= maxX && sm.y >= minY && sm.y <= maxY) return [sm.s, sm.s]
+    return null
+  }
+  for (let i = 1; i < sp.samples.length; i++) {
+    const a = sp.samples[i - 1]!
+    const c = sp.samples[i]!
+    const clipped = clipSegmentToBox(a.x, a.y, c.x, c.y, minX, maxX, minY, maxY)
+    if (!clipped) continue
+    const s0 = a.s + clipped[0] * (c.s - a.s)
+    const s1 = a.s + clipped[1] * (c.s - a.s)
+    if (firstS == null || s0 < firstS) firstS = s0
+    if (lastS == null || s1 > lastS) lastS = s1
   }
   if (firstS == null || lastS == null) return null
   return [firstS, lastS]
@@ -746,6 +794,7 @@ function sampleBounds(samples: LabelSample[]): [number, number, number, number] 
 }
 
 interface PreparedCurve {
+  idx: number
   curve: CurveInput
   text: string
   spline: SampledSpline
@@ -782,7 +831,8 @@ export function computeCurvedPlotLayout(opts: {
   const allDotsByLang = new Map<string, Vec2[]>()
   const coarsePtsByLang = new Map<string, Vec2[]>()
 
-  for (const c of curves) {
+  for (let ci = 0; ci < curves.length; ci++) {
+    const c = curves[ci]!
     const visibleCurveSpline = buildSmoothSpline(c.pts)
     if (c.pts.length >= 2) {
       curvePaths.set(c.lang.id, visibleCurveSpline.d)
@@ -794,8 +844,7 @@ export function computeCurvedPlotLayout(opts: {
     prominenceByLang.set(c.lang.id, { prominence, frontLayer, isParetoFront })
 
     const isFocus = c.lang.isDisp
-    const includeScore = !phone || prominence >= 0.72
-    const text = curveLabelName(c.lang, c.score, phone, showIdeal, includeScore)
+    const text = curveLabelName(c.lang, c.score, phone, showIdeal, true)
     const oriented = orientLeftToRight(c.pts)
     const spline = oriented === c.pts ? visibleCurveSpline : buildSmoothSpline(oriented)
     const isMulti = spline.pts.length >= 2 && spline.totalLen > 0.5
@@ -854,6 +903,7 @@ export function computeCurvedPlotLayout(opts: {
 
     const constraintRatio = isMulti ? visLen / Math.max(1, minW) : 0.25
     prepared.push({
+      idx: ci,
       curve: c,
       text,
       spline,
@@ -917,7 +967,7 @@ export function computeCurvedPlotLayout(opts: {
       if (pe.maxX >= nMinX && pe.minX <= nMaxX && pe.maxY >= nMinY && pe.minY <= nMaxY) nearPlaced.push(pe)
     }
 
-    const pathId = `clbl-${lid.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+    const pathId = `clbl-${item.idx}-${lid.replace(/[^a-zA-Z0-9_-]/g, '_')}`
 
     if (!item.isMulti) {
       const pt = item.curve.pts[0]!
@@ -965,7 +1015,6 @@ export function computeCurvedPlotLayout(opts: {
               lang: item.curve.lang,
               text: item.text,
               score: item.curve.score,
-              isKey: item.curve.isKey,
               prominence: item.prominence,
               frontLayer: item.frontLayer,
               isParetoFront: item.isParetoFront,
@@ -977,7 +1026,6 @@ export function computeCurvedPlotLayout(opts: {
               y: ly,
               anchor,
               fontSize: fs,
-              haloWidth: +(fs * 0.42).toFixed(2),
               normalOffset: 0,
               samples,
               collided: ov.collided,
@@ -1119,7 +1167,6 @@ export function computeCurvedPlotLayout(opts: {
       lang: item.curve.lang,
       text: item.text,
       score: item.curve.score,
-      isKey: item.curve.isKey,
       prominence: item.prominence,
       frontLayer: item.frontLayer,
       isParetoFront: item.isParetoFront,
@@ -1131,7 +1178,6 @@ export function computeCurvedPlotLayout(opts: {
       y: 0,
       anchor: 'middle',
       fontSize: chosen.fontSize,
-      haloWidth: +(chosen.fontSize * 0.44).toFixed(2),
       normalOffset: chosen.normalOffset,
       samples: chosen.samples,
       collided: chosen.collided,

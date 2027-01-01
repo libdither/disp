@@ -1,12 +1,14 @@
 /// Vite plugin serving per-language local benchmark implementation sources at
 /// `/bench-sources/<langId>.json` in dev and emitting static JSON chunks at build time.
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Plugin } from 'vite'
 
 const BASE_PATH = (process.env.BASE_PATH ?? '').replace(/\/$/, '')
 const PREFIX = `${BASE_PATH}/bench-sources/`
+
+const APPROVED_SOURCE_ROOTS = ['bench/suite/impls', 'bench/clbg', 'lib/bench'] as const
 
 const LEGACY_PATH_MAP: Record<string, string> = {
   'bench/helloworld.disp': 'lib/bench/helloworld.disp',
@@ -74,12 +76,37 @@ function collectSourcesByLang(repoRoot: string): Map<string, Set<string>> {
   return byLang
 }
 
-function resolveSafeRepoFile(repoRoot: string, relPath: string): string | null {
+export function resolveSafeRepoFile(repoRoot: string, relPath: string): string | null {
+  if (!relPath || relPath.startsWith('/') || relPath.includes('\0')) return null
   const mapped = LEGACY_PATH_MAP[relPath] ?? relPath
-  const abs = resolve(repoRoot, mapped)
-  if (!abs.startsWith(repoRoot + '/')) return null
+  let realRoot: string
+  try {
+    realRoot = realpathSync(repoRoot)
+  } catch {
+    return null
+  }
+  const abs = resolve(realRoot, mapped)
   if (!existsSync(abs)) return null
-  return abs
+  let realFile: string
+  try {
+    realFile = realpathSync(abs)
+  } catch {
+    return null
+  }
+  for (const sub of APPROVED_SOURCE_ROOTS) {
+    const allowedAbs = join(realRoot, sub)
+    if (!existsSync(allowedAbs)) continue
+    let realAllowed: string
+    try {
+      realAllowed = realpathSync(allowedAbs)
+    } catch {
+      continue
+    }
+    if (realFile === realAllowed || realFile.startsWith(realAllowed + '/')) {
+      return realFile
+    }
+  }
+  return null
 }
 
 function buildLangBundle(repoRoot: string, files: Set<string>): Record<string, string> {

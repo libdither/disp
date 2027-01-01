@@ -43,6 +43,7 @@
     DEFAULT_X_SET,
     DEFAULT_Y_SET,
     METRIC_DEFS,
+    PERF_Y_SET,
     applyZoomWindow,
     autoFitDomain,
     buildAxisSpec,
@@ -178,6 +179,7 @@
   let hoveredDot = $state<{ langId: string; dotIdx: number } | null>(null)
   let inspectedDot = $state<{ langId: string; dotIdx: number } | null>(null)
   let frontierDetails = $state<FrontierDetailsPayload | null>(null)
+  let frontierDetailsError = $state<string | null>(null)
   let openLedgerTab = $state<LedgerTab | null>(null)
   let pendingLedgerScroll = $state(false)
   let pendingSuiteReadyScroll = $state(false)
@@ -895,7 +897,7 @@
       for (const l of visibleLangs) {
         const rawPts = sb.curves.get(l.id)
         if (!rawPts || rawPts.length === 0) continue
-        const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
+        const isKey = l.isDisp || KEY_CURVES.has(l.id) || (showTopOnly && (pinnedLang?.id === l.id || hoveredLang?.id === l.id))
         if (showTopOnly && !isKey) continue
         out.push({ lang: l, rawPts, isKey, score: effTask(l, bm.id)?.hv ?? null })
       }
@@ -906,7 +908,7 @@
     const pair = paretoPair
     for (const l of visibleLangs) {
       const ev = composedEvalByLang.get(l.id)
-      const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
+      const isKey = l.isDisp || KEY_CURVES.has(l.id) || (showTopOnly && (pinnedLang?.id === l.id || hoveredLang?.id === l.id))
       if (showTopOnly && !isKey) continue
 
       let rawPts: [number, number][] = []
@@ -1414,7 +1416,8 @@
     }
   })
 
-  const curves2d = $derived.by<Curve2D[]>(() => {
+  // Hover/pin-free geometry so moving the pointer across the plot never re-runs curved label layout
+  const stableCurves2d = $derived.by<Curve2D[]>(() => {
     const out: Curve2D[] = []
     const xIsAssur = !activeBenchmark && chartX.length === 1 && chartX[0] === 'assurance'
     const yIsAssur = !activeBenchmark && chartY.length === 1 && chartY[0] === 'assurance'
@@ -1446,28 +1449,46 @@
         score: rc.score,
       })
     }
+    return out
+  })
 
-    return out.sort((a, b) => {
+  const curves2d = $derived.by<Curve2D[]>(() =>
+    [...stableCurves2d].sort((a, b) => {
       const pa = a.lang.id === pinnedLang?.id ? 4 : a.lang.id === hoveredLang?.id ? 3 : a.lang.isDisp ? 2 : a.isKey ? 1 : 0
       const pb = b.lang.id === pinnedLang?.id ? 4 : b.lang.id === hoveredLang?.id ? 3 : b.lang.isDisp ? 2 : b.isKey ? 1 : 0
       return pa - pb
-    })
-  })
+    }),
+  )
 
-  const plottedLangIds = $derived(new Set(curves2d.map(c => c.lang.id)))
-  const curveByLangId = $derived(new Map(curves2d.map(c => [c.lang.id, c])))
+  const plottedLangIds = $derived(new Set(stableCurves2d.map(c => c.lang.id)))
+  const curveByLangId = $derived(new Map(stableCurves2d.map(c => [c.lang.id, c])))
 
   function plotName(lang: HvLangRow) {
     return phone.current && !lang.isIdeal ? lang.label.split(' (')[0]! : lang.label
   }
 
+  function ensureFrontierDetailsLoaded() {
+    if (frontierDetails) return
+    frontierDetailsError = null
+    void loadFrontierDetails()
+      .then(payload => {
+        frontierDetails = payload
+        frontierDetailsError = null
+      })
+      .catch(err => {
+        frontierDetailsError = err instanceof Error ? err.message : 'Network error'
+      })
+  }
+
   function openDotInspector(lang: HvLangRow, dotIdx: number) {
     pinLanguage(lang.id)
     inspectedDot = { langId: lang.id, dotIdx }
-    if (!activeBenchmark && paretoPair.kind && !frontierDetails) {
-      void loadFrontierDetails().then(payload => {
-        frontierDetails = payload
-      })
+    const needsPerfFrontier =
+      !activeBenchmark &&
+      (Boolean(paretoPair.kind) ||
+        ((sameMetricSet(chartY, PERF_Y_SET) || sameMetricSet(chartX, PERF_Y_SET)) && lang.d1?.bestPerf != null))
+    if (needsPerfFrontier && !frontierDetails) {
+      ensureFrontierDetailsLoaded()
     }
   }
 
@@ -1517,6 +1538,8 @@
           fmtY: plot2dMeta.fmtY,
           rawPts: c.rawPts,
           payload: frontierDetails,
+          loadError: frontierDetailsError,
+          bounds: summary.bounds,
           benchmarkById,
         })
       }
@@ -1532,11 +1555,13 @@
       warmJit,
       xText: ev?.x?.text ?? (rawPt ? plot2dMeta.fmtX(rawPt[0]) : '—'),
       yText: ev?.y?.text ?? (rawPt ? plot2dMeta.fmtY(rawPt[1]) : '—'),
+      payload: frontierDetails,
+      loadError: frontierDetailsError,
       benchmarkById,
     })
   })
 
-  // Curved, line-embedded, prominence-prioritized layout for EVERY visible language (decoupled from hover so labels never jump)
+  // Curved, line-embedded, prominence-prioritized layout for EVERY visible language (strictly decoupled from hover)
   const curvedLayout2d = $derived.by(() => {
     if (!showCurvedLabels) {
       return {
@@ -1546,7 +1571,7 @@
       }
     }
     return computeCurvedPlotLayout({
-      curves: curves2d.map(c => ({ lang: c.lang, pts: c.pts, rawPts: c.rawPts, score: c.score, isKey: c.isKey })),
+      curves: stableCurves2d.map(c => ({ lang: c.lang, pts: c.pts, rawPts: c.rawPts, score: c.score })),
       bounds: { xMin: PAD2.l, xMax: W2 - PAD2.r, yMin: PAD2.t, yMax: H2 - PAD2.b },
       phone: phone.current,
       xBetterHigh: plot2dMeta.idealRight,
@@ -1604,7 +1629,7 @@
   $effect(() => {
     if (!belowFoldReady) return
     const modeNow = plotMode
-    const cur = curves2d
+    const cur = stableCurves2d
     const targetCurves: AnimCurve[] = cur.map(c => ({
       lang: c.lang,
       pts: c.pts.map(p => ({ x: p.x, y: p.y })),
@@ -2832,7 +2857,7 @@
                           class="dot-hit"
                           data-dot-idx={pi}
                           role="button"
-                          tabindex={c.exiting ? -1 : 0}
+                          tabindex={!c.exiting && (isPin || c.lang.isDisp) ? 0 : -1}
                           aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.pts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
                           x={p.x - half}
                           y={p.y - half}
@@ -2867,7 +2892,7 @@
                           class="dot-hit"
                           data-dot-idx={pi}
                           role="button"
-                          tabindex={c.exiting ? -1 : 0}
+                          tabindex={!c.exiting && isPin ? 0 : -1}
                           aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.pts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
                           cx={p.x}
                           cy={p.y}
@@ -3481,6 +3506,7 @@
       onSelectDotIdx={idx => {
         if (inspectedDot) inspectedDot = { ...inspectedDot, dotIdx: idx }
       }}
+      onRetryLoad={ensureFrontierDetailsLoaded}
       onClose={() => (inspectedDot = null)}
     />
   {/if}

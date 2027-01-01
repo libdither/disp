@@ -31,6 +31,12 @@ export async function fetchRawText(url: string): Promise<string> {
   return txt
 }
 
+export function resetBenchSourceLoaderCache(): void {
+  langBundleCache.clear()
+  resolvedCache.clear()
+  rawFileCache.clear()
+}
+
 async function loadLangBundle(langId: string): Promise<Record<string, string> | null> {
   const key = langId.trim()
   if (!key) return null
@@ -39,9 +45,13 @@ async function loadLangBundle(langId: string): Promise<Record<string, string> | 
   const promise = (async () => {
     try {
       const res = await fetch(`${base}/bench-sources/${encodeURIComponent(key)}.json`)
-      if (!res.ok) return null
+      if (!res.ok) {
+        langBundleCache.delete(key)
+        return null
+      }
       return (await res.json()) as Record<string, string>
     } catch {
+      langBundleCache.delete(key)
       return null
     }
   })()

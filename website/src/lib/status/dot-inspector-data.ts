@@ -5,14 +5,17 @@ import {
   METRIC_DEFS,
   PERF_Y_SET,
   buildAxisSpec,
+  evalAxisSet,
   readLangMetric,
   sameMetricSet,
   type MetricId,
   type ParetoPairKind,
 } from './axis-composer'
 import type {
+  AssuranceEvidenceClass,
   BenchmarkTaskMeta,
   BenchmarkVariantRow,
+  DomainId,
   FrontierDetailsPayload,
   FrontierDotDetail,
   FrontierKey,
@@ -20,16 +23,28 @@ import type {
   HvLangRow,
   StatusSummaryPayload,
 } from './benchmarks'
-import type { DotCodeItem, DotInspectorDot, DotInspectorState, ScoreComponent } from './DotInspectorModal.svelte'
+import type { AxisBreakdown, DotCodeItem, DotInspectorDot, DotInspectorState, ScoreComponent } from './DotInspectorModal.svelte'
 
 const DISP_GITHUB_BLOB = 'https://github.com/libdither/disp/blob/main'
 
 let frontierDetailsPromise: Promise<FrontierDetailsPayload> | null = null
 
+export function resetFrontierDetailsCache(): void {
+  frontierDetailsPromise = null
+}
+
 /// Lazy-load `frontier-details.json` on first dot click (0 bytes on initial `/status` load).
-export function loadFrontierDetails(): Promise<FrontierDetailsPayload> {
+/// Evicts failed loads so a subsequent click or Retry recovers cleanly.
+export function loadFrontierDetails(
+  importer: () => Promise<{ default: unknown }> = () => import('./frontier-details.json'),
+): Promise<FrontierDetailsPayload> {
   if (!frontierDetailsPromise) {
-    frontierDetailsPromise = import('./frontier-details.json').then(m => m.default as unknown as FrontierDetailsPayload)
+    frontierDetailsPromise = importer()
+      .then(m => m.default as unknown as FrontierDetailsPayload)
+      .catch(err => {
+        frontierDetailsPromise = null
+        throw err
+      })
   }
   return frontierDetailsPromise
 }
@@ -59,22 +74,41 @@ function fmtRps(rps: number): string {
   return `${(rps / 1000).toFixed(1)}k/s`
 }
 
-function normMinLog100(v: number, lo: number, hi: number): number {
+function normMinLog01(v: number, lo: number, hi: number): number {
   if (!Number.isFinite(v) || v <= 0) return 0
   const t = (Math.log10(hi) - Math.log10(Math.max(lo, v))) / (Math.log10(hi) - Math.log10(lo))
-  return +(Math.max(0, Math.min(1, t)) * 100).toFixed(1)
+  return Math.max(0, Math.min(1, t))
+}
+
+function normMaxLog01(v: number, lo: number, hi: number): number {
+  if (!Number.isFinite(v) || v <= 0) return 0
+  const t = (Math.log10(Math.max(lo, v)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))
+  return Math.max(0, Math.min(1, t))
+}
+
+function normMinLog100(v: number, lo: number, hi: number): number {
+  return +(normMinLog01(v, lo, hi) * 100).toFixed(1)
 }
 
 function normMaxLog100(v: number, lo: number, hi: number): number {
-  if (!Number.isFinite(v) || v <= 0) return 0
-  const t = (Math.log10(Math.max(lo, v)) - Math.log10(lo)) / (Math.log10(hi) - Math.log10(lo))
-  return +(Math.max(0, Math.min(1, t)) * 100).toFixed(1)
+  return +(normMaxLog01(v, lo, hi) * 100).toFixed(1)
 }
 
 function githubUrlForSource(sourceFile?: string): string | undefined {
   if (!sourceFile) return undefined
-  const mapped = sourceFile === 'bench/helloworld.disp' ? 'lib/bench/helloworld.disp' : sourceFile
-  return `${DISP_GITHUB_BLOB}/${mapped}`
+  return `${DISP_GITHUB_BLOB}/${sourceFile === 'bench/helloworld.disp' ? 'lib/bench/helloworld.disp' : sourceFile}`
+}
+
+function summarizePickEvidence(picks: FrontierTaskPick[]): string | undefined {
+  const counts = new Map<AssuranceEvidenceClass, number>()
+  for (const p of picks) {
+    if (p.assuranceClass) counts.set(p.assuranceClass, (counts.get(p.assuranceClass) ?? 0) + 1)
+  }
+  if (counts.size === 0) return undefined
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([cls, n]) => `${n} ${cls}`)
+    .join(' · ')
 }
 
 function taskDisplayName(taskKey: string, benchmarkById: Map<string, BenchmarkTaskMeta>): string {
@@ -211,16 +245,18 @@ export function buildFrontierInspectorState(opts: {
   fmtY: (v: number) => string
   rawPts: [number, number][]
   payload: FrontierDetailsPayload | null
+  loadError?: string | null
+  bounds?: StatusSummaryPayload['bounds']
   benchmarkById: Map<string, BenchmarkTaskMeta>
 }): DotInspectorState {
-  const { lang, dotIdx, plotTitle, pairKind, swapped, warmJit, xLabel, yLabel, fmtX, fmtY, rawPts, payload, benchmarkById } = opts
+  const { lang, dotIdx, plotTitle, pairKind, swapped, warmJit, xLabel, yLabel, fmtX, fmtY, rawPts, payload, loadError, bounds, benchmarkById } = opts
   const fKey = resolveFrontierKey(pairKind, lang, warmJit)
   const langEntry = payload?.byLang[lang.id]
   const details = fKey && langEntry ? langEntry.frontiers[fKey] : undefined
   const picksPool = langEntry?.picks ?? []
 
   if (!details) {
-    // Loading placeholder with exact plotted coordinates while lazy chunk arrives
+    // Loading or recoverable error placeholder with exact plotted coordinates
     const dots: DotInspectorDot[] = rawPts.map(([rx, ry], i) => ({
       dotIdx: i,
       dotTotal: rawPts.length,
@@ -237,7 +273,8 @@ export function buildFrontierInspectorState(opts: {
       plotTitle,
       dots,
       activeDotIdx: Math.max(0, Math.min(dots.length - 1, dotIdx)),
-      loading: payload == null,
+      loading: payload == null && !loadError,
+      loadError: loadError ?? null,
     }
   }
 
@@ -281,6 +318,9 @@ export function buildFrontierInspectorState(opts: {
           lo: det.assuranceLo ?? lang.assuranceLo,
           hi: det.assuranceHi ?? lang.assuranceHi,
           cls: lang.assuranceClass,
+          langTotal: lang.assurance,
+          isDotSpecific: true,
+          dotEvidenceSummary: summarizePickEvidence(picks),
           lang: lang.assuranceBreakdown.lang,
           compiler: lang.assuranceBreakdown.compiler,
           verification: lang.assuranceBreakdown.verification,
@@ -347,24 +387,26 @@ export function buildFrontierInspectorState(opts: {
       if (det.backendLabel) secondaryStats.push({ label: 'Compiler profile', value: `${det.backendLabel} (${det.mode ?? 'opt'})` })
       if (det.nTasks != null) secondaryStats.push({ label: 'Tasks measured', value: `${det.nTasks} (${det.verifiedTasks ?? 0} verified)` })
       if (det.memMb != null) secondaryStats.push({ label: 'Median RAM', value: fmtMb(det.memMb) })
-      formulaNote = 'Each dot is one compiler backend + optimization mode measured across local suite tasks.'
+      formulaNote = 'Strict-algorithm cells (with verified fallback for opt formal provers) measured across the core local suite tasks.'
       codeItems = picksToCodeItems(picks, benchmarkById, warmJit)
     } else if (pairKind === 'tfb-web') {
-      const rpsScore = det.rps != null ? normMaxLog100(det.rps, 4_000, 3_200_000) : null
-      const tailScore = det.latMaxMs != null ? normMinLog100(det.latMaxMs, 1.0, 500) : null
-      const avgScore = det.latAvgMs != null ? normMinLog100(det.latAvgMs, 0.2, 100) : null
+      const rBest = bounds?.d2.taskBestRps.fortune ?? 1_000_000
+      const rFloorFrac = bounds?.d2.rpsFloorFrac ?? 0.005
+      const rpsScore = det.rpsScore ?? (det.rps != null ? normMaxLog100(det.rps, rBest * rFloorFrac, rBest) : null)
+      const tailScore = det.latMaxScore ?? (det.latMaxMs != null ? normMinLog100(det.latMaxMs, bounds?.d2.latMaxMs[0] ?? 1.0, bounds?.d2.latMaxMs[1] ?? 500) : null)
+      const avgScore = det.latAvgScore ?? (det.latAvgMs != null ? normMinLog100(det.latAvgMs, bounds?.d2.latAvgMs[0] ?? 0.2, bounds?.d2.latAvgMs[1] ?? 100) : null)
       if (rpsScore != null) {
         components.push({ label: 'Throughput', score: rpsScore, rawText: fmtRps(det.rps!), color: '#10b981' })
-      }
-      if (tailScore != null) {
-        components.push({ label: 'Max Tail Latency', score: tailScore, rawText: `${det.latMaxMs!.toFixed(1)} ms`, color: '#3b82f6' })
       }
       if (avgScore != null) {
         components.push({ label: 'Avg Latency', score: avgScore, rawText: `${det.latAvgMs!.toFixed(2)} ms`, color: '#06b6d4' })
       }
+      if (tailScore != null) {
+        components.push({ label: 'Max Tail Latency', score: tailScore, rawText: `${det.latMaxMs!.toFixed(1)} ms`, color: '#3b82f6' })
+      }
       totalLabel = '3D Web HV'
       totalScore = det.hv ?? null
-      formulaNote = 'TechEmpower Round 23 Fortunes (realistic approach): throughput, avg latency, and max tail latency.'
+      formulaNote = 'TechEmpower Round 23 Fortunes (realistic approach): 3D geometric mean of throughput, avg latency, and max tail latency.'
       if (det.framework) {
         codeItems = [
           {
@@ -437,43 +479,50 @@ export function buildSingleBenchmarkInspectorState(opts: {
     const r = rows[i]
     const components: ScoreComponent[] = []
     const secondaryStats: { label: string; value: string }[] = []
+    let totalLabel = 'Task HV'
+    let totalScore: number | null = r?.hv ?? null
 
     if (r) {
       if (bm.domain === 'd1') {
         const tBest = bounds.d1.taskBestSec[bm.key] ?? 0.01
-        const sec = warmJit && r.warmElapsedSec != null ? r.warmElapsedSec : r.elapsedSec
-        if (sec != null) {
-          const ratio = Math.max(1, sec / tBest)
+        const useWarm = warmJit && (r.warmSpeedRatio != null || r.warmElapsedSec != null)
+        const sec = useWarm ? (r.warmElapsedSec ?? r.elapsedSec) : r.elapsedSec
+        const ratio = useWarm
+          ? (r.warmSpeedRatio ?? (sec != null ? Math.max(1, sec / tBest) : null))
+          : (r.speedRatio ?? (sec != null ? Math.max(1, sec / tBest) : null))
+        const spd01 = ratio != null ? normMinLog01(ratio, 1, bounds.d1.timeSpanX) : null
+        const mem01 = r.memMb != null ? normMinLog01(r.memMb + bounds.d1.memFloorMb, bounds.d1.memFloorMb, bounds.d1.memMaxMb) : null
+        const gz01 = r.gzBytes != null ? normMinLog01(r.gzBytes, bounds.d1.gzMinB, bounds.d1.gzMaxB) : null
+        if (spd01 != null && ratio != null) {
           components.push({
-            label: warmJit && r.warmElapsedSec != null ? 'Speed (Warm JIT)' : 'Wall Speed',
-            score: normMinLog100(ratio, 1, bounds.d1.timeSpanX),
-            rawText: `${fmtSec(sec)} (${ratio.toFixed(2)}×)`,
+            label: useWarm ? 'Speed (Warm JIT)' : 'Wall Speed',
+            score: +(spd01 * 100).toFixed(1),
+            rawText: `${sec != null ? fmtSec(sec) : '—'} (${ratio.toFixed(2)}×)`,
             color: '#10b981',
           })
         }
-        if (r.memMb != null) {
+        if (mem01 != null && r.memMb != null) {
           components.push({
             label: 'Peak Memory',
-            score: normMinLog100(r.memMb + bounds.d1.memFloorMb, bounds.d1.memFloorMb, bounds.d1.memMaxMb),
+            score: +(mem01 * 100).toFixed(1),
             rawText: fmtMb(r.memMb),
             color: '#3b82f6',
           })
         }
-        if (r.gzBytes != null) {
+        if (gz01 != null && r.gzBytes != null) {
           components.push({
             label: 'Gzipped Code Size',
-            score: normMinLog100(r.gzBytes, bounds.d1.gzMinB, bounds.d1.gzMaxB),
+            score: +(gz01 * 100).toFixed(1),
             rawText: `${r.gzBytes.toLocaleString()} B`,
             color: '#06b6d4',
           })
         }
         if (r.compileMs != null) {
-          components.push({
-            label: 'Cold Compile',
-            score: normMinLog100(r.compileMs, 10, 30_000),
-            rawText: fmtMs(r.compileMs),
-            color: '#f59e0b',
-          })
+          secondaryStats.push({ label: 'Cold Compile', value: fmtMs(r.compileMs) })
+        }
+        if (useWarm && spd01 != null && mem01 != null && gz01 != null) {
+          totalLabel = 'Warm Task HV'
+          totalScore = +(Math.cbrt(spd01 * mem01 * gz01) * 100).toFixed(1)
         }
       } else if (bm.domain === 'd2') {
         const rBest = bounds.d2.taskBestRps[bm.key] ?? 1_000_000
@@ -503,23 +552,32 @@ export function buildSingleBenchmarkInspectorState(opts: {
         }
       } else if (bm.domain === 'd3') {
         const bestMs = bounds.d3.taskBestMs[bm.key] ?? 1
-        const ms = warmJit && r.warmTimeMs != null ? r.warmTimeMs : r.timeMs
-        if (ms != null) {
-          const ratio = Math.max(1, ms / bestMs)
+        const useWarm = warmJit && (r.warmSpeedRatio != null || r.warmTimeMs != null)
+        const ms = useWarm ? (r.warmTimeMs ?? r.timeMs) : r.timeMs
+        const ratio = useWarm
+          ? (r.warmSpeedRatio ?? (ms != null ? Math.max(1, ms / bestMs) : null))
+          : (r.speedRatio ?? (ms != null ? Math.max(1, ms / bestMs) : null))
+        const spd01 = ratio != null ? normMinLog01(ratio, 1, bounds.d3.timeSpanX) : null
+        const mem01 = r.memMb != null ? normMinLog01(r.memMb + bounds.d3.memFloorMb, bounds.d3.memFloorMb, bounds.d3.memMaxMb) : null
+        if (spd01 != null && ratio != null) {
           components.push({
-            label: 'Wall Speed',
-            score: normMinLog100(ratio, 1, bounds.d3.timeSpanX),
-            rawText: `${fmtMs(ms)} (${ratio.toFixed(2)}×)`,
+            label: useWarm ? 'Speed (Warm JIT)' : 'Wall Speed',
+            score: +(spd01 * 100).toFixed(1),
+            rawText: `${ms != null ? fmtMs(ms) : '—'} (${ratio.toFixed(2)}×)`,
             color: '#10b981',
           })
         }
-        if (r.memMb != null) {
+        if (mem01 != null && r.memMb != null) {
           components.push({
             label: 'Peak Memory',
-            score: normMinLog100(r.memMb + bounds.d3.memFloorMb, bounds.d3.memFloorMb, bounds.d3.memMaxMb),
+            score: +(mem01 * 100).toFixed(1),
             rawText: fmtMb(r.memMb),
             color: '#3b82f6',
           })
+        }
+        if (useWarm && spd01 != null && mem01 != null) {
+          totalLabel = 'Warm Task HV'
+          totalScore = +(Math.sqrt(spd01 * mem01) * 100).toFixed(1)
         }
       } else if (bm.domain === 'd4') {
         if (r.timeMs != null) {
@@ -581,8 +639,8 @@ export function buildSingleBenchmarkInspectorState(opts: {
       yText: fmtY(ry),
       badge: r?.track,
       formulaNote: `${bm.name}: ${bm.summary}`,
-      totalLabel: 'Task HV',
-      totalScore: r?.hv ?? null,
+      totalLabel,
+      totalScore,
       components,
       secondaryStats: secondaryStats.length ? secondaryStats : undefined,
       assuranceBreakdown: r
@@ -590,7 +648,10 @@ export function buildSingleBenchmarkInspectorState(opts: {
             total: r.assurance,
             lo: r.assuranceLo ?? lang.assuranceLo,
             hi: r.assuranceHi ?? lang.assuranceHi,
-            cls: r.assuranceClass ?? lang.assuranceClass,
+            cls: lang.assuranceClass,
+            langTotal: lang.assurance,
+            isDotSpecific: true,
+            dotEvidenceSummary: r.assuranceClass ?? lang.assuranceClass,
             lang: lang.assuranceBreakdown.lang,
             compiler: lang.assuranceBreakdown.compiler,
             verification: lang.assuranceBreakdown.verification,
@@ -604,8 +665,8 @@ export function buildSingleBenchmarkInspectorState(opts: {
               label: bm.name,
               sublabel: r.variant,
               metrics: `${fmtY(ry)} · ${fmtX(rx)}`,
-              score: r.hv,
-              scoreLabel: 'HV',
+              score: totalScore,
+              scoreLabel: totalLabel === 'Warm Task HV' ? 'Warm HV' : 'HV',
               assurance: r.assurance,
               track: r.track,
               sourceFile: r.sourceFile,
@@ -625,6 +686,23 @@ export function buildSingleBenchmarkInspectorState(opts: {
   }
 }
 
+const METRIC_DOMAINS: Record<MetricId, DomainId[]> = {
+  speed: ['d1', 'd3'],
+  memory: ['d1', 'd3'],
+  size: ['d1'],
+  startup: ['d4'],
+  idleRam: ['d4'],
+  compileTime: ['d1'],
+  compileRssMb: ['d1'],
+  insRatio: ['d1'],
+  changeLocality: ['d6'],
+  webRps: ['d2'],
+  webTail: ['d2'],
+  proofs: ['d5'],
+  tcbLoc: ['d5'],
+  assurance: [],
+}
+
 /// Build the Dot Inspector state for any non-frontier single-point 2D scatter plot
 /// (Startup vs idle RAM, Overall vs assurance, Proofs vs kernel, or custom user-composed axes).
 export function buildSinglePointInspectorState(opts: {
@@ -636,66 +714,152 @@ export function buildSinglePointInspectorState(opts: {
   warmJit: boolean
   xText: string
   yText: string
+  payload?: FrontierDetailsPayload | null
+  loadError?: string | null
   benchmarkById: Map<string, BenchmarkTaskMeta>
 }): DotInspectorState {
-  const { lang, plotTitle, chartX, chartY, strictSafe, warmJit, xText, yText, benchmarkById } = opts
+  const { lang, plotTitle, chartX, chartY, strictSafe, warmJit, xText, yText, payload = null, loadError = null, benchmarkById } = opts
   const xSpec = buildAxisSpec(chartX, true)
   const ySpec = buildAxisSpec(chartY, false)
   const isYPerf = sameMetricSet(chartY, PERF_Y_SET)
   const isXPerf = sameMetricSet(chartX, PERF_Y_SET)
 
-  const perfWeights: Record<string, number> = { speed: 0.5, memory: 0.2, startup: 0.15, compileTime: 0.15 }
-  const components: ScoreComponent[] = []
-  const seen = new Set<MetricId>()
-  const addAxisMetrics = (set: MetricId[], axisTag: 'Y' | 'X', weighted: boolean) => {
+  const precomputedPerf = warmJit && lang.d1?.bestPerfWarm != null ? lang.d1.bestPerfWarm : lang.d1?.bestPerf
+  const needsPerfPayload = (isYPerf || isXPerf) && precomputedPerf != null
+  const psKey: FrontierKey = warmJit && lang.d1?.frontierPSWarm?.length ? 'psWarm' : 'ps'
+  const langEntry = payload?.byLang[lang.id]
+  const psDots = langEntry?.frontiers[psKey]
+  const bestPerfDot = psDots && psDots.length > 0 ? psDots[psDots.length - 1]! : null
+  const picksPool = langEntry?.picks ?? []
+  const bestPerfPicks: FrontierTaskPick[] = bestPerfDot
+    ? bestPerfDot.pickIdx
+      ? bestPerfDot.pickIdx.map(idx => picksPool[idx]).filter((p): p is FrontierTaskPick => p != null)
+      : bestPerfDot.tasks ?? []
+    : []
+
+  const buildAxisBreakdown = (
+    set: MetricId[],
+    axisTitle: string,
+    axisTag: 'Y' | 'X',
+    isPerf: boolean,
+  ): AxisBreakdown => {
+    const ev = evalAxisSet(set, lang, strictSafe, false, warmJit)
+    if (isPerf) {
+      if (precomputedPerf != null && bestPerfDot) {
+        return {
+          title: `${axisTitle} (${axisTag})`,
+          totalText: `${precomputedPerf.toFixed(1)}/100`,
+          totalScore: bestPerfDot.perf ?? precomputedPerf,
+          components: perfComponentsFromDot(bestPerfDot, warmJit),
+        }
+      }
+      if (precomputedPerf != null && !bestPerfDot) {
+        return {
+          title: `${axisTitle} (${axisTag})`,
+          totalText: `${precomputedPerf.toFixed(1)}/100`,
+          totalScore: precomputedPerf,
+          components: [],
+        }
+      }
+      // Mirror `axis-composer.ts` fallback exactly (including `jitOverheadMs` for compileTime)
+      const spd = readLangMetric(lang, 'speed', strictSafe, warmJit)
+      const mem = readLangMetric(lang, 'memory', strictSafe, warmJit)
+      const st = readLangMetric(lang, 'startup', strictSafe, warmJit)
+      const cmpBase = readLangMetric(lang, 'compileTime', strictSafe, warmJit)
+      const cmpNorm =
+        cmpBase.norm ?? (lang.jitOverheadMs != null ? normMinLog100(lang.jitOverheadMs, 10, 30_000) : null)
+      const cmpRaw = cmpBase.raw ?? lang.jitOverheadMs ?? null
+      const rows: { label: string; w: number; score: number; rawText: string; color: string }[] = []
+      if (spd.norm != null) rows.push({ label: warmJit ? 'Speed (Warm JIT)' : 'Speed', w: 0.5, score: spd.norm, rawText: spd.raw != null ? METRIC_DEFS.speed.fmt(spd.raw) : '—', color: '#10b981' })
+      if (mem.norm != null) rows.push({ label: 'Memory', w: 0.2, score: mem.norm, rawText: mem.raw != null ? METRIC_DEFS.memory.fmt(mem.raw) : '—', color: '#3b82f6' })
+      if (st.norm != null) rows.push({ label: 'Startup', w: 0.15, score: st.norm, rawText: st.raw != null ? METRIC_DEFS.startup.fmt(st.raw) : '—', color: '#06b6d4' })
+      if (cmpNorm != null) rows.push({ label: 'Compile / JIT', w: 0.15, score: cmpNorm, rawText: cmpRaw != null ? METRIC_DEFS.compileTime.fmt(cmpRaw) : '—', color: '#f59e0b' })
+      const wSum = rows.reduce((s, r) => s + r.w, 0)
+      return {
+        title: `${axisTitle} (${axisTag})`,
+        totalText: ev ? `${ev.norm.toFixed(1)}/100` : undefined,
+        totalScore: ev?.norm ?? null,
+        components: rows.map(r => {
+          const w = r.w / Math.max(1e-6, wSum)
+          return {
+            label: r.label,
+            weight: w,
+            score: r.score,
+            contribution: +(r.score * w).toFixed(1),
+            rawText: r.rawText,
+            color: r.color,
+          }
+        }),
+      }
+    }
+
     const avail = set.filter(id => readLangMetric(lang, id, strictSafe, warmJit).norm != null)
-    const wSum = weighted ? avail.reduce((s, id) => s + (perfWeights[id] ?? 0.25), 0) : avail.length
-    for (const id of set) {
-      if (seen.has(id)) continue
-      seen.add(id)
+    const components: ScoreComponent[] = []
+    for (const id of avail) {
       const def = METRIC_DEFS[id]
       const cell = readLangMetric(lang, id, strictSafe, warmJit)
       if (cell.norm == null) continue
-      const w = set.length > 1 ? (weighted ? (perfWeights[id] ?? 0.25) / Math.max(1e-6, wSum) : 1 / Math.max(1, avail.length)) : undefined
+      const w = set.length > 1 ? 1 / Math.max(1, avail.length) : undefined
       components.push({
-        label: `${def.label} (${axisTag})`,
+        label: def.label,
         ...(w != null ? { weight: w, contribution: +(cell.norm * w).toFixed(1) } : {}),
         score: cell.norm,
         rawText: cell.raw != null ? def.fmt(cell.raw) : `${cell.norm.toFixed(1)}/100`,
       })
     }
-  }
-  addAxisMetrics(chartY, 'Y', isYPerf)
-  addAxisMetrics(chartX, 'X', isXPerf)
-
-  // Pick relevant benchmark tasks with source files for the active axes
-  const allMetrics = [...chartY, ...chartX]
-  const wantsStartup = allMetrics.includes('startup') || allMetrics.includes('idleRam')
-  const wantsWeb = allMetrics.includes('webRps') || allMetrics.includes('webTail')
-  const wantsProofs = allMetrics.includes('proofs') || allMetrics.includes('tcbLoc')
-
-  const orderedBmIds = Object.keys(lang.tasks).sort((a, b) => {
-    const scoreBm = (id: string) => {
-      if (wantsStartup && id.startsWith('d4:')) return 0
-      if (wantsWeb && id.startsWith('d2:')) return 0
-      if (wantsProofs && id.startsWith('d5:')) return 0
-      if (id.startsWith('d1:')) return 1
-      if (id.startsWith('d3:')) return 2
-      if (id.startsWith('d4:')) return 3
-      if (id.startsWith('d2:')) return 4
-      return 5
+    return {
+      title: `${axisTitle} (${axisTag})`,
+      totalText: ev ? (ev.isIndex ? `${ev.norm.toFixed(1)}/100` : ev.text) : undefined,
+      totalScore: ev?.isIndex ? ev.norm : null,
+      components,
     }
-    return scoreBm(a) - scoreBm(b) || a.localeCompare(b)
-  })
+  }
 
+  const yBreakdown = buildAxisBreakdown(chartY, ySpec.title, 'Y', isYPerf)
+  const xBreakdown = buildAxisBreakdown(chartX, xSpec.title, 'X', isXPerf)
+  const axisBreakdowns = [yBreakdown, xBreakdown].filter(ab => ab.components.length > 0 || ab.totalScore != null)
+
+  // Attach ONLY implementations that actually contribute to the plotted axes
   const codeItems: DotCodeItem[] = []
+  const seenItemIds = new Set<string>()
+  const activeDomains = new Set<DomainId>()
+  for (const mid of [...chartY, ...chartX]) {
+    for (const d of METRIC_DOMAINS[mid]) activeDomains.add(d)
+  }
+
+  if (needsPerfPayload && bestPerfPicks.length > 0) {
+    for (const item of picksToCodeItems(bestPerfPicks, benchmarkById, warmJit)) {
+      const id = `d1:${item.id}`
+      if (!seenItemIds.has(id)) {
+        seenItemIds.add(id)
+        codeItems.push({ ...item, id })
+      }
+    }
+  }
+
+  const domainPriority: DomainId[] = ['d4', 'd2', 'd1', 'd3', 'd6', 'd5']
+  const orderedBmIds = Object.keys(lang.tasks)
+    .filter(bmId => {
+      const dom = bmId.split(':')[0] as DomainId
+      if (!activeDomains.has(dom)) return false
+      if (dom === 'd1' && needsPerfPayload && bestPerfPicks.length > 0) return false
+      return true
+    })
+    .sort((a, b) => {
+      const da = domainPriority.indexOf(a.split(':')[0] as DomainId)
+      const db = domainPriority.indexOf(b.split(':')[0] as DomainId)
+      return (da < 0 ? 99 : da) - (db < 0 ? 99 : db) || a.localeCompare(b)
+    })
+
   for (const bmId of orderedBmIds) {
+    if (seenItemIds.has(bmId)) continue
     const te = (strictSafe && lang.tasksSafe?.[bmId]) || lang.tasks[bmId]
     if (!te) continue
     const bm = benchmarkById.get(bmId)
     const sf = te.provenance.kind === 'local' ? te.provenance.sourceFile : undefined
     const extUrl = te.provenance.kind === 'external' ? te.provenance.url : undefined
     if (!sf && !extUrl) continue
+    seenItemIds.add(bmId)
     codeItems.push({
       id: bmId,
       label: bm?.name ?? bmId,
@@ -708,7 +872,9 @@ export function buildSinglePointInspectorState(opts: {
     })
   }
 
+  const allMetrics = [...chartY, ...chartX]
   const showAssur = allMetrics.includes('assurance') || allMetrics.includes('proofs')
+  const loadingPerf = needsPerfPayload && payload == null && !loadError
   const dot: DotInspectorDot = {
     dotIdx: 0,
     dotTotal: 1,
@@ -718,16 +884,21 @@ export function buildSinglePointInspectorState(opts: {
     yLabel: ySpec.title,
     yText,
     formulaNote:
-      chartY.length > 1 || chartX.length > 1
-        ? 'Multi-metric axes combine each available 0–100 normalized score.'
-        : 'Each axis plots the language’s measured value on this dimension.',
-    components,
+      isYPerf || isXPerf
+        ? 'Performance plots the language’s best co-measured frontier score (50% speed · 20% RAM · 15% startup · 15% compile/JIT).'
+        : chartY.length > 1 || chartX.length > 1
+          ? 'Each multi-metric axis averages its own available 0–100 normalized scores independently.'
+          : 'Each axis plots the language’s measured value on this dimension.',
+    components: [],
+    axisBreakdowns,
     assuranceBreakdown: showAssur
       ? {
           total: lang.assurance,
           lo: lang.assuranceLo,
           hi: lang.assuranceHi,
           cls: lang.assuranceClass,
+          langTotal: lang.assurance,
+          isDotSpecific: false,
           lang: lang.assuranceBreakdown.lang,
           compiler: lang.assuranceBreakdown.compiler,
           verification: lang.assuranceBreakdown.verification,
@@ -737,7 +908,7 @@ export function buildSinglePointInspectorState(opts: {
     codeItems,
     emptyCodeNote: lang.isIdeal
       ? 'Disp (goal) is an unmeasured compiler target — no source code yet.'
-      : 'No local implementation source file is attached to this axis combination.',
+      : 'No implementation source file directly feeds this axis combination.',
   }
 
   return {
@@ -745,6 +916,7 @@ export function buildSinglePointInspectorState(opts: {
     plotTitle,
     dots: [dot],
     activeDotIdx: 0,
-    loading: false,
+    loading: loadingPerf,
+    loadError: needsPerfPayload ? loadError : null,
   }
 }

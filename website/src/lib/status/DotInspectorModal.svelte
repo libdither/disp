@@ -1,7 +1,7 @@
 <script lang="ts">
   /// Interactive modal inspecting a clicked scatter-plot dot: shows its exact
-  /// score makeup (component bars + weights + physical values) and live source code.
-  import { fade, scale } from 'svelte/transition'
+  /// score makeup (component bars + weights + physical values) and source code.
+  import { onMount } from 'svelte'
   import ReadOnlySyntaxPicker from '$lib/components/ReadOnlySyntaxPicker.svelte'
   import LangLogo from '$lib/status/LangLogo.svelte'
   import { fetchRawText, loadBenchmarkSource, type LoadedSource, type RepoFile } from '$lib/status/bench-source-loader'
@@ -14,6 +14,13 @@
     contribution?: number
     rawText: string
     color?: string
+  }
+
+  export interface AxisBreakdown {
+    title: string
+    totalText?: string
+    totalScore?: number | null
+    components: ScoreComponent[]
   }
 
   export interface DotCodeItem {
@@ -42,12 +49,16 @@
     totalLabel?: string
     totalScore?: number | null
     components: ScoreComponent[]
+    axisBreakdowns?: AxisBreakdown[]
     secondaryStats?: { label: string; value: string }[]
     assuranceBreakdown?: {
       total: number
       lo: number
       hi: number
       cls: string
+      langTotal?: number
+      isDotSpecific?: boolean
+      dotEvidenceSummary?: string
       lang: number
       compiler: number
       verification: number
@@ -63,16 +74,20 @@
     dots: DotInspectorDot[]
     activeDotIdx: number
     loading?: boolean
+    loadError?: string | null
   }
 
   interface Props {
     state: DotInspectorState | null
     onSelectDotIdx: (idx: number) => void
+    onRetryLoad?: () => void
     onClose: () => void
   }
 
-  let { state: modal, onSelectDotIdx, onClose }: Props = $props()
+  let { state: modal, onSelectDotIdx, onRetryLoad, onClose }: Props = $props()
 
+  let dialogEl = $state<HTMLDialogElement | null>(null)
+  let previousFocus: HTMLElement | null = null
   let selectedCodeId = $state<string>('')
   let loadingCode = $state(false)
   let loaded = $state<LoadedSource | null>(null)
@@ -80,6 +95,24 @@
   let copied = $state(false)
   let projection = $state<string | null>(null)
   let loadSeq = 0
+
+  onMount(() => {
+    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (dialogEl && !dialogEl.open) {
+      dialogEl.showModal()
+    }
+    return () => {
+      if (dialogEl?.open) dialogEl.close()
+      if (previousFocus && previousFocus.isConnected) {
+        previousFocus.focus({ preventScroll: true })
+      }
+    }
+  })
+
+  function closeModal() {
+    if (dialogEl?.open) dialogEl.close()
+    else onClose()
+  }
 
   const activeDot = $derived<DotInspectorDot | null>(
     modal ? (modal.dots[modal.activeDotIdx] ?? modal.dots[0] ?? null) : null,
@@ -94,9 +127,12 @@
   const displayedCode = $derived(projection ?? loaded?.code ?? '')
   const lineCount = $derived(displayedCode ? displayedCode.replace(/\n$/, '').split('\n').length : 0)
 
-  const weightedComponents = $derived(
-    activeDot ? activeDot.components.filter(c => c.weight != null && c.contribution != null) : [],
-  )
+  const breakdownSections = $derived.by<AxisBreakdown[]>(() => {
+    if (!activeDot) return []
+    if (activeDot.axisBreakdowns && activeDot.axisBreakdowns.length > 0) return activeDot.axisBreakdowns
+    if (activeDot.components.length > 0) return [{ title: '', components: activeDot.components }]
+    return []
+  })
 
   // Keep the same task selected when stepping across dots on one language's curve
   $effect(() => {
@@ -114,7 +150,9 @@
     const m = modal
     const item = activeCodeItem
     if (!m || !item) {
+      loadSeq++
       loaded = null
+      activeRepoPath = ''
       loadingCode = false
       projection = null
       return
@@ -122,6 +160,8 @@
     const seq = ++loadSeq
     copied = false
     projection = null
+    loaded = null
+    activeRepoPath = ''
     loadingCode = true
     void loadBenchmarkSource({
       langId: m.lang.id,
@@ -137,24 +177,28 @@
   })
 
   async function selectRepoFile(f: RepoFile) {
-    if (!loaded) return
+    const snapshot = loaded
+    if (!snapshot) return
+    const seq = ++loadSeq
     projection = null
     activeRepoPath = f.path
     loadingCode = true
     copied = false
     try {
       const code = await fetchRawText(f.downloadUrl)
-      loaded = { ...loaded, filename: f.name, code, error: undefined }
+      if (seq !== loadSeq) return
+      loaded = { ...snapshot, filename: f.name, code, error: undefined }
     } catch (err) {
+      if (seq !== loadSeq) return
       const msg = err instanceof Error ? err.message : String(err)
-      loaded = { ...loaded, error: `Couldn’t load ${f.name} (${msg}).` }
+      loaded = { ...snapshot, code: '', error: `Couldn’t load ${f.name} (${msg}).` }
     } finally {
-      loadingCode = false
+      if (seq === loadSeq) loadingCode = false
     }
   }
 
   async function copyCode() {
-    if (!loaded?.code) return
+    if (loadingCode || !loaded?.code) return
     try {
       await navigator.clipboard.writeText(displayedCode)
       copied = true
@@ -164,40 +208,41 @@
     }
   }
 
-  function onKeydown(ev: KeyboardEvent) {
-    if (!modal) return
-    if (ev.key === 'Escape') {
-      ev.preventDefault()
-      onClose()
-    } else if (ev.key === 'ArrowLeft' && modal.dots.length > 1 && modal.activeDotIdx > 0) {
+  function onDialogKeydown(ev: KeyboardEvent) {
+    if (!modal || modal.dots.length <= 1) return
+    if (ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return
+    const target = ev.target instanceof HTMLElement ? ev.target : null
+    if (target && (target.matches('input, select, textarea, [contenteditable="true"]') || target.closest('[role="listbox"]'))) {
+      return
+    }
+    if (ev.key === 'ArrowLeft' && modal.activeDotIdx > 0) {
       ev.preventDefault()
       onSelectDotIdx(modal.activeDotIdx - 1)
-    } else if (ev.key === 'ArrowRight' && modal.dots.length > 1 && modal.activeDotIdx < modal.dots.length - 1) {
+    } else if (ev.key === 'ArrowRight' && modal.activeDotIdx < modal.dots.length - 1) {
       ev.preventDefault()
       onSelectDotIdx(modal.activeDotIdx + 1)
     }
+  }
+
+  function onDialogClick(ev: MouseEvent) {
+    if (ev.target === dialogEl) closeModal()
   }
 
   const SLICE_COLORS = ['#10b981', '#3b82f6', '#06b6d4', '#f59e0b', '#8b5cf6', '#ec4899']
   const compColor = (c: ScoreComponent, i: number) => c.color ?? SLICE_COLORS[i % SLICE_COLORS.length]!
 </script>
 
-<svelte:window onkeydown={onKeydown} />
-
 {#if modal && activeDot}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div class="dot-backdrop" transition:fade={{ duration: 130 }} onclick={onClose}>
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div
-      class="dot-card"
-      role="dialog"
-      aria-modal="true"
-      tabindex="-1"
-      aria-label={`${modal.lang.label} dot score makeup and implementation code`}
-      transition:scale={{ duration: 150, start: 0.97 }}
-      onclick={ev => ev.stopPropagation()}
-    >
+  <dialog
+    bind:this={dialogEl}
+    class="dot-dialog"
+    aria-label={`${modal.lang.label} dot score makeup and implementation code`}
+    closedby="any"
+    onclose={onClose}
+    onkeydown={onDialogKeydown}
+    onclick={onDialogClick}
+  >
+    <div class="dot-card">
       <header class="dot-head">
         <div class="head-left">
           <LangLogo id={modal.lang.id} size={22} />
@@ -219,7 +264,7 @@
             </div>
           </div>
         </div>
-        <button type="button" class="close-btn" aria-label="Close dot inspector" onclick={onClose}>✕</button>
+        <button type="button" class="close-btn" aria-label="Close dot inspector" onclick={closeModal}>✕</button>
       </header>
 
       {#if modal.dots.length > 1}
@@ -262,45 +307,65 @@
 
             {#if modal.loading}
               <div class="inline-state mono muted">Loading dot breakdown…</div>
-            {:else if activeDot.components.length > 0}
-              {#if weightedComponents.length > 1}
-                <div class="stacked-bar" aria-label="Weighted contribution breakdown">
-                  {#each weightedComponents as wc, i}
-                    <span
-                      class="stack-seg"
-                      style={`width:${Math.max(0, Math.min(100, wc.contribution ?? 0))}%;background:${compColor(wc, i)}`}
-                      title={`${wc.label} (${Math.round((wc.weight ?? 0) * 100)}%): ${wc.score.toFixed(1)}/100 → +${(wc.contribution ?? 0).toFixed(1)} pts`}
-                    ></span>
-                  {/each}
-                </div>
-              {/if}
-
-              <div class="comp-list">
-                {#each activeDot.components as comp, i}
-                  {@const col = compColor(comp, i)}
-                  <div class="comp-row">
-                    <div class="comp-top mono">
-                      <span class="comp-name">
-                        <span class="comp-swatch" style={`background:${col}`}></span>
-                        <strong>{comp.label}</strong>
-                        {#if comp.weight != null}
-                          <span class="muted">({Math.round(comp.weight * 100)}%)</span>
-                        {/if}
-                      </span>
-                      <span class="comp-vals">
-                        <span class="muted">{comp.rawText}</span>
-                        <strong>{comp.score.toFixed(1)}</strong>
-                        {#if comp.contribution != null}
-                          <span class="contrib">+{comp.contribution.toFixed(1)}</span>
-                        {/if}
-                      </span>
-                    </div>
-                    <div class="comp-track">
-                      <span class="comp-fill" style={`width:${Math.max(0, Math.min(100, comp.score))}%;background:${col}`}></span>
-                    </div>
-                  </div>
-                {/each}
+            {:else if modal.loadError}
+              <div class="inline-state error-state mono">
+                <span>Couldn’t load dot details ({modal.loadError}).</span>
+                {#if onRetryLoad}
+                  <button type="button" class="act-btn" onclick={onRetryLoad}>Retry</button>
+                {/if}
               </div>
+            {:else if breakdownSections.length > 0}
+              {#each breakdownSections as sec}
+                {@const secWeighted = sec.components.filter(c => c.weight != null && c.contribution != null)}
+                <div class="axis-sec" class:grouped={breakdownSections.length > 1}>
+                  {#if sec.title}
+                    <div class="axis-sec-head mono">
+                      <span class="kicker">{sec.title}</span>
+                      {#if sec.totalText}
+                        <strong>{sec.totalText}</strong>
+                      {/if}
+                    </div>
+                  {/if}
+                  {#if secWeighted.length > 1}
+                    <div class="stacked-bar" aria-label="Weighted contribution breakdown">
+                      {#each secWeighted as wc, i}
+                        <span
+                          class="stack-seg"
+                          style={`width:${Math.max(0, Math.min(100, wc.contribution ?? 0))}%;background:${compColor(wc, i)}`}
+                          title={`${wc.label} (${Math.round((wc.weight ?? 0) * 100)}%): ${wc.score.toFixed(1)}/100 → +${(wc.contribution ?? 0).toFixed(1)} pts`}
+                        ></span>
+                      {/each}
+                    </div>
+                  {/if}
+
+                  <div class="comp-list">
+                    {#each sec.components as comp, i}
+                      {@const col = compColor(comp, i)}
+                      <div class="comp-row">
+                        <div class="comp-top mono">
+                          <span class="comp-name">
+                            <span class="comp-swatch" style={`background:${col}`}></span>
+                            <strong>{comp.label}</strong>
+                            {#if comp.weight != null}
+                              <span class="muted">({Math.round(comp.weight * 100)}%)</span>
+                            {/if}
+                          </span>
+                          <span class="comp-vals">
+                            <span class="muted">{comp.rawText}</span>
+                            <strong>{comp.score.toFixed(1)}</strong>
+                            {#if comp.contribution != null}
+                              <span class="contrib">+{comp.contribution.toFixed(1)}</span>
+                            {/if}
+                          </span>
+                        </div>
+                        <div class="comp-track">
+                          <span class="comp-fill" style={`width:${Math.max(0, Math.min(100, comp.score))}%;background:${col}`}></span>
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                </div>
+              {/each}
             {/if}
 
             {#if activeDot.secondaryStats && activeDot.secondaryStats.length > 0}
@@ -318,9 +383,22 @@
               {@const ab = activeDot.assuranceBreakdown}
               <div class="assur-box mono">
                 <div class="assur-head">
-                  <span class="kicker">ASSURANCE ({ab.cls})</span>
+                  <span class="kicker">
+                    {ab.isDotSpecific ? 'DOT ASSURANCE' : `LANGUAGE ASSURANCE (${ab.cls})`}
+                  </span>
                   <strong>{ab.total.toFixed(1)} <span class="muted">[{ab.lo.toFixed(1)}–{ab.hi.toFixed(1)}]</span></strong>
                 </div>
+                {#if ab.isDotSpecific && ab.dotEvidenceSummary}
+                  <div class="assur-sub muted">Selected cells: {ab.dotEvidenceSummary}</div>
+                {/if}
+                {#if ab.isDotSpecific}
+                  <div class="assur-baseline-head">
+                    <span class="kicker">Language-wide baseline ({ab.cls})</span>
+                    {#if ab.langTotal != null}
+                      <span class="muted">{ab.langTotal.toFixed(1)}</span>
+                    {/if}
+                  </div>
+                {/if}
                 <div class="assur-grid">
                   <span>Lang <strong>{ab.lang.toFixed(0)}</strong></span>
                   <span>Compiler <strong>{ab.compiler.toFixed(0)}</strong></span>
@@ -399,7 +477,7 @@
               {/if}
             </div>
             <div class="code-actions">
-              {#if loaded?.code}
+              {#if !loadingCode && loaded?.code}
                 <button type="button" class="act-btn" onclick={copyCode}>
                   {copied ? 'Copied ✓' : projection === null ? 'Copy' : 'Copy view'}
                 </button>
@@ -426,8 +504,15 @@
           {/if}
 
           <div class="code-body">
-            {#if modal.loading || (loadingCode && !loaded?.code)}
+            {#if modal.loading || loadingCode}
               <div class="state-box mono muted">Loading implementation source…</div>
+            {:else if modal.loadError}
+              <div class="state-box mono muted">
+                <p>Couldn’t load dot details ({modal.loadError}).</p>
+                {#if onRetryLoad}
+                  <button type="button" class="act-btn" onclick={onRetryLoad}>Retry</button>
+                {/if}
+              </div>
             {:else if !activeCodeItem}
               <div class="state-box mono muted">
                 <p>{activeDot.emptyCodeNote ?? 'No source implementation is attached to this projected point.'}</p>
@@ -459,7 +544,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </dialog>
 {/if}
 
 <style>
@@ -475,26 +560,67 @@
     color: var(--fg-faint);
   }
 
-  .dot-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 9000;
+  .dot-dialog {
+    width: min(1100px, calc(100vw - 2rem));
+    height: min(86vh, 820px);
+    max-width: none;
+    max-height: none;
+    margin: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    overflow: visible;
+  }
+  .dot-dialog::backdrop {
     background: rgba(15, 23, 42, 0.5);
     backdrop-filter: blur(2px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 1rem;
   }
   .dot-card {
-    width: min(1100px, 100%);
-    height: min(86vh, 820px);
+    width: 100%;
+    height: 100%;
     display: flex;
     flex-direction: column;
     background: var(--bg-elev);
     border: 1px solid var(--border-strong);
     box-shadow: 0 24px 64px rgba(0, 0, 0, 0.3);
     overflow: hidden;
+  }
+  .axis-sec.grouped {
+    padding-top: 0.45rem;
+    border-top: 1px dashed var(--border);
+  }
+  .axis-sec.grouped:first-of-type {
+    padding-top: 0;
+    border-top: none;
+  }
+  .axis-sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+    font-size: 0.72rem;
+  }
+  .error-state {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    color: var(--danger, var(--fg));
+  }
+  .assur-sub {
+    font-size: 0.68rem;
+    margin-top: 0.25rem;
+  }
+  .assur-baseline-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-top: 0.45rem;
+    padding-top: 0.35rem;
+    border-top: 1px dashed var(--border);
+    font-size: 0.68rem;
   }
 
   .dot-head {
@@ -891,8 +1017,7 @@
   }
 
   @media (max-width: 840px) {
-    .dot-backdrop { padding: 0.45rem; }
-    .dot-card { height: min(92vh, 860px); }
+    .dot-dialog { width: calc(100vw - 0.9rem); height: min(92vh, 860px); }
     .dot-grid {
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: minmax(0, 48%) minmax(0, 52%);

@@ -402,12 +402,9 @@ function paretoMin2d(pts: [number, number][]): [number, number][] {
   return paretoMin2dBy(pts, p => p[0], p => p[1])
 }
 
-function paretoMinXMaxY(pts: [number, number][]): [number, number][] {
-  return paretoMinXMaxYBy(pts, p => p[0], p => p[1])
-}
-
-function paretoMax2d(pts: [number, number][]): [number, number][] {
-  return paretoMax2dBy(pts, p => p[0], p => p[1])
+function normalizeSourceFile(raw?: string | null): string | undefined {
+  if (!raw) return undefined
+  return raw === "bench/helloworld.disp" ? "lib/bench/helloworld.disp" : raw
 }
 
 function fmtRps(rps: number): string {
@@ -998,7 +995,7 @@ function loadLocalSuite() {
         compileRssMb,
         insRatio,
         binaryBytes: v.binaryBytes,
-        sourceFile: v.sourceFile,
+        sourceFile: normalizeSourceFile(v.sourceFile) ?? null,
       })
     }
     return out
@@ -1025,6 +1022,70 @@ function loadLocalSuite() {
       paretoCompByLbp.set(`${lid}:${p.backend}:${p.mode}`, p.medianCompileMs)
     }
   }
+
+  interface SubPerfDetail {
+    perf: number
+    spdN: number
+    memN: number
+    stN: number | null
+    cmpN: number
+    stMs: number | null
+    compMs: number
+    sec: number
+    speedRatio: number
+  }
+  const subPerfDetail = (s: LocalSub, tBest: number, useWarm: boolean, fallbackCompMs?: number | null): SubPerfDetail => {
+    const sec = useWarm ? s.warmElapsedSec : s.elapsedSec
+    const speedRatio = Math.max(1.0, sec / Math.max(1e-9, tBest))
+    const spdN = normMinLog(speedRatio, 1, 100) * 100
+    const memN = normMinLog(s.memMb + D1_MEM_FLOOR, D1_MEM_FLOOR, D1_MEM_MAX) * 100
+    const stMs =
+      hwStartByLbp.get(`${s.langId}:${s.backend}:${s.profile}`) ??
+      hwStartByLb.get(`${s.langId}:${s.backend}`) ??
+      hwStartByLang.get(s.langId) ??
+      null
+    const stN = stMs != null ? normMinLog(stMs, D4_TIME_LO, D4_TIME_HI) * 100 : null
+    let compMs = s.compileMs ?? paretoCompByLbp.get(`${s.langId}:${s.backend}:${s.profile}`) ?? fallbackCompMs ?? null
+    if (compMs == null) {
+      // Non-AOT runtime: price JIT warmup overhead (cold - steady) or cold startup latency.
+      const jitDelta = s.jitSteadyMs != null ? Math.max(0, s.effMs - s.jitSteadyMs) : 0
+      compMs = Math.max(stMs ?? 10, jitDelta)
+    }
+    const cmpN = normMinLog(compMs, COMP_LO, COMP_HI) * 100
+    const parts: [number, number][] = [
+      [spdN, 0.5],
+      [memN, 0.2],
+      ...(stN != null ? [[stN, 0.15] as [number, number]] : []),
+      [cmpN, 0.15],
+    ]
+    const wSum = parts.reduce((acc, [, w]) => acc + w, 0)
+    const perf = parts.reduce((acc, [v, w]) => acc + v * w, 0) / wSum
+    return { perf, spdN, memN, stN, cmpN, stMs, compMs, sec, speedRatio }
+  }
+
+  const toTaskPick = (s: LocalSub, d: SubPerfDetail): FrontierTaskPick => ({
+    task: s.task,
+    variantId: s.id,
+    backendLabel: s.backendLabel,
+    variant: s.variant ? `${s.variant} (${s.track})` : `${s.profile} (${s.track})`,
+    track: s.track,
+    elapsedSec: +d.sec.toFixed(4),
+    speedRatio: +d.speedRatio.toFixed(2),
+    memMb: +s.memMb.toFixed(2),
+    gzBytes: s.gzBytes,
+    compileMs: d.compMs != null ? +d.compMs.toFixed(1) : null,
+    startupMs: d.stMs != null ? +d.stMs.toFixed(2) : null,
+    assurance: s.assurance,
+    assuranceLo: s.assuranceLo,
+    assuranceHi: s.assuranceHi,
+    assuranceClass: s.assuranceClass,
+    perfScore: +d.perf.toFixed(1),
+    speedScore: +d.spdN.toFixed(1),
+    ramScore: +d.memN.toFixed(1),
+    startupScore: d.stN != null ? +d.stN.toFixed(1) : null,
+    compileScore: +d.cmpN.toFixed(1),
+    ...(s.sourceFile ? { sourceFile: s.sourceFile } : {}),
+  })
 
   // ── D1: Numeric & Systems (10 tasks) ───────────────────────────────────────
   const d1SubsByLangTask = new Map<string, Map<string, LocalSub[]>>()
@@ -1195,69 +1256,6 @@ function loadLocalSuite() {
 
     const lambdas = [0, 0.1, 0.25, 0.45, 0.65, 0.85, 1]
     const psLambdas = [0, 0.05, 0.12, 0.22, 0.35, 0.5, 0.65, 0.8, 0.92, 1]
-    interface SubPerfDetail {
-      perf: number
-      spdN: number
-      memN: number
-      stN: number | null
-      cmpN: number
-      stMs: number | null
-      compMs: number
-      sec: number
-      speedRatio: number
-    }
-    const subPerfDetail = (s: LocalSub, tBest: number, useWarm: boolean): SubPerfDetail => {
-      const sec = useWarm ? s.warmElapsedSec : s.elapsedSec
-      const speedRatio = Math.max(1.0, sec / tBest)
-      const spdN = normMinLog(speedRatio, 1, 100) * 100
-      const memN = normMinLog(s.memMb + D1_MEM_FLOOR, D1_MEM_FLOOR, D1_MEM_MAX) * 100
-      const stMs =
-        hwStartByLbp.get(`${s.langId}:${s.backend}:${s.profile}`) ??
-        hwStartByLb.get(`${s.langId}:${s.backend}`) ??
-        hwStartByLang.get(s.langId) ??
-        null
-      const stN = stMs != null ? normMinLog(stMs, D4_TIME_LO, D4_TIME_HI) * 100 : null
-      let compMs = s.compileMs ?? paretoCompByLbp.get(`${s.langId}:${s.backend}:${s.profile}`) ?? null
-      if (compMs == null) {
-        // Non-AOT runtime: price JIT warmup overhead (cold - steady) or cold startup latency.
-        const jitDelta = s.jitSteadyMs != null ? Math.max(0, s.effMs - s.jitSteadyMs) : 0
-        compMs = Math.max(stMs ?? 10, jitDelta)
-      }
-      const cmpN = normMinLog(compMs, COMP_LO, COMP_HI) * 100
-      const parts: [number, number][] = [
-        [spdN, 0.5],
-        [memN, 0.2],
-        ...(stN != null ? [[stN, 0.15] as [number, number]] : []),
-        [cmpN, 0.15],
-      ]
-      const wSum = parts.reduce((acc, [, w]) => acc + w, 0)
-      const perf = parts.reduce((acc, [v, w]) => acc + v * w, 0) / wSum
-      return { perf, spdN, memN, stN, cmpN, stMs, compMs, sec, speedRatio }
-    }
-
-    const toTaskPick = (s: LocalSub, d: SubPerfDetail): FrontierTaskPick => ({
-      task: s.task,
-      variantId: s.id,
-      backendLabel: s.backendLabel,
-      variant: s.variant ? `${s.variant} (${s.track})` : `${s.profile} (${s.track})`,
-      track: s.track,
-      elapsedSec: +d.sec.toFixed(4),
-      speedRatio: +d.speedRatio.toFixed(2),
-      memMb: +s.memMb.toFixed(2),
-      gzBytes: s.gzBytes,
-      compileMs: d.compMs != null ? +d.compMs.toFixed(1) : null,
-      startupMs: d.stMs != null ? +d.stMs.toFixed(2) : null,
-      assurance: s.assurance,
-      assuranceLo: s.assuranceLo,
-      assuranceHi: s.assuranceHi,
-      assuranceClass: s.assuranceClass,
-      perfScore: +d.perf.toFixed(1),
-      speedScore: +d.spdN.toFixed(1),
-      ramScore: +d.memN.toFixed(1),
-      startupScore: d.stN != null ? +d.stN.toFixed(1) : null,
-      compileScore: +d.cmpN.toFixed(1),
-      ...(s.sourceFile ? { sourceFile: s.sourceFile } : {}),
-    })
 
     const summarizeDot = (
       x: number,
@@ -2042,6 +2040,31 @@ function loadLocalSuite() {
   }
 
   // ── Compile Time, Compile Peak RSS & Retired Instructions ──────────────────
+  // Mirror `bench/suite/harness/aggregate.py` (`_select_suite_cell`) across the exact core suite tasks
+  // (10 D1 numeric + 4 D3 dynamic + helloworld = 15 tasks) so every compile-time dot lists only the
+  // cells that actually contributed to its measured `geomeanRatio` and `medianCompileMs`.
+  const VERIFIED_FALLBACK_SUITE_LANGS = new Set(["disp", "lean4", "dafny"])
+  const coreCompileTasks: { key: string; bestSec: number; subsByLang: Map<string, LocalSub[]> }[] = []
+  for (const t of activeD1Tasks) {
+    const subsByLang = new Map<string, LocalSub[]>()
+    for (const [lid, byTask] of d1SubsByLangTask.entries()) {
+      const arr = byTask.get(t.key)
+      if (arr?.length) subsByLang.set(lid, arr)
+    }
+    coreCompileTasks.push({ key: t.key, bestSec: d1BestSecByTask.get(t.key) ?? 0.01, subsByLang })
+  }
+  for (const spec of activeD3Specs) {
+    const subsByLang = new Map<string, LocalSub[]>()
+    for (const [lid, byTask] of d3SubsByLangTask.entries()) {
+      const arr = byTask.get(spec.key)
+      if (arr?.length) subsByLang.set(lid, arr)
+    }
+    coreCompileTasks.push({ key: spec.key, bestSec: (d3BestMsByTask.get(spec.key) ?? 1) / 1000, subsByLang })
+  }
+  if (hwSubs.length > 0) {
+    coreCompileTasks.push({ key: "helloworld", bestSec: hwBestMs / 1000, subsByLang: hwByLang })
+  }
+
   const minOptRatio = Math.min(
     ...suiteJson.pareto.filter(p => p.mode === "opt" && p.geomeanRatio > 0).map(p => p.geomeanRatio),
   )
@@ -2056,55 +2079,20 @@ function loadLocalSuite() {
       const optEntries = entries.filter(p => p.mode === "opt")
       const primaryPool = optEntries.length > 0 ? optEntries : entries
       const fastestRt = primaryPool.reduce((a, b) => (a.geomeanRatio <= b.geomeanRatio ? a : b))
-      const d1ByTask = d1SubsByLangTask.get(m.id)
       const scDots: FrontierDotDetail[] = entries.map(e => {
         const compMs = +e.medianCompileMs!.toFixed(1)
         const spdRatio = +Math.max(1.0, e.geomeanRatio / Math.max(0.01, minOptRatio)).toFixed(2)
         const tasks: FrontierTaskPick[] = []
-        if (d1ByTask) {
-          for (const t of activeD1Tasks) {
-            const subs = d1ByTask.get(t.key)
-            if (!subs || subs.length === 0) continue
-            const matched =
-              subs.filter(s => s.backend === e.backend && s.profile === e.mode)
-                .sort((a, b) => a.elapsedSec - b.elapsedSec)[0] ??
-              subs.filter(s => s.backend === e.backend).sort((a, b) => a.elapsedSec - b.elapsedSec)[0] ??
-              subs.sort((a, b) => a.elapsedSec - b.elapsedSec)[0]!
-            const tBest = d1BestSecByTask.get(t.key) ?? matched.elapsedSec
-            const ratio = Math.max(1.0, matched.elapsedSec / tBest)
-            const spdN = normMinLog(ratio, 1, 100) * 100
-            const memN = normMinLog(matched.memMb + D1_MEM_FLOOR, D1_MEM_FLOOR, D1_MEM_MAX) * 100
-            const stMs = hwStartByLbp.get(`${m.id}:${matched.backend}:${matched.profile}`) ?? hwStartByLang.get(m.id) ?? null
-            const stN = stMs != null ? normMinLog(stMs, D4_TIME_LO, D4_TIME_HI) * 100 : null
-            const cMs = matched.compileMs ?? compMs
-            const cmpN = normMinLog(cMs, COMP_LO, COMP_HI) * 100
-            const parts: [number, number][] = [[spdN, 0.5], [memN, 0.2], ...(stN != null ? [[stN, 0.15] as [number, number]] : []), [cmpN, 0.15]]
-            const wSum = parts.reduce((acc, [, w]) => acc + w, 0)
-            const perfScore = parts.reduce((acc, [v, w]) => acc + v * w, 0) / wSum
-            tasks.push({
-              task: t.key,
-              variantId: matched.id,
-              backendLabel: matched.backendLabel,
-              variant: matched.variant ? `${matched.variant} (${matched.track})` : `${matched.profile} (${matched.track})`,
-              track: matched.track,
-              elapsedSec: +matched.elapsedSec.toFixed(4),
-              speedRatio: +ratio.toFixed(2),
-              memMb: +matched.memMb.toFixed(2),
-              gzBytes: matched.gzBytes,
-              compileMs: cMs != null ? +cMs.toFixed(1) : null,
-              startupMs: stMs != null ? +stMs.toFixed(2) : null,
-              assurance: matched.assurance,
-              assuranceLo: matched.assuranceLo,
-              assuranceHi: matched.assuranceHi,
-              assuranceClass: matched.assuranceClass,
-              perfScore: +perfScore.toFixed(1),
-              speedScore: +spdN.toFixed(1),
-              ramScore: +memN.toFixed(1),
-              startupScore: stN != null ? +stN.toFixed(1) : null,
-              compileScore: +cmpN.toFixed(1),
-              ...(matched.sourceFile ? { sourceFile: matched.sourceFile } : {}),
-            })
-          }
+        for (const ct of coreCompileTasks) {
+          const subs = ct.subsByLang.get(m.id)
+          if (!subs || subs.length === 0) continue
+          const matched =
+            subs.find(s => s.backend === e.backend && s.profile === e.mode && s.track === "strict-algo") ??
+            (VERIFIED_FALLBACK_SUITE_LANGS.has(m.suiteLang!) && e.mode === "opt"
+              ? subs.find(s => s.backend === e.backend && s.profile === "verified" && s.track === "verified")
+              : undefined)
+          if (!matched) continue
+          tasks.push(toTaskPick(matched, subPerfDetail(matched, ct.bestSec, false, compMs)))
         }
         return {
           x: compMs,
@@ -2245,7 +2233,7 @@ function loadLocalSuite() {
       name: row.name,
       category: row.category,
       isClbg: d1KeySet.has(key),
-      sourceFile: dc.sourceFile ?? `bench/suite/impls/disp/${key}/strict-algo/main.disp`,
+      sourceFile: normalizeSourceFile(dc.sourceFile) ?? `bench/suite/impls/disp/${key}/strict-algo/main.disp`,
       medianMs: +dc.ms.toFixed(3),
       cMedianMs: dc.pairedBaselineMs ?? row.gccMs ?? null,
       ratioVsC: dc.ratio != null ? +dc.ratio.toFixed(3) : null,
@@ -2452,6 +2440,11 @@ async function loadD2TechEmpower() {
         }
       }
       const bestF = Math.round(bestRpsByTask.get("fortune") ?? 1_000_000)
+      const goalWebPt: [number, number, number] = [
+        normMaxLog(bestF, bestF * 0.005, bestF),
+        normMinLog(goalAvgMs, 0.2, 100),
+        normMinLog(goalMaxMs, 1.0, 500),
+      ]
       return {
         stats: {
           hv: +(taskHvs.reduce((a, b) => a + b, 0) / taskHvs.length).toFixed(1),
@@ -2468,8 +2461,12 @@ async function loadD2TechEmpower() {
             x: goalMaxMs,
             y: bestF,
             rps: bestF,
+            rpsScore: +(goalWebPt[0] * 100).toFixed(1),
             latAvgMs: goalAvgMs,
+            latAvgScore: +(goalWebPt[1] * 100).toFixed(1),
             latMaxMs: goalMaxMs,
+            latMaxScore: +(goalWebPt[2] * 100).toFixed(1),
+            hv: rootPct(hv3d([goalWebPt]), 3),
             framework: "Disp zero-alloc target",
           },
         ] as FrontierDotDetail[],
@@ -2538,8 +2535,11 @@ async function loadD2TechEmpower() {
             x: +e.latMaxMs.toFixed(2),
             y: Math.round(e.rps),
             rps: Math.round(e.rps),
+            rpsScore: +(pt3[0] * 100).toFixed(1),
             latAvgMs: +e.latAvgMs.toFixed(2),
+            latAvgScore: +(pt3[1] * 100).toFixed(1),
             latMaxMs: +e.latMaxMs.toFixed(2),
+            latMaxScore: +(pt3[2] * 100).toFixed(1),
             hv: rootPct(hv3d([pt3]), 3),
             framework: e.framework,
             codeUrl,
