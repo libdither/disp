@@ -118,7 +118,7 @@ describe("tokenize", () => {
   })
 
   it("throws on unknown characters", () => {
-    assert.throws(() => tokenize("foo @ bar"), /unexpected/)
+    assert.throws(() => tokenize("foo $ bar"), /unexpected/)
   })
 })
 

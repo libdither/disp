@@ -6031,7 +6031,7 @@ raw let ce_try_tuple_fix := {cfg, entry_cir, used0} => {
 /// Returns `Ok(pair(raw_fo_mod, pair(opt_fo_mod, provenance))) | Err(msg)`.
 raw core_extract_fo_mod :: {prelude : Tree, core_map : List(Tree), entry_val : Tree, entry_cir : Tree, opt_arity : Tree} -> Tree :=> {
 	let exp_opt := ce_norm_opt_nat(opt_arity)
-	let cfg := (prelude, core_map, 512)
+	let cfg := (prelude, core_map, 1024)
 	let (peeled, used0) := ce_peel_top(entry_cir, exp_opt, core_map, prelude, [])
 	let (sn_opt, caps, pb) := peeled
 	let (params, body_c) := pb
@@ -6139,7 +6139,7 @@ raw core_extract_buf_from_art :: {art : Tree, fn_name : Tree, expected_pm : Tree
 			}
 		let exp_ar := raw_len(expected_pm)
 		let exp_opt := ("Some", exp_ar)
-		let cfg := (prelude, cm, 512)
+		let cfg := (prelude, cm, 1024)
 		let (peeled, used0) := ce_peel_top(entry_cir, ("None", t), cm, prelude, [])
 		let (sn_opt, caps, pb) := peeled
 		let (params, body_c) := pb

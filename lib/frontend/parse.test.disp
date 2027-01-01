@@ -240,3 +240,33 @@ test parse_disp_source("x := - -1.5") = parse_disp_source("x := 1.5")
 let neg_recv := parse_disp_surface("x := (-1.5).neg")
 test neg_recv.fst = "Ok"
 test parse_disp_surface(pretty_front_items(neg_recv.snd)) = neg_recv
+
+// Infix `=` (`Eq`), list `seq([h1, h2], goal)`, spread record updates, named record destructuring, typed `[A : T] ->`, `@f`, and `#raw`
+let eq_surface := parse_disp_surface("f : {a : Nat, b : Nat} -> a = b -> b = a :=> {h} => seq([h], t)")
+test eq_surface.fst = "Ok"
+test parse_disp_surface(pretty_front_items(eq_surface.snd)) = eq_surface
+test refused("f : a = b = c := t") = true
+test parse_disp_source("test a -> b = c").fst = "Ok"
+test parse_disp_source("test accepts({n : Nat} -> n = n, f) = true").fst = "Ok"
+test parse_disp_source("f := seq([a, b], c)") = parse_disp_source("f := seq(a, seq(b, c))")
+test parse_disp_source("f := seq([], c)") = parse_disp_source("f := c")
+
+let ru_surface := parse_disp_surface("a := { ...base, x := 1, y := 2 }
+b := Point { ...p, x := 10 }")
+test ru_surface.fst = "Ok"
+test parse_disp_surface(pretty_front_items(ru_surface.snd)) = ru_surface
+
+let lr_surface := parse_disp_surface("f := { p } => { let { x, y := yy } := p; let Point { x := px } := p; x }")
+test lr_surface.fst = "Ok"
+test parse_disp_surface(pretty_front_items(lr_surface.snd)) = lr_surface
+
+let imp_surface := parse_disp_surface("id_t : [A : Type_0] -> A -> A :=> {x} => x
+u := @id_t(Nat, 1)")
+test imp_surface.fst = "Ok"
+test parse_disp_surface(pretty_front_items(imp_surface.snd)) = imp_surface
+
+test parse_disp_source("#raw
+let x := 1
+y := x") = parse_disp_source("raw { let x := 1; y := x }")
+test refused("#raw
+f : A -> B keeps R => S := g") = true

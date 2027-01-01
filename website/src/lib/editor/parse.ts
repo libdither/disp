@@ -36,7 +36,7 @@ const KEYWORDS = new Set(["use", "open", "match", "if", "then", "else"])
 // `<`/`>` are the sum-type-literal delimiters (`< Tag : T, … >`). They are single
 // chars with no multi-char punctuation built on them, and `->`/`=>`/`→` are
 // matched first, so a bare `>` never steals an arrow's tail.
-const PUNCT = ["#", ":=>", ":=", "::", "<->[", "<->", "...", "==", "!=", "<=", ">=", "&&", "||", "|>", "++", "--", "|", "=>", "->", "<-", "→", "*", "+", "-", "!", "?", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
+const PUNCT = ["#", "@", ":=>", ":=", "::", "<->[", "<->", "...", "==", "!=", "<=", ">=", "&&", "||", "|>", "++", "--", "|", "=>", "->", "<-", "→", "*", "+", "-", "!", "?", ".", ",", ";", "(", ")", "=", ":", "{", "}", "[", "]", "<", ">"] as const
 const IDENT_HEAD = /[A-Za-z_]/
 const IDENT_TAIL = /[A-Za-z0-9_']/
 
@@ -540,14 +540,20 @@ const makeImplicitBinder = (bodyParser: () => P<Expr>): P<Expr> => (ts, i) => {
   const [params] = head.v
   for (const p of params) {
     if (p.name === "_") return err("implicit binder parameter cannot be '_'", i)
-    if (p.type !== null && !(p.type.tag === "var" && (p.type.name === "Type" || p.type.name === "Type_0"))) {
-      throw new Error(`parse: '[${p.name} : ...]' binds erased Type parameters — omit ': T' or write ': Type'`)
-    }
   }
   let pos = head.pos
   while (ts[pos].t === "nl") pos++
   const bodyR = bodyParser()(ts, pos)
   if (!bodyR.ok) return bodyR
+  if (params.some(p => p.type !== null)) {
+    const typed: Expr = {
+      tag: "binder",
+      fat: false,
+      params: params.map(p => ({ name: p.name, type: p.type })),
+      body: bodyR.v,
+    }
+    return ok(attachSpan(typed, spanBetween(ts, i, bodyR.pos)), bodyR.pos)
+  }
   const typeVar: Expr = { tag: "var", name: "Type" }
   const wrapped = params.reduceRight<Expr>(
     (acc, p) => ({
@@ -577,6 +583,7 @@ const makeSimple = (bracedP: () => P<Expr>, ifAtom: () => P<Expr>, impBinderP: (
   map(leafP, (): Expr => ({ tag: "leaf" })),
   map(numP, (value): Expr => ({ tag: "num", value })),
   holeP,
+  map(seq(punctP("@"), varNameP), ([, name]): Expr => ({ tag: "var", name })),
   map(varNameP, (name): Expr => ({ tag: "var", name })),
 )))
 const simple: P<Expr> = makeSimple(() => braced, () => ifP, () => implicitBinderP)
@@ -722,7 +729,7 @@ const atom: P<Expr> = withProj((ts, i) => {
 // named arguments, `f { a := 1 }`. A second atom after the first is a mistake.
 const startsAtom = (t: Tok): boolean =>
   t.t === "id" || t.t === "num" || t.t === "str" || t.t === "leaf" ||
-  (t.t === "punct" && (t.v === "(" || t.v === "[" || t.v === "!"))
+  (t.t === "punct" && (t.v === "(" || t.v === "[" || t.v === "!" || t.v === "@"))
 
 // app = atom (bracedCall postfix)*   bracedCall = a record literal on the same line.
 // A brace call is one more link in the postfix chain, as tight as `.` and `(…)`:
@@ -829,8 +836,8 @@ const pathOpP: P<Expr | null> = alt<Expr | null>(
   map(nl(punctP("<->")), () => null),
 )
 
-// makeExpr: unary `!` > `*` > `+`/`-`/`++` > comparisons > `&&` > `||` > `|>` > `<->` > `->`.
-const makeExpr = (appP: P<Expr>, allowAngleCmp = true): P<Expr> => {
+// makeExpr: unary `!` > `*` > `+`/`-`/`++` > comparisons > `&&` > `||` > `|>` > `<->`/`=` > `->`.
+const makeExpr = (appP: P<Expr>, allowAngleCmp = true, allowEq = true): P<Expr> => {
   const cmpOpP = allowAngleCmp ? cmpOpFullP : cmpOpNoGtP
   const unaryExpr: P<Expr> = (ts, i) => {
     let p = i
@@ -933,15 +940,26 @@ const makeExpr = (appP: P<Expr>, allowAngleCmp = true): P<Expr> => {
     const lhs = pipeExpr(ts, i)
     if (!lhs.ok) return lhs
     const op = pathOpP(ts, lhs.pos)
-    if (!op.ok) return lhs
-    const rhs = seq(skipNl, pipeExpr)(ts, op.pos)
-    if (!rhs.ok) return rhs
-    const more = pathOpP(ts, rhs.pos)
-    if (more.ok) throw new Error(`parse: path operator (<->) is non-associative — parenthesize`)
-    const node: Expr = op.v != null
-      ? { tag: "path", lhs: lhs.v, rhs: rhs.v[1], type: op.v }
-      : { tag: "path", lhs: lhs.v, rhs: rhs.v[1] }
-    return ok(attachSpan(node, spanBetween(ts, i, rhs.pos)), rhs.pos)
+    if (op.ok) {
+      const rhs = seq(skipNl, pipeExpr)(ts, op.pos)
+      if (!rhs.ok) return rhs
+      const more = pathOpP(ts, rhs.pos)
+      if (more.ok) throw new Error(`parse: path operator (<->) is non-associative — parenthesize`)
+      const node: Expr = op.v != null
+        ? { tag: "path", lhs: lhs.v, rhs: rhs.v[1], type: op.v }
+        : { tag: "path", lhs: lhs.v, rhs: rhs.v[1] }
+      return ok(attachSpan(node, spanBetween(ts, i, rhs.pos)), rhs.pos)
+    }
+    if (allowEq) {
+      const eqOp = nl(punctP("="))(ts, lhs.pos)
+      if (eqOp.ok) {
+        const rhs = seq(skipNl, pipeExpr)(ts, eqOp.pos)
+        if (!rhs.ok) return rhs
+        const node: Expr = { tag: "app", f: { tag: "app", f: { tag: "var", name: sugarVarName("Eq") }, x: lhs.v }, x: rhs.v[1] }
+        return ok(attachSpan(node, spanBetween(ts, i, rhs.pos)), rhs.pos)
+      }
+    }
+    return lhs
   }
   const p: P<Expr> = (ts, i) => {
     const lhs = pathExpr(ts, i)
@@ -961,6 +979,8 @@ const makeExpr = (appP: P<Expr>, allowAngleCmp = true): P<Expr> => {
 }
 
 const lineExpr: P<Expr> = makeExpr(lineApp)
+const lineExprNoEq: P<Expr> = makeExpr(lineApp, true, false)
+const exprNoEq: P<Expr> = makeExpr(app, true, false)
 
 // matchAtom: like atom but also stops before the next `Ctor … =>` arm pattern
 // after a newline. Used in match arm bodies so multi-line arms don't consume
@@ -1689,6 +1709,27 @@ const bracedLetP: P<RecMember | RecMember[]> = (ts, i) => {
       const tmp = `__tup_${i}`
       return ok(expandPairDestruct(tup.v[0], tmp, { tag: "let", name: tmp, type: null, body: tup.v[3] }), tup.pos)
     }
+    // Named record destructuring: `let { a, b := bb } := e` or `let Type { a, b := bb } := e`
+    let rp = afterKw
+    while (ts[rp]?.t === "nl") rp++
+    if (ts[rp]?.t === "id" && ts[rp + 1]?.t === "punct" && (ts[rp + 1] as any).v === "{") rp++
+    if (ts[rp]?.t === "punct" && (ts[rp] as any).v === "{") {
+      const recFieldPatP = nl(map(
+        seq(idP, optional(seq(nl(punctP(":=")), skipNl, idP))),
+        ([field, rename]) => ({ field, bind: rename ? rename[2] : field }),
+      ))
+      const recPat = seq(punctP("{"), skipNl, sepBy1(recFieldPatP, commaP), optional(commaP), nl(punctP("}")), nl(punctP(":=")), skipNl, lazy(() => lineExpr), semiP)(ts, rp)
+      if (recPat.ok) {
+        const tmp = `__rec_${i}`
+        const members: RecMember[] = [{ tag: "let", name: tmp, type: null, body: recPat.v[7] }]
+        for (const f of recPat.v[2]) {
+          if (f.bind !== "_") {
+            members.push({ tag: "let", name: f.bind, type: null, body: { tag: "proj", target: { tag: "var", name: tmp }, field: f.field } })
+          }
+        }
+        return ok(members, recPat.pos)
+      }
+    }
   }
   const plain = seq(nl(idP),
     optional(seq(nl(punctP(":")), skipNl, lazy(() => expr))),
@@ -1725,7 +1766,7 @@ function equationLhsError(lhs: Expr): string | null {
 // The braced equation member: `lhs = rhs` (conventionally `test lhs = rhs`; the
 // `test` prefix is the prelude identity, an ordinary value in the lhs).
 const bracedEquationP: P<RecMember> = (ts, i) => {
-  const lhsR = testMarked(lineExpr)(ts, i)
+  const lhsR = testMarked(lineExprNoEq)(ts, i)
   if (!lhsR.ok) return lhsR
   const eqR = nl(punctP("="))(ts, lhsR.pos)
   if (!eqR.ok) return eqR
@@ -2061,6 +2102,26 @@ function parseBraced(binderParser: P<Expr>): P<Expr> {
       return ok({ tag: "recValue" as const, fields: [] }, pos + 1)
     }
 
+    // Spread record/settings update: `{ ...base, k := v, ... }`
+    if (ts[pos].t === "punct" && (ts[pos] as any).v === "...") {
+      const baseR = seq(skipNl, lazy(() => expr))(ts, pos + 1)
+      if (!baseR.ok) return baseR
+      let p2 = baseR.pos
+      const fields: RecField[] = [{ name: "...", value: baseR.v[1] }]
+      while (true) {
+        const sep = commaP(ts, p2)
+        if (sep.ok) p2 = sep.pos
+        while (ts[p2]?.t === "nl") p2++
+        if (ts[p2]?.t === "punct" && (ts[p2] as any).v === "}") {
+          return ok(attachSpan({ tag: "recValue" as const, fields }, spanBetween(ts, i, p2 + 1)), p2 + 1)
+        }
+        const fm = bracedFieldP(ts, p2)
+        if (!fm.ok) return fm
+        fields.push(fm.v)
+        p2 = fm.pos
+      }
+    }
+
     // A keyword-first brace is a body: a keyword can name neither a binder
     // param nor a record-type field. `open` heads a member; `if`/`match`/`use`
     // head a trailing expression the member parser cannot see, so try the bare
@@ -2161,12 +2222,17 @@ function bracedFollowedByArrow(ts: Tok[], pos: number): boolean {
 // properly.
 function scanForBareEq(ts: Tok[], q: number): boolean {
   let depth = 0
+  let afterColon = false
   while (q < ts.length && ts[q].t !== "eof") {
-    if (ts[q].t === "punct") {
+    if (ts[q].t === "nl" && depth === 0) {
+      afterColon = false
+    } else if (ts[q].t === "punct") {
       const v = (ts[q] as any).v
       if (v === "(" || v === "call(" || v === "{" || v === "[" || v === "idx[" || v === "<->[") depth++
       else if (v === ")" || v === "}" || v === "]") { if (depth === 0) return false; depth-- }
-      else if (depth === 0 && v === "=") return true
+      else if (depth === 0 && (v === ";" || v === ",")) afterColon = false
+      else if (depth === 0 && (v === ":" || v === "::" || v === ":=" || v === ":=>")) afterColon = true
+      else if (depth === 0 && v === "=" && !afterColon) return true
     }
     q++
   }
@@ -2236,7 +2302,7 @@ function classifyBracedContent(ts: Tok[], pos: number): "recValue" | "binder" | 
     if (ts[p].t === "punct" && ((ts[p] as any).v === "}" || (ts[p] as any).v === ",")) return "binder"
     // `let x …` or `let (a, b) := …` — a braced `let` member ({ let, x } binder commas and a lone
     // `{let}` param are caught by the puncts above).
-    if (name === "let" && (ts[p].t === "id" || (ts[p].t === "punct" && (ts[p] as any).v === "("))) return "recValue"
+    if (name === "let" && (ts[p].t === "id" || (ts[p].t === "punct" && ((ts[p] as any).v === "(" || (ts[p] as any).v === "{")))) return "recValue"
     if (ts[p].t === "punct" && ((ts[p] as any).v === ":=" || (ts[p] as any).v === "++" || (ts[p] as any).v === "--")) return "recValue"
     // `name <- e` — the arrow (bind) member opens a block body.
     if (ts[p].t === "punct" && (ts[p] as any).v === "<-") return "recValue"
@@ -2278,7 +2344,7 @@ const testMarked = (lhsP: P<Expr>): P<Expr> => (ts, i) => {
 // The `=` may sit on the lhs's line or the next; the rhs may continue onto
 // following lines (it stops before the next item via the atom lookahead).
 const equationItem: P<RecMember> = (ts, i) => {
-  const lhsR = testMarked(expr)(ts, i)
+  const lhsR = testMarked(exprNoEq)(ts, i)
   if (!lhsR.ok) return lhsR
   const eqR = nl(punctP("="))(ts, lhsR.pos)
   if (!eqR.ok) return eqR
@@ -3221,6 +3287,10 @@ export function parseItems(src: string, sourcePath?: string): RecMember[] {
   const items: RecMember[] = []
   let pos = 0
   while (toks[pos].t === "nl") pos++
+  if (toks[pos]?.t === "punct" && (toks[pos] as any).v === "#" && toks[pos + 1]?.t === "id" && (toks[pos + 1] as any).v === "raw") {
+    pos += 2
+    while (toks[pos]?.t === "nl") pos++
+  }
   while (toks[pos].t !== "eof") {
     const r = itemP(toks, pos)
     if (!r.ok) throw new Error(`parse: ${r.msg}`)

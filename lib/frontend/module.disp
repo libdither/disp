@@ -12,6 +12,7 @@ raw open use raw "bracket.disp"
 raw open use raw "readback.disp"
 raw open use raw "fields.disp"
 raw open use raw "expr.disp"
+raw open use raw "implicits.disp"
 raw open use raw "parse.disp"
 raw open use raw "state.disp"
 raw let kernel := use "../../core/kernel.disp"
@@ -22,7 +23,12 @@ raw let err_in_def := {nm, msg} => raw_str_concat(["in ", nm, ": ", msg])
 
 raw let eval_expr_in := {fs, e} => {
 	let typed := mk_elab_env_typed(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs), fs_types(fs), fs_owners(fs), [])
-	elab_expr_to_tree(env_with_records(typed, fs_records(fs)), e)
+	let env0 := env_with_records(typed, fs_records(fs))
+	if (fs_raw_mode(fs)) { elab_expr_to_tree(env0, e) }
+	else {
+		let e1 := elab_infer_implicits(env0, t, e)?
+		elab_expr_to_tree(env0, e1)
+	}
 }
 
 /// Elaborate a definition's value to `Ok(tree, (cir, deps))`, its leading parameters typed from `opt_ty_e` (`fields.disp`).
@@ -30,9 +36,17 @@ raw let eval_def_with_cir := {fs, opt_ty_e, e} => {
 	let ty := if (is_stem(opt_ty_e)) { opt_ty_e.fst } else if (is_fork(opt_ty_e)) { opt_ty_e.snd } else { t }
 	let ltys := if (is_leaf(ty)) { [] } else { fld_param_types(ty, e) }
 	let typed := mk_elab_env_typed(fs_bindings(fs), fs_rec_meta(fs), fs_raw_mode(fs), fs_types(fs), fs_owners(fs), ltys)
-	let (cir, deps) := elab_expr(env_with_records(typed, fs_records(fs)), e)?
-	let lowered := cir_core_to_tree_checked(cir)?
-	("Ok", lowered, cir, deps)
+	let env0 := env_with_records(typed, fs_records(fs))
+	if (fs_raw_mode(fs)) {
+		let (cir, deps) := elab_expr(env0, e)?
+		let lowered := cir_core_to_tree_checked(cir)?
+		("Ok", lowered, cir, deps)
+	} else {
+		let e_final := elab_infer_implicits(env0, if (is_leaf(ty)) { t } else { t(ty) }, e)?
+		let (cir, deps) := elab_expr(env0, e_final)?
+		let lowered := cir_core_to_tree_checked(cir)?
+		("Ok", lowered, cir, deps)
+	}
 }
 
 raw let eval_expr_with_cir := {fs, e} => eval_def_with_cir(fs, t, e)

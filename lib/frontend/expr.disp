@@ -157,7 +157,7 @@ raw let rec settings_lookup := {settings, key} =>
 		else { settings_lookup(rest, key) }
 	} else { ("None", t) }
 
-raw let env_with_type := {env, nm, ty} =>
+raw env_with_type := {env, nm, ty} =>
 	("Env", [env_bindings(env), env_rec_meta(env), env_raw_mode(env), env_types(env),
 		env_owners(env), cons((nm, t(ty)), env_ltys(env)), env_params(env), env_records(env)])
 
@@ -325,11 +325,13 @@ raw mutual {
 		} else if (tag == "ScopedLam") {
 			let (lnm, tb) := pay
 			lnm != nm && expr_mentions(nm, tb.snd)
-		} else if (tag == "Pi" || tag == "PiEnd" || tag == "TypedLam") {
+		} else if (tag == "Pi" || tag == "PiEnd" || tag == "ImplPi" || tag == "TypedLam") {
 			let (pnm, dc) := pay
 			expr_mentions(nm, dc.fst) || pnm != nm && expr_mentions(nm, dc.snd)
 		} else if (tag == "Field") {
 			expr_mentions(nm, pay.fst)
+		} else if (tag == "Explicit") {
+			expr_mentions(nm, pay)
 		} else if (tag == "If" || tag == "TryIf") {
 			let (c, te) := pay
 			expr_mentions(nm, c) || expr_mentions(nm, te.fst) || expr_mentions(nm, te.snd)
@@ -343,12 +345,17 @@ raw mutual {
 		} else if (tag == "LetPair") {
 			let (ab, vb) := pay
 			expr_mentions(nm, vb.fst) || ab.fst != nm && ab.snd != nm && expr_mentions(nm, vb.snd)
+		} else if (tag == "LetRec") {
+			let (_, (fs, vb)) := pay
+			expr_mentions(nm, vb.fst) || not(rec_pat_has_bind(fs, nm)) && expr_mentions(nm, vb.snd)
 		} else if (tag == "List") {
 			expr_list_mentions(nm, pay)
 		} else if (tag == "ListSpread") {
 			expr_list_mentions(nm, pay.fst) || expr_mentions(nm, pay.snd)
 		} else if (tag == "Record") {
 			expr_rec_mentions(nm, pay)
+		} else if (tag == "RecordUpdate") {
+			expr_mentions(nm, pay.fst) || expr_rec_mentions(nm, pay.snd)
 		} else if (tag == "RecType") {
 			expr_rectype_mentions(nm, pay)
 		} else if (tag == "SumType") {
@@ -368,6 +375,11 @@ raw mutual {
 		if (fs.is_nil) { false }
 		else if (expr_mentions(nm, fs.head.snd)) { true }
 		else { expr_rec_mentions(nm, fs.tail) }
+
+	let rec_pat_has_bind := {fs, nm} =>
+		if (fs.is_nil) { false }
+		else if (fs.head.snd == nm) { true }
+		else { rec_pat_has_bind(fs.tail, nm) }
 
 	let expr_rectype_mentions := {nm, fs} =>
 		if (fs.is_nil) { false }
@@ -489,13 +501,45 @@ raw let check_and_resolve_named := {pnames, supplied, defaults} => {
 	resolve_named_args(pnames, supplied, defaults)
 }
 
-raw let rec wrap_expr_apps := {f_e, args} =>
+raw rec wrap_expr_apps := {f_e, args} =>
 	if (args.is_nil) { f_e } else { wrap_expr_apps(("App",f_e, args.head), args.tail) }
 
 raw let rec fold_pair_exprs := {es} =>
 	if (es.is_nil) { ("Var", "unit") }
 	else if (es.tail.is_nil) { es.head }
 	else { ("App", ("App", ("Sugar", "pair"), es.head), fold_pair_exprs(es.tail)) }
+
+raw let rec mk_rec_pos_get_expr := {idx, total, cur_e} =>
+	if (is_zero(nat_pred(total))) { cur_e }
+	else if (is_zero(idx)) { ("Field", cur_e, "fst") }
+	else { mk_rec_pos_get_expr(nat_pred(idx), nat_pred(total), ("Field", cur_e, "snd")) }
+
+raw let rec wrap_let_rec_fields := {rfs, rsub, tmp_var, fs, body_e} =>
+	if (fs.is_nil) { ("Ok", body_e) }
+	else {
+		let (fnm, bnm) := fs.head
+		let hit := fld_rec_field_lookup(rfs, fnm)
+		if (not(is_stem(hit))) { ("Err", raw_append("unknown record field ", fnm)) }
+		else {
+			let (idx, total, opt_fty) := hit.fst
+			let rest := wrap_let_rec_fields(rfs, rsub, tmp_var, fs.tail, body_e)?
+			if (bnm == "_") { ("Ok", rest) }
+			else {
+				let get_e := mk_rec_pos_get_expr(idx, total, tmp_var)
+				let fty := if (is_stem(opt_fty) && not(rsub.is_nil)) { t(ty_subst(opt_fty.fst, rsub)) } else { opt_fty }
+				if (is_stem(fty)) { ("Ok", ("App", ("ScopedLam", bnm, fty.fst, rest), get_e)) }
+				else { ("Ok", ("Let", bnm, get_e, rest)) }
+			}
+		}
+	}
+
+raw let rec fold_assoc_update_expr := {base_e, fs} =>
+	if (fs.is_nil) { base_e }
+	else {
+		let (k, v) := fs.head
+		let kv := ("App", ("App", ("Sugar", "pair"), ("Str", k)), v)
+		fold_assoc_update_expr(("App", ("App", ("Sugar", "pair"), kv), base_e), fs.tail)
+	}
 
 raw mutual {
 	let resolve_rec_ctor_fields := {rmeta, rfs, supplied} =>
@@ -506,12 +550,15 @@ raw mutual {
 			if (hit.fst != "Some") { ("Err", raw_append("missing record field ", fnm)) }
 			else {
 				let val_e := ty_strip(hit.snd)
-				let sub_fs := if (val_e.fst == "Record") {
+				let sub_fs := if (val_e.fst == "Record" || val_e.fst == "RecordUpdate") {
 					fld_rec_fields_of_type(rmeta, unwrap_rt_opt_ty(slot))
 				} else { t }
 				let v_res :=
-					if (is_stem(sub_fs)) { lower_rec_ctor_expr(rmeta, sub_fs.fst, val_e.snd) }
-					else { ("Ok", hit.snd) }
+					if (is_stem(sub_fs) && val_e.fst == "Record") { lower_rec_ctor_expr(rmeta, sub_fs.fst, val_e.snd) }
+					else if (is_stem(sub_fs) && val_e.fst == "RecordUpdate") {
+						let (ubase, ufs) := val_e.snd
+						lower_rec_update_expr(rmeta, sub_fs.fst, ubase, ufs)
+					} else { ("Ok", hit.snd) }
 				let v_lowered := v_res?
 				let rest := resolve_rec_ctor_fields(rmeta, rfs.tail, supplied)?
 				("Ok", cons(v_lowered, rest))
@@ -522,6 +569,37 @@ raw mutual {
 		let _ok := check_named_args(extract_field_names(rfs), supplied)?
 		let ordered := resolve_rec_ctor_fields(rmeta, rfs, supplied)?
 		("Ok", fold_pair_exprs(ordered))
+	}
+
+	let resolve_rec_update_fields := {rmeta, rfs, base_var, idx, total, supplied} =>
+		if (rfs.is_nil) { ("Ok", []) }
+		else {
+			let (fnm, slot) := rfs.head
+			let hit := assoc_find(supplied, fnm)
+			let v_res :=
+				if (hit.fst == "Some") {
+					let val_e := ty_strip(hit.snd)
+					let sub_fs := if (val_e.fst == "Record" || val_e.fst == "RecordUpdate") {
+						fld_rec_fields_of_type(rmeta, unwrap_rt_opt_ty(slot))
+					} else { t }
+					if (is_stem(sub_fs) && val_e.fst == "Record") { lower_rec_ctor_expr(rmeta, sub_fs.fst, val_e.snd) }
+					else if (is_stem(sub_fs) && val_e.fst == "RecordUpdate") {
+						let (ubase, ufs) := val_e.snd
+						lower_rec_update_expr(rmeta, sub_fs.fst, ubase, ufs)
+					} else { ("Ok", hit.snd) }
+				} else {
+					("Ok", mk_rec_pos_get_expr(idx, total, base_var))
+				}
+			let v_lowered := v_res?
+			let rest := resolve_rec_update_fields(rmeta, rfs.tail, base_var, succ(idx), total, supplied)?
+			("Ok", cons(v_lowered, rest))
+		}
+
+	let lower_rec_update_expr := {rmeta, rfs, base_e, supplied} => {
+		let _ok := check_named_args(extract_field_names(rfs), supplied)?
+		let total := raw_len(rfs)
+		let ordered := resolve_rec_update_fields(rmeta, rfs, ("Var", "__ru_tmp"), 0, total, supplied)?
+		("Ok", ("Let", "__ru_tmp", base_e, fold_pair_exprs(ordered)))
 	}
 }
 
@@ -1102,12 +1180,17 @@ raw mutual {
 					} else { ("None", t) }
 				} else { ("None", t) }
 			let rec_ctor_hit :=
-				if (named_hit.fst == "None" && not(env_raw_mode(env)) && rec_arg.fst == "Record") {
-					let fn_nm := expr_dotted_name(fn)
-					if (fn_nm.fst == "Some") {
-						let rf := assoc_find(env_rec_meta(env), ("__rec_fields__", fn_nm.snd))
-						if (rf.fst == "Some") { lower_rec_ctor_expr(env_rec_meta(env), rf.snd, rec_arg.snd) }
-						else { ("None", t) }
+				if (named_hit.fst == "None" && not(env_raw_mode(env)) && (rec_arg.fst == "Record" || rec_arg.fst == "RecordUpdate")) {
+					let hnm := ty_head_dotted_name(ty_head(fn))
+					if (is_stem(hnm)) {
+						let rf := assoc_find(env_rec_meta(env), ("__rec_fields__", hnm.fst))
+						if (rf.fst == "Some") {
+							if (rec_arg.fst == "Record") { lower_rec_ctor_expr(env_rec_meta(env), rf.snd, rec_arg.snd) }
+							else {
+								let (ubase, ufs) := rec_arg.snd
+								lower_rec_update_expr(env_rec_meta(env), rf.snd, ubase, ufs)
+							}
+						} else { ("None", t) }
 					} else { ("None", t) }
 				} else { ("None", t) }
 			if (rec_sugar.fst == "Some") {
@@ -1214,6 +1297,29 @@ raw mutual {
 			let inner := if (a_nm == "_") { after_b } else { ("Let", a_nm, a_val, after_b) }
 			elab_one(env, bound, ("Let", "__pair_tmp", v_e, inner), deps)
 		}
+		else if (tag == "LetRec") {
+			let (opt_tnm, (fs, (v_e, body_e))) := pay
+			let bs := env_bindings(env)
+			let types := env_types(env)
+			let rmeta := env_rec_meta(env)
+			let vty :=
+				if (env_raw_mode(env)) { t }
+				else { fld_type_of_rec(bs, types, env_owners(env), env_ltys(env), rmeta, bound, v_e) }
+			let rfs_res :=
+				if (is_stem(opt_tnm)) {
+					let h := assoc_find(rmeta, ("__rec_fields__", opt_tnm.fst))
+					if (h.fst == "Some") { ("Ok", h.snd) }
+					else { ("Err", raw_append("unknown record type ", opt_tnm.fst)) }
+				} else {
+					let inferred_fs := fld_rec_fields_of_type_in(bs, types, rmeta, vty)
+					if (is_stem(inferred_fs)) { ("Ok", inferred_fs.fst) }
+					else { ("Err", "cannot infer record type for destructuring; write let Type { ... } := ...") }
+				}
+			let rfs := rfs_res?
+			let rsub := if (is_stem(opt_tnm)) { [] } else { fld_rec_type_subst(bs, types, vty) }
+			let wrapped := wrap_let_rec_fields(rfs, rsub, ("Var", "__rec_tmp"), fs, body_e)?
+			elab_one(env, bound, ("Let", "__rec_tmp", v_e, wrapped), deps)
+		}
 		else if (tag == "List") {
 			let (cs, d1) := elab_list(env, bound, pay, deps)?
 			("Ok", cir_list_from(cs), d1)
@@ -1251,6 +1357,8 @@ raw mutual {
 				let ty := if (is_stem(left)) { left } else { infer(second) }
 				if (not(is_stem(ty))) { ("Err", "cannot infer type for '<->'") }
 				else { elab_one(env, bound, wrap_expr_apps(("Sugar", "Path"), [ty.fst, a_e, b_e]), deps) }
+			} else if (op == "=") {
+				elab_one(env, bound, wrap_expr_apps(("Sugar", "Eq"), [a_e, b_e]), deps)
 			} else if (op == "==") {
 				let leaf_hit := elab_sugar_lookup(env, "is_leaf")
 				if (leaf_hit.fst == "Some" && is_zero_or_nil_e(b_e)) {
@@ -1440,7 +1548,7 @@ raw mutual {
 						let rty := if (known || is_stem(local) || not(env_raw_mode(env))) {
 							fld_type_of_rec(bs, env_types(env), env_owners(env), env_ltys(env), rmeta, bound, recv_e)
 						} else { t }
-						let rec_fs := if (not(env_raw_mode(env))) { fld_rec_fields_of_type(rmeta, rty) } else { t }
+						let rec_fs := if (not(env_raw_mode(env))) { fld_rec_fields_of_type_in(bs, env_types(env), rmeta, rty) } else { t }
 						let rec_hit := if (is_stem(rec_fs)) { fld_rec_field_lookup(rec_fs.fst, fld) } else { t }
 						if (is_stem(rec_hit)) {
 							let (idx, total, _fty) := rec_hit.fst
@@ -1487,6 +1595,21 @@ raw mutual {
 				}
 			}
 		}
+		else if (tag == "RecordUpdate") {
+			let (base_e, fs) := pay
+			let bfs :=
+				if (env_raw_mode(env)) { t }
+				else {
+					let bty := fld_type_of_rec(env_bindings(env), env_types(env), env_owners(env), env_ltys(env), env_rec_meta(env), bound, base_e)
+					fld_rec_fields_of_type_in(env_bindings(env), env_types(env), env_rec_meta(env), bty)
+				}
+			if (is_stem(bfs)) {
+				let lowered := lower_rec_update_expr(env_rec_meta(env), bfs.fst, base_e, fs)?
+				elab_one(env, bound, lowered, deps)
+			} else {
+				elab_one(env, bound, fold_assoc_update_expr(base_e, fs), deps)
+			}
+		}
 		else if (tag == "Record") {
 			let mk_hit := elab_sugar_lookup(env, "make_record")
 			let lc_hit := elab_sugar_lookup(env, "list_const")
@@ -1502,7 +1625,10 @@ raw mutual {
 				("Ok", res, d1)
 			}
 		}
-		else if (tag == "Pi" || tag == "PiEnd") {
+		else if (tag == "Explicit") {
+			elab_one(env, bound, pay, deps)
+		}
+		else if (tag == "Pi" || tag == "PiEnd" || tag == "ImplPi") {
 			let (nm, dc) := pay
 			let (dom_e, cod_e) := dc
 			let has_pi := elab_sugar_lookup(env, "Pi").fst == "Some"

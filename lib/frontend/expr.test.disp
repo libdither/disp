@@ -199,7 +199,7 @@ let ctor_rec_meta := [
 	(("__rec_fields__", "Outer"), [("a", t(("Var", "Nat"))), ("inner", t(("Var", "Inner")))])
 ]
 let ctor_env := mk_elab_env(
-	[("pair", pair), ("zero", zero), ("succ", succ), ("true", true)],
+	[("pair", pair), ("pair_fst", pair_fst), ("pair_snd", pair_snd), ("zero", zero), ("succ", succ), ("true", true)],
 	ctor_rec_meta,
 	false
 )
@@ -214,6 +214,23 @@ let r_ctor_missing := elab_expr_to_tree(ctor_env, ("App", ("Var", "Inner"), ("Re
 test r_ctor_missing = ("Err", "missing record field y")
 let r_ctor_unknown := elab_expr_to_tree(ctor_env, ("App", ("Var", "Inner"), ("Record", [("x", ("Var", "true")), ("z", ("Num", 1))])))
 test r_ctor_unknown = ("Err", "unknown named argument z")
+
+// Spread record update (`Type { ...base, f := v }` & `{ ...assoc, k := v }`) and named record destructuring (`LetRec`)
+let r_upd_typed := elab_expr_to_tree(ctor_env, ("App", ("Var", "Inner"), ("RecordUpdate", (
+	("App", ("Var", "Inner"), ("Record", [("x", ("Var", "true")), ("y", ("Num", 1))])),
+	[("y", ("Num", 99))]
+))))
+test r_upd_typed.fst = "Ok"
+test ok_val(r_upd_typed) = (true, 99)
+let r_upd_unknown := elab_expr_to_tree(ctor_env, ("App", ("Var", "Inner"), ("RecordUpdate", (("Lit", (true, 1)), [("z", ("Num", 5))]))))
+test r_upd_unknown = ("Err", "unknown named argument z")
+let r_upd_assoc := elab_expr_to_tree(ctor_env, ("RecordUpdate", (("Lit", [("a", 1)]), [("b", ("Num", 2))])))
+test ok_val(r_upd_assoc) = [("b", 2), ("a", 1)]
+let r_let_rec := elab_expr_to_tree(ctor_env, ("LetRec", (t("Inner"), ([("y", "yy"), ("x", "xx")], (("Lit", (true, 7)), ("App", ("App", ("Sugar", "pair"), ("Var", "yy")), ("Var", "xx")))))))
+test r_let_rec.fst = "Ok"
+test ok_val(r_let_rec) = (7, true)
+let r_let_rec_bad := elab_expr_to_tree(ctor_env, ("LetRec", (t("Inner"), ([("nope", "n")], (("Lit", (true, 7)), ("Var", "n"))))))
+test r_let_rec_bad = ("Err", "unknown record field nope")
 
 // U64Lit, F64Lit, `/`, `%`, `+.`..`>=.`, and module-scoped `op_add`..`op_le` dispatch
 let u64_env := mk_elab_env(

@@ -97,6 +97,12 @@ raw let rec pretty_go := {mode, x} =>
 			let (ab, vb) := pay
 			let (v_e, b_e) := vb
 			"{ let (" ++ ab.fst ++ ", " ++ ab.snd ++ ") := " ++ pretty_go(0, v_e) ++ "; " ++ pretty_go(0, b_e) ++ " }"
+		} else if (tag == "LetRec") {
+			let (opt_tnm, r1) := pay
+			let (fs, vb) := r1
+			let (v_e, b_e) := vb
+			let pfx := if (is_stem(opt_tnm)) { opt_tnm.fst ++ " " } else { "" }
+			"{ let " ++ pfx ++ "{ " ++ pretty_go(11, fs) ++ " } := " ++ pretty_go(0, v_e) ++ "; " ++ pretty_go(0, b_e) ++ " }"
 		} else if (tag == "LetTup") {
 			let (nms, vb) := pay
 			let (v_e, b_e) := vb
@@ -138,6 +144,10 @@ raw let rec pretty_go := {mode, x} =>
 		} else if (tag == "Record") {
 			if (pay == []) { "{}" }
 			else { "{ " ++ pretty_go(2, pay) ++ " }" }
+		} else if (tag == "RecordUpdate") {
+			let (base_e, fs) := pay
+			if (fs == []) { "{ ..." ++ pretty_go(0, base_e) ++ " }" }
+			else { "{ ..." ++ pretty_go(0, base_e) ++ ", " ++ pretty_go(2, fs) ++ " }" }
 		} else if (tag == "RecType") {
 			"{ " ++ pretty_go(3, pay) ++ " }"
 		} else if (tag == "SumType") {
@@ -157,6 +167,11 @@ raw let rec pretty_go := {mode, x} =>
 		} else if (tag == "ImplicitBinder") {
 			let (ps, body) := pay
 			"[" ++ join_comma_strs(ps) ++ "] -> " ++ pretty_go(0, body)
+		} else if (tag == "ImplPi") {
+			let (ps_s, cod_e) := pretty_go(12, x)
+			"[" ++ ps_s ++ "] -> " ++ pretty_go(0, cod_e)
+		} else if (tag == "Explicit") {
+			"@" ++ pretty_go(8, pay)
 		} else if (tag == "Pi" || tag == "PiEnd") {
 			let (ps_s, cod_e) := pretty_go(7, x)
 			"{" ++ ps_s ++ "} -> " ++ pretty_go(0, cod_e)
@@ -235,12 +250,30 @@ raw let rec pretty_go := {mode, x} =>
 		let is_atom := tag == "Var" || tag == "Leaf" || tag == "Num" || tag == "U64Lit"
 			|| (tag == "F64Lit" && (x.snd == [] || x.snd.head != 45)) || tag == "Str" || tag == "Sugar"
 			|| tag == "Field" || tag == "App" || tag == "List" || tag == "ListSpread"
-			|| tag == "Tuple" || tag == "Record" || tag == "Ann"
+			|| tag == "Tuple" || tag == "Record" || tag == "RecordUpdate" || tag == "Ann" || tag == "Explicit"
 		if (is_atom) { pretty_go(0, x) }
 		else { "(" ++ pretty_go(0, x) ++ ")" }
 	} else if (mode == 10) {
 		let rel := pretty_go(8, x.head)
 		if (x.tail == []) { rel } else { rel ++ " => " ++ pretty_go(10, x.tail) }
+	} else if (mode == 11) {
+		if (x == []) { [] }
+		else {
+			let (fnm, bnm) := x.head
+			let part := if (fnm == bnm) { fnm } else { fnm ++ " := " ++ bnm }
+			if (x.tail == []) { part } else { part ++ ", " ++ pretty_go(11, x.tail) }
+		}
+	} else if (mode == 12) {
+		let (_tag, pay) := x
+		let (nm, dc) := pay
+		let (dom, cod) := dc
+		let cur := nm ++ " : " ++ pretty_go(0, dom)
+		if (is_fork(cod) && cod.fst == "ImplPi") {
+			let (rest_ps, final_cod) := pretty_go(12, cod)
+			(cur ++ ", " ++ rest_ps, final_cod)
+		} else {
+			(cur, cod)
+		}
 	} else {
 		let ((pfx, law), (nm, tv)) := x
 		let (opt_ty, val_e) := tv

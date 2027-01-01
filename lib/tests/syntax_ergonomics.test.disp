@@ -1,0 +1,48 @@
+// End-to-end checked tests for syntax & record ergonomics:
+// infix `=`, `seq([...], goal)`, spread record/settings update `{ ...base, k := v }`,
+// named record destructuring `let { ... } := e` / `let Type { ... } := e`,
+// typed `[x : T] -> ...` implicits + `@fn(...)`, `#raw` header, and `data` inside `Sig`.
+open use "../surface.disp"
+open use "../nat.disp"
+open use "../theory/core.disp"
+open use "../theory/run.disp"
+open use "../theory/state_log.disp"
+open use "../theory/file_amb.disp"
+open use raw "raw_header_fixture.disp"
+
+raw let elab_settings := { ...elab_settings, seed_row := ROW_HYBRID }
+
+// 1. `#raw` file header
+test add_two(3) = 5
+
+// 2. Spread updates on assoc lists (`elab_settings`) and typed records (`Record { ... }`)
+let s0 := [("a", 1), ("b", 2)]
+let s1 := { ...s0, b := 20, c := 30 }
+test s1 = [("c", 30), ("b", 20), ("a", 1), ("b", 2)]
+
+Point : Type_0 := Record { x : Nat, y : Nat }
+let p0 : Point := Point { x := 1, y := 2 }
+let p1 := Point { ...p0, x := 10 }
+let p2 := { ...p0, y := 20 }
+test p1 = (10, 2)
+test p2 = (1, 20)
+
+// 3. Named record destructuring (explicit & type-inferred) and `seq([...], goal)` verified via `b_check_row`
+swap_point : {p : Point} -> Pair(Nat, Nat) :=> { let { x, y := yy } := p; (yy, x) }
+test swap_point(p0) = (2, 1)
+let prove := b_check_row(ROW_FULL, 8, 4096)
+test prove({p : Point} -> Pair(Nat, Nat), {p} => { let Point { x, y := yy } := p; (yy, x) }) = true
+test prove({p : Point} -> Pair(Nat, Nat), swap_point) = true
+test prove({a : Nat, b : Nat, c : Nat} -> a = b -> b = c -> a = c, {a, b, c, h1, h2} => seq([h1, h2], t)) = true
+
+// 4. Typed implicit parameters `[A : Type_0] -> ...` (inferred & `@` explicit override)
+id_poly : [A : Type_0] -> A -> A :=> {x} => x
+test id_poly(42) = 42
+test @id_poly(Nat, 42) = 42
+test prove(Nat, id_poly(42)) = true
+test prove(Nat, @id_poly(Nat, 42)) = true
+
+// 5. `data` operations inside `Sig` (`StateOp` = `Get | Put`)
+let BB := StateSig(Bool)
+let prog := @free_bind(BB, Bool, Bool, {s} => @free_bind(BB, Unit, Bool, {_u} => @free_pure(BB, Bool, s), @free_perform(BB, Put(if (s) { false } else { true }))), @free_perform(BB, Get))
+test @run_mod(StateTh(Bool, Bool), Bool, Bool -> Pair(Bool, Bool), {r, s} => (r, s), state_mod(Bool, Bool), prog, true) = (true, false)
