@@ -2,7 +2,10 @@
   /// Universal implementation code popup modal for any benchmark variant (Disp, CLBG, PLB, TechEmpower).
   import { fade, scale } from 'svelte/transition'
   import ReadOnlySyntaxPicker from '$lib/components/ReadOnlySyntaxPicker.svelte'
+  import type { SyntaxViewId } from '$lib/editor/syntax-options'
   import LangLogo from '$lib/status/LangLogo.svelte'
+  import { fetchRawText, loadBenchmarkSource, type LoadedSource, type RepoFile } from '$lib/status/bench-source-loader'
+  import { highlightCode } from '$lib/status/code-highlight'
 
   export interface CodeModalTarget {
     title: string
@@ -23,159 +26,32 @@
 
   let { target, onClose }: Props = $props()
 
-  interface RepoFile {
-    name: string
-    path: string
-    downloadUrl: string
-  }
-
-  interface LoadedSource {
-    filename: string
-    code: string
-    files?: RepoFile[]
-    error?: string
-  }
-
-  // Session cache so re-opening any variant is instant
-  const cache = new Map<string, LoadedSource>()
-  const rawFileCache = new Map<string, string>()
-
   let loading = $state(false)
   let loaded = $state<LoadedSource | null>(null)
   let activeFilePath = $state<string>('')
   let copied = $state(false)
   let projection = $state<string | null>(null)
+  let projectionSyntax = $state<SyntaxViewId | null>(null)
   const displayed = $derived(projection ?? loaded?.code ?? '')
-
-  const CODE_EXT_RE = /\.(rs|c|cc|cpp|cxx|h|hpp|go|zig|nim|py|js|mjs|ts|java|kt|cs|fs|hs|ml|rb|ex|exs|erl|cr|dart|swift|jl|php|pl|lua|d|adb|ads|chpl|lisp|rkt|disp)$/i
-  const ENTRY_NAME_RE = /(main|server|app|index|program|handler|benchmark|http|web)/i
-
-  async function fetchRaw(url: string): Promise<string> {
-    if (rawFileCache.has(url)) return rawFileCache.get(url)!
-    const res = await fetch(url)
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const txt = await res.text()
-    rawFileCache.set(url, txt)
-    return txt
-  }
-
-  async function listGitHubFiles(apiUrl: string, depth = 0): Promise<RepoFile[]> {
-    const res = await fetch(apiUrl, { headers: { Accept: 'application/vnd.github.v3+json' } })
-    if (!res.ok) throw new Error(`GitHub API ${res.status}`)
-    const items = (await res.json()) as { type: string; name: string; path: string; url: string; download_url?: string }[]
-    if (!Array.isArray(items)) return []
-
-    const files: RepoFile[] = []
-    const subdirs: { name: string; url: string }[] = []
-    for (const it of items) {
-      if (it.type === 'file' && it.download_url && CODE_EXT_RE.test(it.name)) {
-        files.push({ name: it.name, path: it.path, downloadUrl: it.download_url })
-      } else if (it.type === 'dir' && depth < 1 && /^(src|app|lib|cmd|source|handlers|Controllers|Sources)$/i.test(it.name)) {
-        subdirs.push({ name: it.name, url: it.url })
-      }
-    }
-    if (files.length < 3 && subdirs.length > 0) {
-      for (const sd of subdirs.slice(0, 2)) {
-        try {
-          const nested = await listGitHubFiles(sd.url, depth + 1)
-          files.push(...nested)
-        } catch {}
-      }
-    }
-    return files.sort((a, b) => {
-      const ae = ENTRY_NAME_RE.test(a.name) ? 0 : 1
-      const be = ENTRY_NAME_RE.test(b.name) ? 0 : 1
-      return ae - be || a.name.localeCompare(b.name)
-    })
-  }
+  const highlighted = $derived(
+    displayed && loaded ? highlightCode(displayed, loaded.filename, projection != null ? projectionSyntax : null) : '',
+  )
 
   async function loadTarget(t: CodeModalTarget) {
     copied = false
     projection = null
-    const key = t.sourceFile || t.codeUrl || `${t.langId}:${t.variant}`
-    if (cache.has(key)) {
-      const hit = cache.get(key)!
-      loaded = hit
-      activeFilePath = hit.files?.[0]?.path ?? hit.filename
-      loading = false
-      return
-    }
-
+    projectionSyntax = null
     loading = true
     loaded = null
-
     try {
-      // 1. Local Disp `.disp` source (lazy Vite raw import)
-      if (t.sourceFile) {
-        const mod = await import('$lib/status/disp-bench-sources')
-        const code = mod.DISP_BENCH_SOURCES[t.sourceFile]
-        if (code != null) {
-          const res: LoadedSource = { filename: t.sourceFile, code }
-          cache.set(key, res)
-          loaded = res
-          activeFilePath = res.filename
-          return
-        }
-      }
-
-      const url = t.codeUrl ?? ''
-      if (!url) {
-        loaded = { filename: t.variant, code: '', error: 'No public source URL available for this entry.' }
-        return
-      }
-
-      // 2. Debian Benchmarks Game HTML page (sends Access-Control-Allow-Origin: *)
-      if (url.includes('benchmarksgame-team.pages.debian.net')) {
-        const html = await fetchRaw(url)
-        const doc = new DOMParser().parseFromString(html, 'text/html')
-        const pre = doc.querySelector('pre')
-        const code = (pre?.textContent ?? '').replace(/^\uFEFF?\s*\n/, '')
-        if (!code.trim()) throw new Error('Could not find source block in CLBG page')
-        const res: LoadedSource = { filename: url.split('/').pop() ?? t.variant, code }
-        cache.set(key, res)
-        loaded = res
-        activeFilePath = res.filename
-        return
-      }
-
-      // 3. Direct GitHub blob -> raw.githubusercontent.com (PLB & Disp GitHub)
-      const blobMatch = url.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/)
-      if (blobMatch) {
-        const rawUrl = `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}`
-        const code = await fetchRaw(rawUrl)
-        const res: LoadedSource = { filename: blobMatch[4]!, code }
-        cache.set(key, res)
-        loaded = res
-        activeFilePath = res.filename
-        return
-      }
-
-      // 4. GitHub directory tree (TechEmpower FrameworkBenchmarks)
-      const treeMatch = url.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/tree\/([^/]+)\/(.+)$/)
-      if (treeMatch) {
-        const apiUrl = `https://api.github.com/repos/${treeMatch[1]}/${treeMatch[2]}/contents/${treeMatch[4]}?ref=${treeMatch[3]}`
-        const files = await listGitHubFiles(apiUrl)
-        if (files.length === 0) {
-          loaded = { filename: t.variant, code: '', error: 'Framework directory contains nested sources — open on GitHub to browse.' }
-          return
-        }
-        const first = files[0]!
-        const code = await fetchRaw(first.downloadUrl)
-        const res: LoadedSource = { filename: first.name, code, files }
-        cache.set(key, res)
-        loaded = res
-        activeFilePath = first.path
-        return
-      }
-
-      loaded = { filename: t.variant, code: '', error: 'External reference (PDF / non-source URL) — open directly below.' }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      loaded = {
-        filename: t.variant,
-        code: '',
-        error: `Couldn’t fetch source inline (${msg}). Open the original source page instead.`,
-      }
+      const res = await loadBenchmarkSource({
+        langId: t.langId,
+        variant: t.variant,
+        sourceFile: t.sourceFile,
+        codeUrl: t.codeUrl,
+      })
+      loaded = res
+      activeFilePath = res.files?.[0]?.path ?? res.filename
     } finally {
       loading = false
     }
@@ -184,11 +60,12 @@
   async function selectRepoFile(f: RepoFile) {
     if (!loaded) return
     projection = null
+    projectionSyntax = null
     activeFilePath = f.path
     loading = true
     copied = false
     try {
-      const code = await fetchRaw(f.downloadUrl)
+      const code = await fetchRawText(f.downloadUrl)
       loaded = { ...loaded, filename: f.name, code, error: undefined }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
@@ -307,15 +184,16 @@
             <span>{loaded.filename}</span>
             {#if loaded.filename.endsWith('.disp')}
               {#key loaded.filename}
-                <ReadOnlySyntaxPicker source={loaded.code} onChange={text => {
+                <ReadOnlySyntaxPicker source={loaded.code} onChange={(text, syntaxId) => {
                   copied = false
                   projection = text
+                  projectionSyntax = text != null ? (syntaxId ?? null) : null
                 }} />
               {/key}
             {/if}
             <span>{lineCount.toLocaleString()} lines · {displayed.length.toLocaleString()} chars</span>
           </div>
-          <pre class="modal-pre"><code>{displayed}</code></pre>
+          <pre class="modal-pre"><code>{@html highlighted}</code></pre>
         {/if}
       </div>
     </div>

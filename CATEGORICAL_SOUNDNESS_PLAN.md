@@ -66,7 +66,7 @@ Measured directly on `origin/main` ([`1a84d0efab03`](https://github.com/libdithe
 | Optional power-tier proofs (`ExtSpec` + `ExtProofs`) | Lean 4: 385 + 2,779 = 3,164 (grand total **10,584**); Rocq 9: 379 + 2,868 = 3,247 (grand total **10,121**) | 3,164 / 3,247 |
 | Virtual double category library (`.disp`) | [`lib/virtual_double/`](lib/virtual_double/cell.disp) (`cell`, `optimization`, `scan`, `select` = 146 LOC at baseline; expanded in PR [#256](https://github.com/libdither/disp/pull/256) with `dedup`, `fold`, `hash_map`, `memo`, `repr`) | **146 → 1,305** |
 
-Strict verification gates ([`core/verify.sh`](core/verify.sh) `--strict`, [`core/flat.sh`](core/flat.sh), [`core/verify_ext.sh`](core/verify_ext.sh) `--strict`) are green with zero `sorry`/`Admitted`, Lean axioms restricted to `[propext, Quot.sound]`, and 99 closed Rocq declarations on the paired audit (92 standalone).
+Strict verification gates ([`core/verify.sh`](core/verify.sh) `--strict`, [`core/verify_ext.sh`](core/verify_ext.sh) `--strict`) are green with zero `sorry`/`Admitted`, Lean axioms restricted to `[propext, Quot.sound]`, and closed Rocq declarations (the legacy `core/flat.sh` / paired-store replay stack has since been retired in favor of `TransferCore`/`Witness`).
 
 ### What PR [#231](https://github.com/libdither/disp/pull/231) landed (Revision 3 Phases 1–4)
 
@@ -82,11 +82,11 @@ Strict verification gates ([`core/verify.sh`](core/verify.sh) `--strict`, [`core
    - Separated per-path choice budgets and scoped failure caching in [`lib/prover/auto.disp`](lib/prover/auto.disp), generalized continuation layouts (`TacOp.Premises`, `Finish`, `Seq`, `Packed`) in [`lib/prover/tactics.disp`](lib/prover/tactics.disp), and added the cold native `refinement_profiles` benchmark in [`boot/disp-boot/src/lib.rs`](boot/disp-boot/src/lib.rs).
 4. **Store-independent replay and `certified_transfer` prototype:**
    - Replaced physical-log sensitivity in [`core/kernel.disp:24–35`](core/kernel.disp) with logical history projections (`same_subst`, `same_eqs`).
-   - Proved `store_replay` comparing both actual exported checkers (`SixBucketStore` vs `FlatStore`) on every raw input and output via [`core/lean/StoreReplay.lean`](core/lean/StoreReplay.lean), [`Replay.lean`](core/lean/Replay.lean), [`Paired.lean`](core/lean/Paired.lean), [`core/paired.py`](core/paired.py), and [`Equivalence.lean`](core/lean/Equivalence.lean) (and Rocq mirrors).
+   - Proved `store_replay` comparing both actual exported checkers (`SixBucketStore` vs `FlatStore`) on every raw input and output via `StoreReplay`, `Replay`, `Paired`, `core/paired.py`, and `Equivalence` (since retired in favor of `TransferCore` + `Witness`).
    - Proved `flat_transfer` (via `store_replay`) and the prototype `certified_transfer` (independent of `store_replay`, deriving `Transfer c` *if* `t_B` accepts a proof of `tPi t_Tree comparison`).
    - Checked `reader_case` (0.41s cold replay) and `skip_case` (totality of `env_lookup_tagged` + invariance under prepended unrelated `OpEnv.LMemo` entries, 27.19s cold replay, 58.5M replay interactions, 2,293 packed proof words) in [`lib/prover/refinement_cases.disp`](lib/prover/refinement_cases.disp).
 
-**Open gap left by PR #231:** `certified_transfer` in [`core/lean/Equivalence.lean:51`](core/lean/Equivalence.lean) is hardcoded to `FlatTree.t_check_cert` and `id`, and has **no** in-`disp` proof witness yet — `skip_case` only covered one reader (`env_lookup_tagged`), and doing it monolithically already cost 27.2s cold replay.
+**Open gap left by PR #231:** `certified_transfer` in `Equivalence.lean` (now superseded by [`core/lean/Transfer.lean`](core/lean/Transfer.lean)) was hardcoded to `FlatTree.t_check_cert` and `id`, and had **no** in-`disp` proof witness yet — `skip_case` only covered one reader (`env_lookup_tagged`), and doing it monolithically already cost 27.2s cold replay.
 
 ### What PR [#232](https://github.com/libdither/disp/pull/232) landed that directly unlocks this plan
 
@@ -153,7 +153,7 @@ Implemented in [`core/lean/Realizability.lean`](core/lean/Realizability.lean) an
 
 ### Phase A — Parameterized `CertifiedTransfer` & Transitive Chain (Lean 4 + Rocq 9)
 
-**Scope:** Generalize [`core/lean/Equivalence.lean`](core/lean/Equivalence.lean) and [`core/rocq/Equivalence.v`](core/rocq/Equivalence.v) against today's locked `t_check_cert` — zero edits to `core/kernel.disp`, `Model`, or `Sound`.
+**Scope:** Generalize `Equivalence.lean` / `Equivalence.v` (now [`core/lean/Transfer.lean`](core/lean/Transfer.lean) / [`core/rocq/Transfer.v`](core/rocq/Transfer.v)) against today's locked `t_check_cert` — zero edits to `core/kernel.disp`, `Model`, or `Sound`.
 
 1. **Abstract `CertifiedChecker` interface:** Package the external guarantee of a checker tree $M$:
    - `entries_sound`: `EvalsTo M c tTrue → PackedClaims entries (Cert.ty c) (Cert.val c) → AllInhabit entries`
@@ -256,7 +256,7 @@ Implemented in [`core/lean/Realizability.lean`](core/lean/Realizability.lean) an
 3. **Full claim & policy transfer:** `SameClaim` always enforces `(ty, val)` / `PackedClaims`, dependency closure (`cert_walk`), and `RowPolicy` at every reachable `ImportPath` node.
 4. **Realizability vs. PERs:** Unary realizability (`Formed`/`Realizes`) covers all capability rows; PER extensionality ([`lib/hott/per.disp`](lib/hott/per.disp)) is proved explicitly per program/family, never assumed from capability rows.
 5. **Two orthogonal axes:** Tree Calculus refinement ($F \Rightarrow M$, this plan) and native CPU/GPU execution ($F_{\text{native}} \Rightarrow F$, [`CONTINUOUS_RSI.md`](CONTINUOUS_RSI.md)) stay decoupled.
-6. **Fallback preservation:** Keep [`core/flat.sh`](core/flat.sh) and `store_replay` green until the verified refinement chain strictly supersedes them.
+6. **Fallback preservation:** Keep `core/flat.sh` and `store_replay` green until the verified refinement chain strictly supersedes them *(done: superseded by `TransferCore` + `Witness`/`MinWitness` and retired)*.
 
 ### Key engineering risks (gated empirically)
 
@@ -280,13 +280,13 @@ Phases A–D are implemented and verified end-to-end across Lean 4 (Init-only, `
 | **Layer 0+1 handwritten Rocq 9** | 6,874 LOC | 7,496 LOC | **6,467 LOC** (1:1 Rocq mirrors of the 11 Lean modules above) | **−407 LOC (−5.9%)** *(−1,029 vs +`Transfer`)* |
 
 - Layer 0 semantic definitions are factored into [`core/lean/Semantics.lean`](core/lean/Semantics.lean) (82 LOC) and [`core/rocq/Semantics.v`](core/rocq/Semantics.v) (80 LOC) with zero dependency on `KernelTree` or `MinTree`.
-- Standalone Layer 0+1 verification runs via [`core/verify_min.sh`](core/verify_min.sh) `--strict` (pinned by [`core/min_kernel.lock.json`](core/min_kernel.lock.json), `check_cert` SHA-256 `8a4e62c61ea5dea9...`) and is wired into [`.github/workflows/core.yml`](.github/workflows/core.yml) alongside [`core/verify.sh`](core/verify.sh) `--strict`, [`core/verify_ext.sh`](core/verify_ext.sh) `--strict`, and [`core/flat.sh`](core/flat.sh).
+- Standalone Layer 0+1 verification runs via [`core/verify_min.sh`](core/verify_min.sh) `--strict` (pinned by [`core/min_kernel.lock.json`](core/min_kernel.lock.json), `check_cert` SHA-256 `8a4e62c61ea5dea9...`) and is wired into [`.github/workflows/core.yml`](.github/workflows/core.yml) alongside [`core/verify.sh`](core/verify.sh) `--strict` and [`core/verify_ext.sh`](core/verify_ext.sh) `--strict`.
 
 ### 6.2 Phase-by-phase deliverables & benchmarks
 
 - **Phase A — Parameterized `CertifiedTransfer` & `certified_chain`:**
   - Landed shared Layer 0+1 transfer core [`core/lean/TransferCore.lean`](core/lean/TransferCore.lean) (709 LOC) and [`core/rocq/TransferCore.v`](core/rocq/TransferCore.v) (707 LOC) with zero dependency on `KernelTree` or `MinTree`, instantiated by [`core/lean/Transfer.lean`](core/lean/Transfer.lean) / [`core/rocq/Transfer.v`](core/rocq/Transfer.v) and minimal-kernel mirrors [`core/lean/MinTransfer.lean`](core/lean/MinTransfer.lean) / [`core/rocq/MinTransfer.v`](core/rocq/MinTransfer.v), proving all 22 theorems (`CertifiedChecker`, `SameClaim`, `sameClaimCheck_eq`, `certRowsOk_policy`, `certified_transfer`, `certified_chain`, `certified_transfer_param`, `certified_chain_param`, `certified_transfer_universal`, `chain_unit_demo`).
-  - Existing [`core/lean/Equivalence.lean`](core/lean/Equivalence.lean) / [`core/rocq/Equivalence.v`](core/rocq/Equivalence.v) and `store_replay` remain intact as regression anchors.
+  - The legacy paired-store replay stack (`Equivalence.{lean,v}`, `Paired.{lean,v}`, `Replay.{lean,v}`, `StoreReplay.{lean,v}`, `core/paired.py`, `core/flat.sh`) has been retired now that `TransferCore` + `Witness`/`MinWitness` strictly supersede it.
 
 - **Phase B — Modular VDC store refinement & external `EvalsTo` witnesses:**
   - Modular `SixBucketStore` ↔ `FlatStore` store-primitive & symbolic-machine cells landed in [`lib/checkers/store_filters.disp`](lib/checkers/store_filters.disp), [`lib/checkers/store_refinement.disp`](lib/checkers/store_refinement.disp) (also surfaced as a verified `ReprView` via `ReprCell.observe_view`), and [`lib/checkers/store_refinement.test.disp`](lib/checkers/store_refinement.test.disp) (7/7 verified under `bin/disp test --verify`).

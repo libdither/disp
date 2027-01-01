@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T23:29:53.215Z",
+  "generatedAt": "2027-01-01T23:35:13.919Z",
   "calibrationNote": "D1 Numeric (10 tasks), D3 Dynamic (4 tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (3 compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (40 languages, 66,689 total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.",
   "bounds": {
     "d1": {
@@ -249,7 +249,6 @@
       "wasmBytes": 4215,
       "speedupVsJs": 17.3,
       "dispSpecFile": "lib/data/lru.disp",
-      "dispSpecGzBytes": 947,
       "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
@@ -264,7 +263,6 @@
       "wasmBytes": 1943,
       "speedupVsJs": 2.91,
       "dispSpecFile": "lib/data/merkle.disp",
-      "dispSpecGzBytes": 897,
       "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
@@ -279,7 +277,6 @@
       "wasmBytes": 926,
       "speedupVsJs": 3.34,
       "dispSpecFile": "lib/data/sieve.disp",
-      "dispSpecGzBytes": 856,
       "sourceFile": "website/src/lib/status/disp-self-runs.json"
     },
     {
@@ -294,7 +291,6 @@
       "wasmBytes": 12437,
       "speedupVsJs": 8.44,
       "dispSpecFile": "lib/data/json.disp",
-      "dispSpecGzBytes": 1745,
       "sourceFile": "website/src/lib/status/disp-self-runs.json"
     }
   ],
@@ -304,7 +300,7 @@
       "mode": "x86-64 ELF64 (bench/suite verified)",
       "startupMs": 0.83,
       "minRamMb": 0.43,
-      "sourceFile": "bench/helloworld.disp",
+      "sourceFile": "lib/bench/helloworld.disp",
       "note": "Direct local bench/suite measurement on baremetal-x86_64 (66,689 total suite trials)."
     }
   ],
@@ -314,7 +310,7 @@
       "name": "helloworld",
       "category": "startup",
       "isClbg": false,
-      "sourceFile": "bench/helloworld.disp",
+      "sourceFile": "lib/bench/helloworld.disp",
       "medianMs": 1.315,
       "cMedianMs": 0.95,
       "ratioVsC": 1.389,

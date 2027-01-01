@@ -14,6 +14,15 @@
   import BenchmarkExplorer from '$lib/status/BenchmarkExplorer.svelte'
   import CrossoverView from '$lib/status/CrossoverView.svelte'
   import CodeModal, { type CodeModalTarget } from '$lib/status/CodeModal.svelte'
+  import DotInspectorModal, { type DotInspectorState } from '$lib/status/DotInspectorModal.svelte'
+  import {
+    buildFrontierInspectorState,
+    buildSingleBenchmarkInspectorState,
+    buildSinglePointInspectorState,
+    loadFrontierDetails,
+    singlePointNeedsFrontierDetails,
+  } from '$lib/status/dot-inspector-data'
+  import { computeCurvedPlotLayout, smoothCurvePath } from '$lib/status/curved-labels'
   import DispLedgerSection, { type LedgerTab } from '$lib/status/DispLedgerSection.svelte'
   import {
     AMORTIZATION_PRESETS,
@@ -58,6 +67,7 @@
     type BenchmarkVariantsPayload,
     type DomainId,
     type FamilyId,
+    type FrontierDetailsPayload,
     type HvLangRow,
     type QualityId,
     type QualityScore,
@@ -70,19 +80,28 @@
   }
   let { belowFoldReady = true }: Props = $props()
 
-  // Split below-the-fold hydration across two macrotasks during in-app transitions so no single LongTask spikes > 500 ms.
+  // Split below-the-fold hydration across macrotasks during in-app transitions so no single LongTask spikes > 500 ms.
+  let labelsReady = $state(!isInViewTransition())
   let scorecardReady = $state(!isInViewTransition())
   $effect(() => {
     if (!belowFoldReady) {
+      labelsReady = false
       scorecardReady = false
       return
     }
-    if (scorecardReady) return
-    const id = setTimeout(() => {
-      scorecardReady = true
+    if (labelsReady && scorecardReady) return
+    const id1 = setTimeout(() => {
+      labelsReady = true
     }, 0)
-    return () => clearTimeout(id)
+    const id2 = setTimeout(() => {
+      scorecardReady = true
+    }, 40)
+    return () => {
+      clearTimeout(id1)
+      clearTimeout(id2)
+    }
   })
+  const showCurvedLabels = $derived(belowFoldReady && labelsReady)
   const showScorecard = $derived(belowFoldReady && scorecardReady)
 
   const summary = rawSummary as unknown as StatusSummaryPayload
@@ -157,6 +176,10 @@
   }
 
   let codeModalTarget = $state<CodeModalTarget | null>(null)
+  let hoveredDot = $state<{ langId: string; dotIdx: number } | null>(null)
+  let inspectedDot = $state<{ langId: string; dotIdx: number } | null>(null)
+  let frontierDetails = $state<FrontierDetailsPayload | null>(null)
+  let frontierDetailsError = $state<string | null>(null)
   let openLedgerTab = $state<LedgerTab | null>(null)
   let pendingLedgerScroll = $state(false)
   let pendingSuiteReadyScroll = $state(false)
@@ -668,31 +691,41 @@
   )
 
   const phone = new MediaQuery('(max-width: 620px)')
-  const W2 = $derived(phone.current ? 370 : 660)
-  const H2 = $derived(phone.current ? 296 : 340)
-  const PAD2 = $derived(phone.current ? { l: 52, r: 22, t: 19, b: 43 } : { l: 58, r: 24, t: 22, b: 40 })
+  const W2 = $derived(phone.current ? 380 : 700)
+  const H2 = $derived(phone.current ? 336 : 435)
+  const PAD2 = $derived(phone.current ? { l: 48, r: 16, t: 18, b: 40 } : { l: 54, r: 18, t: 20, b: 38 })
 
-  function paretoMinPts(pts: [number, number][]): [number, number][] {
-    const sorted = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1])
-    const out: [number, number][] = []
+  function paretoMinBy<T>(items: T[], getPt: (item: T) => [number, number]): T[] {
+    const sorted = [...items].sort((a, b) => {
+      const pa = getPt(a)
+      const pb = getPt(b)
+      return pa[0] - pb[0] || pa[1] - pb[1]
+    })
+    const out: T[] = []
     let bestY = Infinity
-    for (const p of sorted) {
-      if (p[1] < bestY - 1e-9) {
-        out.push(p)
-        bestY = p[1]
+    for (const item of sorted) {
+      const y = getPt(item)[1]
+      if (y < bestY - 1e-9) {
+        out.push(item)
+        bestY = y
       }
     }
     return out
   }
 
-  function paretoMinXMaxYPts(pts: [number, number][]): [number, number][] {
-    const sorted = [...pts].sort((a, b) => a[0] - b[0] || b[1] - a[1])
-    const out: [number, number][] = []
+  function paretoMinXMaxYBy<T>(items: T[], getPt: (item: T) => [number, number]): T[] {
+    const sorted = [...items].sort((a, b) => {
+      const pa = getPt(a)
+      const pb = getPt(b)
+      return pa[0] - pb[0] || pb[1] - pa[1]
+    })
+    const out: T[] = []
     let bestY = -Infinity
-    for (const p of sorted) {
-      if (p[1] > bestY + 1e-9) {
-        out.push(p)
-        bestY = p[1]
+    for (const item of sorted) {
+      const y = getPt(item)[1]
+      if (y > bestY + 1e-9) {
+        out.push(item)
+        bestY = y
       }
     }
     return out
@@ -716,7 +749,7 @@
               : 'd3-sm'
 
     const visibleSet = new Map(visibleLangs.map(l => [l.id, l]))
-    const rawByLang = new Map<string, [number, number][]>()
+    const rawByLang = new Map<string, { pt: [number, number]; row?: BenchmarkVariantRow }[]>()
 
     if (activeVariants && activeVariants.length > 0) {
       for (const v of activeVariants) {
@@ -734,7 +767,7 @@
         }
         if (!pt) continue
         const arr = rawByLang.get(v.langId) ?? []
-        arr.push(pt)
+        arr.push({ pt, row: v })
         rawByLang.set(v.langId, arr)
       }
     }
@@ -749,26 +782,29 @@
       else if (mode === 'd2-web' && te.latMaxMs != null) pt = [Math.max(0.2, te.latMaxMs), te.primaryVal]
       else if (mode === 'd6-loc' && te.coldMs != null && te.incrLeafMs != null) pt = [Math.max(1, te.coldMs), Math.max(1, te.incrLeafMs)]
       else if ((mode === 'd3-sm' || mode === 'd4-start') && te.memMb != null) pt = [Math.max(0.2, te.memMb), Math.max(0.2, te.primaryVal)]
-      if (pt) rawByLang.set(l.id, [pt])
+      if (pt) rawByLang.set(l.id, [{ pt }])
     }
 
     const curves = new Map<string, [number, number][]>()
+    const rowsByLang = new Map<string, BenchmarkVariantRow[]>()
     const allXs: number[] = []
     const allYs: number[] = []
 
-    for (const [lid, pts] of rawByLang.entries()) {
-      const frontier = mode === 'd2-web' ? paretoMinXMaxYPts(pts) : paretoMinPts(pts)
+    for (const [lid, items] of rawByLang.entries()) {
+      const frontier = mode === 'd2-web' ? paretoMinXMaxYBy(items, it => it.pt) : paretoMinBy(items, it => it.pt)
       if (frontier.length === 0) continue
-      curves.set(lid, frontier)
-      for (const [x, y] of frontier) {
+      curves.set(lid, frontier.map(it => it.pt))
+      const rows = frontier.map(it => it.row).filter((r): r is BenchmarkVariantRow => r != null)
+      if (rows.length === frontier.length) rowsByLang.set(lid, rows)
+      for (const { pt: [x, y] } of frontier) {
         allXs.push(x)
         allYs.push(y)
       }
     }
     if (allXs.length === 0) return null
     const [xMin, xMax] = autoFitDomain(allXs, 'log', 0.2, 1000, [0.2, 1e9], 0.08)
-    const [yMin, yMax] = autoFitDomain(allYs, 'log', 0.05, 1000, [0.05, 1e9], 0.1)
-    return { mode, curves, xMin, xMax, yMin, yMax }
+    const [yMin, yMax] = autoFitDomain(allYs, 'log', 0.0005, 1000, [0.0001, 1e9], 0.1)
+    return { mode, curves, rowsByLang, xMin, xMax, yMin, yMax }
   })
 
   // ── Per-Language 2D Raw Curves, Auto-Fitted Domains & Interactive Zoom/Pan ──
@@ -781,6 +817,7 @@
   interface Curve2D {
     lang: HvLangRow
     pts: { x: number; y: number }[]
+    rawPts: [number, number][]
     ciBar?: { x1: number; y1: number; x2: number; y2: number; horiz: boolean }
     isKey: boolean
     score: number | null
@@ -820,9 +857,13 @@
   let lastZoomContextKey = ''
   $effect(() => {
     const k = zoomContextKey
-    if (lastZoomContextKey && k !== lastZoomContextKey && zoomView) {
-      suppressPlotAnim = true
-      zoomView = null
+    if (lastZoomContextKey && k !== lastZoomContextKey) {
+      if (zoomView) {
+        suppressPlotAnim = true
+        zoomView = null
+      }
+      inspectedDot = null
+      hoveredDot = null
     }
     lastZoomContextKey = k
   })
@@ -856,7 +897,7 @@
       for (const l of visibleLangs) {
         const rawPts = sb.curves.get(l.id)
         if (!rawPts || rawPts.length === 0) continue
-        const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
+        const isKey = l.isDisp || KEY_CURVES.has(l.id) || (showTopOnly && (pinnedLang?.id === l.id || hoveredLang?.id === l.id))
         if (showTopOnly && !isKey) continue
         out.push({ lang: l, rawPts, isKey, score: effTask(l, bm.id)?.hv ?? null })
       }
@@ -867,7 +908,7 @@
     const pair = paretoPair
     for (const l of visibleLangs) {
       const ev = composedEvalByLang.get(l.id)
-      const isKey = l.isDisp || KEY_CURVES.has(l.id) || pinnedLang?.id === l.id || hoveredLang?.id === l.id
+      const isKey = l.isDisp || KEY_CURVES.has(l.id) || (showTopOnly && (pinnedLang?.id === l.id || hoveredLang?.id === l.id))
       if (showTopOnly && !isKey) continue
 
       let rawPts: [number, number][] = []
@@ -911,7 +952,8 @@
     const bm = activeBenchmark
     const sb = singleBmData
     if (bm && sb) {
-      const fmtSecAxis = (v: number) => (v < 0.1 ? `${v.toFixed(3)}s` : v < 1 ? `${v.toFixed(2)}s` : v < 10 ? `${v.toFixed(1)}s` : `${Math.round(v)}s`)
+      const fmtSecAxis = (v: number) =>
+        v < 0.01 ? `${(v * 1000).toFixed(1)}ms` : v < 0.1 ? `${Math.round(v * 1000)}ms` : v < 1 ? `${v.toFixed(2)}s` : v < 10 ? `${v.toFixed(1)}s` : `${Math.round(v)}s`
       const fmtMsAxis = (v: number) => (v < 1 ? `${v.toFixed(1)}ms` : v < 1000 ? `${Math.round(v)}ms` : `${(v / 1000).toFixed(1)}s`)
       const fmtMbAxis = (v: number) => (v < 10 ? `${v.toFixed(1)}MB` : `${Math.round(v)}MB`)
       const fmtRpsAxis = (v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : `${Math.round(v / 1000)}k`)
@@ -1354,7 +1396,7 @@
       touchGesture2d = null
     }
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' && zoomView && !codeModalTarget && !nearby.length) {
+      if (ev.key === 'Escape' && zoomView && !codeModalTarget && !inspectedDot && !nearby.length) {
         resetZoom2d()
       }
     }
@@ -1374,7 +1416,8 @@
     }
   })
 
-  const curves2d = $derived.by<Curve2D[]>(() => {
+  // Hover/pin-free geometry so moving the pointer across the plot never re-runs curved label layout
+  const stableCurves2d = $derived.by<Curve2D[]>(() => {
     const out: Curve2D[] = []
     const xIsAssur = !activeBenchmark && chartX.length === 1 && chartX[0] === 'assurance'
     const yIsAssur = !activeBenchmark && chartY.length === 1 && chartY[0] === 'assurance'
@@ -1400,121 +1443,167 @@
       out.push({
         lang: rc.lang,
         pts,
+        rawPts: rc.rawPts,
         ...(ciBar ? { ciBar } : {}),
         isKey: rc.isKey,
         score: rc.score,
       })
     }
+    return out
+  })
 
-    return out.sort((a, b) => {
+  const curves2d = $derived.by<Curve2D[]>(() =>
+    [...stableCurves2d].sort((a, b) => {
       const pa = a.lang.id === pinnedLang?.id ? 4 : a.lang.id === hoveredLang?.id ? 3 : a.lang.isDisp ? 2 : a.isKey ? 1 : 0
       const pb = b.lang.id === pinnedLang?.id ? 4 : b.lang.id === hoveredLang?.id ? 3 : b.lang.isDisp ? 2 : b.isKey ? 1 : 0
       return pa - pb
-    })
-  })
+    }),
+  )
 
-  const plottedLangIds = $derived(new Set(curves2d.map(c => c.lang.id)))
+  const plottedLangIds = $derived(new Set(stableCurves2d.map(c => c.lang.id)))
+  const curveByLangId = $derived(new Map(stableCurves2d.map(c => [c.lang.id, c])))
 
   function plotName(lang: HvLangRow) {
     return phone.current && !lang.isIdeal ? lang.label.split(' (')[0]! : lang.label
   }
 
-  const labelOffsets2d = $derived.by(() => {
-    const out = new Map<string, { x: number; y: number; dx: number; dy: number; anchor: 'start' | 'end' }>()
-    const placed: { x: number; y: number; w: number }[] = []
-    const inView = (p: { x: number; y: number }) =>
-      p.x >= PAD2.l - 2 && p.x <= W2 - PAD2.r + 2 && p.y >= PAD2.t - 2 && p.y <= H2 - PAD2.b + 2
-    const dots = curves2d.flatMap(c => c.pts).filter(inView)
-    const zoomed = zoomView != null
-    const prio = [...curves2d]
-      .filter(c => zoomed || c.isKey || c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id)
-      .sort((a, b) => {
-        const pa = a.lang.id === pinnedLang?.id ? 5 : a.lang.id === hoveredLang?.id ? 4 : a.lang.isDisp ? 3 : a.isKey ? 2 : 1
-        const pb = b.lang.id === pinnedLang?.id ? 5 : b.lang.id === hoveredLang?.id ? 4 : b.lang.isDisp ? 3 : b.isKey ? 2 : 1
-        return pb - pa || (b.score ?? 0) - (a.score ?? 0)
+  function ensureFrontierDetailsLoaded() {
+    if (frontierDetails) return
+    frontierDetailsError = null
+    void loadFrontierDetails()
+      .then(payload => {
+        frontierDetails = payload
+        frontierDetailsError = null
       })
-    const tries: [number, number, 'start' | 'end'][] = [
-      [8, 3.5, 'start'],
-      [-8, 3.5, 'end'],
-      [8, -10, 'start'],
-      [-8, -10, 'end'],
-      [8, 15, 'start'],
-      [-8, 15, 'end'],
-      [8, -22, 'start'],
-      [-8, -22, 'end'],
-    ]
-    for (const c of prio) {
-      // Anchor to the last vertex inside the active viewport so zoomed clusters stay labeled
-      let pt: { x: number; y: number } | undefined
-      let ptIdx = -1
-      for (let i = c.pts.length - 1; i >= 0; i--) {
-        if (inView(c.pts[i]!)) {
-          pt = c.pts[i]!
-          ptIdx = i
-          break
-        }
-      }
-      if (!pt) continue
-      const hasLeftTail = ptIdx > 0 && c.pts[ptIdx - 1]!.x < pt.x - 4
-      const estW = phone.current ? plotName(c.lang).length * 7 : (c.lang.label.length + 6) * 6
-      const preferEnd = pt.x > W2 - 150 || c.lang.id === 'disp-today'
-      const baseOrdered = preferEnd ? [...tries.filter(t => t[2] === 'end'), ...tries.filter(t => t[2] === 'start')] : tries
-      // Avoid placing a left-extending inline label straight across its own incoming Pareto line
-      const ordered = hasLeftTail
-        ? [...baseOrdered.filter(t => !(t[2] === 'end' && Math.abs(t[1] - 3.5) < 1)), ...baseOrdered.filter(t => t[2] === 'end' && Math.abs(t[1] - 3.5) < 1)]
-        : baseOrdered
-      const mustShow = c.lang.isDisp || c.lang.id === pinnedLang?.id || c.lang.id === hoveredLang?.id
-      let pick: [number, number, 'start' | 'end'] | null = null
-      let fallback = ordered[0]!
-      for (const cand of ordered) {
-        const lx = cand[2] === 'start' ? pt.x + cand[0] : pt.x + cand[0] - estW
-        const ly = pt.y + cand[1]
-        if (lx < PAD2.l + 2 || lx + estW > W2 - 4 || ly < PAD2.t + 10 || ly > H2 - PAD2.b - 3) continue
-        const hits = placed.some(p => lx < p.x + p.w + 6 && lx + estW + 6 > p.x && Math.abs(ly - p.y) < 14)
-        if (hits) continue
-        fallback = cand
-        if (dots.some(p => p.x >= lx - 5 && p.x <= lx + estW + 5 && p.y >= ly - 12 && p.y <= ly + 5)) continue
-        pick = cand
-        break
-      }
-      if (!pick) {
-        if (!mustShow) continue
-        pick = fallback
-      }
-      const lx = pick[2] === 'start' ? pt.x + pick[0] : pt.x + pick[0] - estW
-      placed.push({ x: lx, y: pt.y + pick[1], w: estW })
-      out.set(c.lang.id, { x: pt.x, y: pt.y, dx: pick[0], dy: pick[1], anchor: pick[2] })
+      .catch(err => {
+        frontierDetailsError = err instanceof Error ? err.message : 'Network error'
+      })
+  }
+
+  function openDotInspector(lang: HvLangRow, dotIdx: number) {
+    pinLanguage(lang.id)
+    inspectedDot = { langId: lang.id, dotIdx }
+    const needsFrontier =
+      !activeBenchmark && (Boolean(paretoPair.kind) || singlePointNeedsFrontierDetails(lang, chartX, chartY))
+    if (needsFrontier && !frontierDetails) {
+      ensureFrontierDetailsLoaded()
     }
-    return out
+  }
+
+  const dotInspectorState = $derived.by<DotInspectorState | null>(() => {
+    const sel = inspectedDot
+    if (!sel) return null
+    const c = curveByLangId.get(sel.langId)
+    if (!c) return null
+    const bm = activeBenchmark
+    const sb = singleBmData
+    if (bm && sb) {
+      const rows = sb.rowsByLang.get(c.lang.id) ?? []
+      return buildSingleBenchmarkInspectorState({
+        lang: c.lang,
+        bm,
+        rows,
+        dotIdx: sel.dotIdx,
+        plotTitle: plot2dMeta.title,
+        xLabel: sb.mode === 'd1-ss' ? 'Code Size' : sb.mode === 'd2-web' ? 'Max Tail' : sb.mode === 'd6-loc' ? 'Cold Build' : 'Memory',
+        yLabel: sb.mode === 'd2-web' ? 'Throughput' : sb.mode === 'd6-loc' ? 'Leaf Edit' : 'Wall Time',
+        fmtX: plot2dMeta.fmtX,
+        fmtY: plot2dMeta.fmtY,
+        rawPts: c.rawPts,
+        warmJit,
+        bounds: summary.bounds,
+      })
+    }
+    if (!bm && paretoPair.kind && c.rawPts.length > 0) {
+      const hasFrontier =
+        (paretoPair.kind === 'suite-ps' && Boolean(c.lang.d1?.frontierPS?.length)) ||
+        (paretoPair.kind === 'suite-pa' && Boolean(c.lang.d1?.frontierPA?.length)) ||
+        (paretoPair.kind === 'clbg-ss' && Boolean(c.lang.d1?.frontierSS?.length)) ||
+        (paretoPair.kind === 'clbg-sm' && Boolean(c.lang.d1?.frontierSM?.length)) ||
+        (paretoPair.kind === 'suite-sc' && Boolean(c.lang.frontierSC?.length)) ||
+        (paretoPair.kind === 'tfb-web' && Boolean(c.lang.d2?.frontierWeb?.length))
+      if (hasFrontier) {
+        return buildFrontierInspectorState({
+          lang: c.lang,
+          dotIdx: sel.dotIdx,
+          plotTitle: plot2dMeta.title,
+          pairKind: paretoPair.kind,
+          swapped: paretoPair.swapped,
+          warmJit,
+          xLabel: xSpec.title,
+          yLabel: ySpec.title,
+          fmtX: plot2dMeta.fmtX,
+          fmtY: plot2dMeta.fmtY,
+          rawPts: c.rawPts,
+          payload: frontierDetails,
+          loadError: frontierDetailsError,
+          bounds: summary.bounds,
+          benchmarkById,
+        })
+      }
+    }
+    const ev = composedEvalByLang.get(c.lang.id)
+    const rawPt = c.rawPts[sel.dotIdx] ?? c.rawPts[0]
+    return buildSinglePointInspectorState({
+      lang: c.lang,
+      plotTitle: plot2dMeta.title,
+      chartX,
+      chartY,
+      strictSafe,
+      warmJit,
+      xText: ev?.x?.text ?? (rawPt ? plot2dMeta.fmtX(rawPt[0]) : '—'),
+      yText: ev?.y?.text ?? (rawPt ? plot2dMeta.fmtY(rawPt[1]) : '—'),
+      payload: frontierDetails,
+      loadError: frontierDetailsError,
+      benchmarkById,
+    })
   })
+
+  // Curved, line-embedded, prominence-prioritized layout for EVERY visible language (strictly decoupled from hover)
+  const curvedLayout2d = $derived.by(() => {
+    if (!showCurvedLabels) {
+      return {
+        curvePaths: new Map<string, string>(),
+        prominenceByLang: new Map<string, { prominence: number; frontLayer: number; isParetoFront: boolean }>(),
+        labels: [],
+      }
+    }
+    return computeCurvedPlotLayout({
+      curves: stableCurves2d.map(c => ({ lang: c.lang, pts: c.pts, rawPts: c.rawPts, score: c.score })),
+      bounds: { xMin: PAD2.l, xMax: W2 - PAD2.r, yMin: PAD2.t, yMax: H2 - PAD2.b },
+      phone: phone.current,
+      xBetterHigh: plot2dMeta.idealRight,
+      yBetterHigh: plot2dMeta.yBetterHigh,
+      zoomFactor: zoomFactor2d,
+      showIdeal,
+    })
+  })
+
+  const orderedLabels2d = $derived.by(() =>
+    [...curvedLayout2d.labels].sort((a, b) => {
+      const p = (id: string, isDisp: boolean, prom: number) =>
+        id === hoveredLang?.id ? 40 : id === pinnedLang?.id ? 30 : isDisp ? 20 : prom * 10
+      return p(a.lang.id, a.lang.isDisp, a.prominence) - p(b.lang.id, b.lang.isDisp, b.prominence)
+    }),
+  )
 
   // ── Smooth 340 ms 2D SVG Interpolator ──────────────────────────────────────
   interface AnimPoint { x: number; y: number }
   interface AnimCurve {
     lang: HvLangRow
     pts: AnimPoint[]
+    rawPts: [number, number][]
     ciBar?: { x1: number; y1: number; x2: number; y2: number; horiz: boolean }
     isKey: boolean
     score: number | null
     alpha: number
     exiting?: boolean
   }
-  interface AnimLabel {
-    lang: HvLangRow
-    x: number
-    y: number
-    anchor: 'start' | 'end'
-    score: number | null
-    isKey: boolean
-    alpha: number
-  }
 
   let animCurves = $state<AnimCurve[] | null>(null)
-  let animLabels = $state<AnimLabel[] | null>(null)
   let plotAnimRaf = 0
   let prevPlotGeomKey = ''
   let prevSnapCurves: AnimCurve[] = []
-  let prevSnapLabels: AnimLabel[] = []
 
   function resamplePts(pts: AnimPoint[], count: number): AnimPoint[] {
     if (pts.length === count) return pts
@@ -1538,29 +1627,15 @@
   $effect(() => {
     if (!belowFoldReady) return
     const modeNow = plotMode
-    const cur = curves2d
-    const lbls = labelOffsets2d
+    const cur = stableCurves2d
     const targetCurves: AnimCurve[] = cur.map(c => ({
       lang: c.lang,
       pts: c.pts.map(p => ({ x: p.x, y: p.y })),
+      rawPts: c.rawPts,
       isKey: c.isKey,
       score: c.score,
       alpha: 1,
     }))
-    const targetLabels: AnimLabel[] = cur
-      .filter(c => lbls.has(c.lang.id))
-      .map(c => {
-        const lo = lbls.get(c.lang.id)!
-        return {
-          lang: c.lang,
-          x: lo.x + lo.dx,
-          y: lo.y + lo.dy,
-          anchor: lo.anchor,
-          score: c.score,
-          isKey: c.isKey,
-          alpha: 1,
-        }
-      })
 
     const geomKey = cur
       .map(c => `${c.lang.id}:${c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(';')}`)
@@ -1580,16 +1655,13 @@
       }
       prevPlotGeomKey = modeNow === '2d' ? geomKey : ''
       prevSnapCurves = targetCurves
-      prevSnapLabels = targetLabels
       animCurves = null
-      animLabels = null
       return
     }
 
     if (geomKey === prevPlotGeomKey) {
       if (!plotAnimRaf) {
         prevSnapCurves = targetCurves
-        prevSnapLabels = targetLabels
       }
       return
     }
@@ -1600,9 +1672,7 @@
     }
 
     const startCurveMap = new Map(prevSnapCurves.map(c => [c.lang.id, c]))
-    const startLabelMap = new Map(prevSnapLabels.map(l => [l.lang.id, l]))
     const targetIds = new Set(targetCurves.map(c => c.lang.id))
-    const targetLabelIds = new Set(targetLabels.map(l => l.lang.id))
     prevPlotGeomKey = geomKey
 
     const curveTracks = [
@@ -1612,6 +1682,7 @@
           lang: sc.lang,
           fromPts: sc.pts,
           toPts: sc.pts,
+          rawPts: sc.rawPts,
           fromAlpha: sc.alpha,
           toAlpha: 0,
           isKey: sc.isKey,
@@ -1626,6 +1697,7 @@
             lang: tc.lang,
             fromPts: resamplePts(sc.pts, n),
             toPts: resamplePts(tc.pts, n),
+            rawPts: tc.rawPts,
             fromAlpha: sc.alpha,
             toAlpha: 1,
             isKey: tc.isKey,
@@ -1637,35 +1709,13 @@
           lang: tc.lang,
           fromPts: tc.pts,
           toPts: tc.pts,
+          rawPts: tc.rawPts,
           fromAlpha: 0,
           toAlpha: 1,
           isKey: tc.isKey,
           score: tc.score,
           exiting: false,
         }
-      }),
-    ]
-
-    const labelTracks = [
-      ...prevSnapLabels
-        .filter(sl => !targetLabelIds.has(sl.lang.id) && sl.alpha > 0.02)
-        .map(sl => ({
-          lang: sl.lang,
-          fromX: sl.x,
-          fromY: sl.y,
-          toX: sl.x,
-          toY: sl.y,
-          anchor: sl.anchor,
-          fromAlpha: sl.alpha,
-          toAlpha: 0,
-          isKey: sl.isKey,
-          score: sl.score,
-        })),
-      ...targetLabels.map(tl => {
-        const sl = startLabelMap.get(tl.lang.id)
-        return sl
-          ? { lang: tl.lang, fromX: sl.x, fromY: sl.y, toX: tl.x, toY: tl.y, anchor: tl.anchor, fromAlpha: sl.alpha, toAlpha: 1, isKey: tl.isKey, score: tl.score }
-          : { lang: tl.lang, fromX: tl.x, fromY: tl.y, toX: tl.x, toY: tl.y, anchor: tl.anchor, fromAlpha: 0, toAlpha: 1, isKey: tl.isKey, score: tl.score }
       }),
     ]
 
@@ -1677,9 +1727,7 @@
       if (rawT >= 1) {
         plotAnimRaf = 0
         prevSnapCurves = targetCurves
-        prevSnapLabels = targetLabels
         animCurves = null
-        animLabels = null
         return
       }
       const frameCurves: AnimCurve[] = curveTracks.map(tr => ({
@@ -1688,49 +1736,44 @@
           const tp = tr.toPts[i]!
           return { x: fp.x + (tp.x - fp.x) * e, y: fp.y + (tp.y - fp.y) * e }
         }),
+        rawPts: tr.rawPts,
         isKey: tr.isKey,
         score: tr.score,
         alpha: tr.fromAlpha + (tr.toAlpha - tr.fromAlpha) * e,
         exiting: tr.exiting,
       }))
-      const frameLabels: AnimLabel[] = labelTracks.map(tr => ({
-        lang: tr.lang,
-        x: tr.fromX + (tr.toX - tr.fromX) * e,
-        y: tr.fromY + (tr.toY - tr.fromY) * e,
-        anchor: tr.anchor,
-        score: tr.score,
-        isKey: tr.isKey,
-        alpha: tr.fromAlpha + (tr.toAlpha - tr.fromAlpha) * e,
-      }))
       prevSnapCurves = frameCurves
-      prevSnapLabels = frameLabels
       animCurves = frameCurves
-      animLabels = frameLabels
       plotAnimRaf = requestAnimationFrame(step)
     }
     plotAnimRaf = requestAnimationFrame(step)
   })
 
-  const displayCurves2d = $derived<AnimCurve[]>(
-    animCurves ?? curves2d.map(c => ({ lang: c.lang, pts: c.pts, ...(c.ciBar ? { ciBar: c.ciBar } : {}), isKey: c.isKey, score: c.score, alpha: 1 })),
-  )
-  const displayLabels2d = $derived<AnimLabel[]>(
-    animLabels ??
-      curves2d
-        .filter(c => labelOffsets2d.has(c.lang.id))
-        .map(c => {
-          const lo = labelOffsets2d.get(c.lang.id)!
-          return {
-            lang: c.lang,
-            x: lo.x + lo.dx,
-            y: lo.y + lo.dy,
-            anchor: lo.anchor,
-            score: c.score,
-            isKey: c.isKey,
-            alpha: 1,
-          }
-        }),
-  )
+  const displayCurves2d = $derived.by<AnimCurve[]>(() => {
+    const list: AnimCurve[] =
+      animCurves ??
+      curves2d.map(c => ({
+        lang: c.lang,
+        pts: c.pts,
+        rawPts: c.rawPts,
+        ...(c.ciBar ? { ciBar: c.ciBar } : {}),
+        isKey: c.isKey,
+        score: c.score,
+        alpha: 1,
+      }))
+    const promMap = curvedLayout2d.prominenceByLang
+    return [...list].sort((a, b) => {
+      const score = (c: AnimCurve) =>
+        c.lang.id === hoveredLang?.id
+          ? 40
+          : c.lang.id === pinnedLang?.id
+            ? 30
+            : c.lang.isDisp
+              ? 20
+              : (promMap.get(c.lang.id)?.prominence ?? 0.4) * 10
+      return score(a) - score(b)
+    })
+  })
 
   // ── Multi-Axis Profile (Parallel Coordinates with Reorder Animation) ───────
   interface ProfileAxisPos {
@@ -2005,8 +2048,17 @@
     if (!hits.length) return
     ev.stopPropagation()
     hoveredLangId = null
-    if (hits.length === 1) pinLanguage(hits[0]!.id)
-    else nearby = hits
+    if (hits.length === 1) {
+      const dotEl = (ev.target as Element | null)?.closest?.('.dot-hit')
+      const dotIdxAttr = dotEl?.getAttribute('data-dot-idx')
+      if (dotIdxAttr != null && (plotMode === '2d' || activeBenchmark)) {
+        openDotInspector(hits[0]!, Number(dotIdxAttr))
+      } else {
+        pinLanguage(hits[0]!.id)
+      }
+    } else {
+      nearby = hits
+    }
   }
 
   // ── Ranking Sidebar & Stat Ribbon Computations ─────────────────────────────
@@ -2203,6 +2255,16 @@
   }
 
   function focusReadout(l: HvLangRow): string {
+    if (hoveredDot && hoveredDot.langId === l.id && (plotMode === '2d' || activeBenchmark)) {
+      const c = curveByLangId.get(l.id)
+      const pt = c?.rawPts[hoveredDot.dotIdx]
+      if (c && pt) {
+        const dotTag = c.rawPts.length > 1 ? `Dot ${hoveredDot.dotIdx + 1}/${c.rawPts.length} · ` : ''
+        const yTitle = activeBenchmark ? (singleBmData?.mode === 'd2-web' ? 'Throughput' : singleBmData?.mode === 'd6-loc' ? 'Leaf Edit' : 'Wall Time') : ySpec.title
+        const xTitle = activeBenchmark ? (singleBmData?.mode === 'd1-ss' ? 'Code Size' : singleBmData?.mode === 'd2-web' ? 'Max Tail' : singleBmData?.mode === 'd6-loc' ? 'Cold Build' : 'Memory') : xSpec.title
+        return `${dotTag}${yTitle} ${plot2dMeta.fmtY(pt[1])} · ${xTitle} ${plot2dMeta.fmtX(pt[0])} · click dot for score makeup & code`
+      }
+    }
     if (activeBenchmark) {
       const te = effTask(l, activeBenchmark.id)
       if (!te) return 'not measured on this benchmark'
@@ -2596,6 +2658,13 @@
             <clipPath id="plot-2d-clip">
               <rect x={PAD2.l - 6} y={PAD2.t - 6} width={W2 - PAD2.l - PAD2.r + 12} height={H2 - PAD2.t - PAD2.b + 12} />
             </clipPath>
+            {#if !animCurves}
+              {#each orderedLabels2d as lb (lb.lang.id)}
+                {#if lb.mode === 'curved'}
+                  <path id={lb.pathId} d={lb.pathD} />
+                {/if}
+              {/each}
+            {/if}
           </defs>
           {#each visibleYTicks as t}
             {@const y = px2Y(t)}
@@ -2633,74 +2702,229 @@
               </text>
             {/if}
 
-            {#each displayCurves2d as c (c.lang.id)}
-              {@const col = familyColor(c.lang.family)}
-              {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
-              {@const isHov = !c.exiting && hoveredLang?.id === c.lang.id}
-              {@const active = isPin || isHov}
-              {@const baseOpacity = active ? 1 : c.lang.isDisp ? 0.96 : c.isKey ? 0.68 : zoomView ? 0.48 : 0.28}
-              {@const opacity = baseOpacity * c.alpha}
-              <g
-                class="pt-g"
-                class:exiting={c.exiting}
-                role="button"
-                tabindex={c.exiting ? -1 : 0}
-                aria-label={`Inspect ${c.lang.label}`}
-                {opacity}
-                onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
-                onmouseleave={() => { if (hoveredLangId === c.lang.id) hoveredLangId = null }}
-                onclick={() => { if (!c.exiting && !justDragged2d) pinLanguage(c.lang.id) }}
-                onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinLanguage(c.lang.id) } }}
-              >
-                {#if c.ciBar && !animCurves}
-                  {@const cb = c.ciBar}
-                  <g class="ci-whisker" opacity={active ? 0.85 : c.lang.isDisp ? 0.65 : 0.38}>
-                    <line x1={cb.x1} y1={cb.y1} x2={cb.x2} y2={cb.y2} stroke={col} stroke-width={active ? 1.5 : 1.1} />
-                    {#if cb.horiz}
-                      <line x1={cb.x1} y1={cb.y1 - 2.6} x2={cb.x1} y2={cb.y1 + 2.6} stroke={col} stroke-width="1" />
-                      <line x1={cb.x2} y1={cb.y2 - 2.6} x2={cb.x2} y2={cb.y2 + 2.6} stroke={col} stroke-width="1" />
-                    {:else}
-                      <line x1={cb.x1 - 2.6} y1={cb.y1} x2={cb.x1 + 2.6} y2={cb.y1} stroke={col} stroke-width="1" />
-                      <line x1={cb.x2 - 2.6} y1={cb.y2} x2={cb.x2 + 2.6} y2={cb.y2} stroke={col} stroke-width="1" />
-                    {/if}
-                  </g>
-                {/if}
-                {#if c.pts.length > 1}
-                  <polyline
-                    points={c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
-                    fill="none"
-                    stroke={col}
-                    stroke-width={active ? 2.6 : c.lang.isDisp ? 2.1 : 1.35}
-                    stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  />
-                {/if}
-                {#each c.pts as p, pi}
-                  {@const isEnd = pi === 0 || pi === c.pts.length - 1}
-                  {#if c.lang.isDisp}
-                    <rect
-                      x={p.x - (active ? 5 : 4.2)}
-                      y={p.y - (active ? 5 : 4.2)}
-                      width={active ? 10 : 8.4}
-                      height={active ? 10 : 8.4}
-                      fill={c.lang.isIdeal ? 'var(--bg)' : col}
-                      stroke={c.lang.isIdeal ? col : isPin ? 'var(--fg)' : 'var(--bg)'}
-                      stroke-width={c.lang.isIdeal ? 2 : isPin ? 1.8 : 1.1}
+            <!-- Layer 1: Smooth monotone Pareto curves + CI whiskers -->
+            <g class="plot-curves">
+              {#each displayCurves2d as c (c.lang.id)}
+                {@const col = familyColor(c.lang.family)}
+                {@const promInfo = curvedLayout2d.prominenceByLang.get(c.lang.id)}
+                {@const effProm = Math.min(1, (promInfo?.prominence ?? (c.isKey ? 0.72 : 0.32)) + (zoomView ? 0.24 : 0))}
+                {@const isFront = promInfo?.isParetoFront ?? false}
+                {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
+                {@const isHov = !c.exiting && hoveredLang?.id === c.lang.id}
+                {@const active = isPin || isHov}
+                {@const hasHov = hoveredLang != null}
+                {@const baseOpacity = isHov ? 1 : hasHov ? (c.lang.isDisp ? 0.72 : isPin ? 0.72 : 0.16 + effProm * 0.12) : active ? 1 : c.lang.isDisp ? 0.98 : 0.24 + effProm * 0.70}
+                {@const opacity = baseOpacity * c.alpha}
+                {@const curveD = c.pts.length > 1 ? (showCurvedLabels && !animCurves ? (curvedLayout2d.curvePaths.get(c.lang.id) ?? smoothCurvePath(c.pts)) : '') : ''}
+                <g
+                  class="curve-g"
+                  class:exiting={c.exiting}
+                  role="button"
+                  tabindex={c.exiting ? -1 : 0}
+                  aria-label={`Select ${c.lang.label} curve`}
+                  {opacity}
+                  onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
+                  onmouseleave={() => { if (hoveredLangId === c.lang.id) hoveredLangId = null }}
+                  onclick={() => { if (!c.exiting && !justDragged2d) pinLanguage(c.lang.id) }}
+                  onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinLanguage(c.lang.id) } }}
+                >
+                  {#if c.ciBar && !animCurves}
+                    {@const cb = c.ciBar}
+                    <g class="ci-whisker" opacity={active ? 0.85 : c.lang.isDisp ? 0.65 : 0.25 + effProm * 0.3}>
+                      <line x1={cb.x1} y1={cb.y1} x2={cb.x2} y2={cb.y2} stroke={col} stroke-width={active ? 1.5 : 1.05} />
+                      {#if cb.horiz}
+                        <line x1={cb.x1} y1={cb.y1 - 2.6} x2={cb.x1} y2={cb.y1 + 2.6} stroke={col} stroke-width="1" />
+                        <line x1={cb.x2} y1={cb.y2 - 2.6} x2={cb.x2} y2={cb.y2 + 2.6} stroke={col} stroke-width="1" />
+                      {:else}
+                        <line x1={cb.x1 - 2.6} y1={cb.y1} x2={cb.x1 + 2.6} y2={cb.y1} stroke={col} stroke-width="1" />
+                        <line x1={cb.x2 - 2.6} y1={cb.y2} x2={cb.x2 + 2.6} y2={cb.y2} stroke={col} stroke-width="1" />
+                      {/if}
+                    </g>
+                  {/if}
+                  {#if curveD}
+                    <path
+                      d={curveD}
+                      fill="none"
+                      stroke={col}
+                      stroke-width={isHov ? 2.6 : isPin || c.lang.isDisp ? 2.2 : isFront ? 1.9 : +(0.95 + effProm * 0.85).toFixed(2)}
+                      stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
                     />
-                  {:else if isEnd || ((active || zoomView) && !animCurves)}
-                    <circle
-                      cx={p.x}
-                      cy={p.y}
-                      r={active ? 4.5 : isEnd ? 3.4 : 2.3}
-                      fill={col}
-                      stroke={isPin ? 'var(--fg)' : 'none'}
-                      stroke-width={isPin ? 1.7 : 0}
+                  {:else if c.pts.length > 1}
+                    <polyline
+                      points={c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+                      fill="none"
+                      stroke={col}
+                      stroke-width={isHov ? 2.6 : isPin || c.lang.isDisp ? 2.2 : 1.4}
+                      stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
                     />
+                  {/if}
+                </g>
+              {/each}
+            </g>
+
+            <!-- Layer 2: Curved, line-embedded, prominence-prioritized language labels for EVERY visible language -->
+            {#if showCurvedLabels && !animCurves}
+              <g class="plot-labels">
+                {#each orderedLabels2d as lb (lb.lang.id)}
+                  {@const col = familyColor(lb.lang.family)}
+                  {@const effProm = Math.min(1, lb.prominence + (zoomView ? 0.24 : 0))}
+                  {@const isPin = pinnedLang?.id === lb.lang.id}
+                  {@const isHov = hoveredLang?.id === lb.lang.id}
+                  {@const active = isPin || isHov}
+                  {@const hasHov = hoveredLang != null}
+                  {@const lblOpacity = isHov ? 1 : hasHov ? (lb.lang.isDisp || isPin ? 0.85 : 0.18 + effProm * 0.14) : active || lb.lang.isDisp ? 1 : 0.46 + effProm * 0.52}
+                  {@const lblFill = lb.lang.isDisp ? 'var(--ok)' : `color-mix(in oklab, ${col} ${Math.round(64 + effProm * 14)}%, var(--fg))`}
+                  {@const fs = isHov ? Math.min(10.2, Math.max(lb.fontSize * 1.12, 8.2)) : lb.fontSize}
+                  {@const haloW = +(fs * 0.44).toFixed(2)}
+                  {#if lb.mode === 'curved'}
+                    <!-- svelte-ignore a11y_click_events_have_key_events -->
+                    <!-- svelte-ignore a11y_no_static_element_interactions -->
+                    <text
+                      class="curved-lbl"
+                      class:bold={lb.lang.isDisp || active || lb.isParetoFront}
+                      class:semi={!lb.isParetoFront && !lb.lang.isDisp && !active && lb.prominence >= 0.65}
+                      class:disp-lbl={lb.lang.isDisp}
+                      font-size={fs}
+                      dy="0.33em"
+                      style:fill={lblFill}
+                      style:stroke-width={`${haloW}px`}
+                      opacity={lblOpacity}
+                      onmouseenter={() => (hoveredLangId = lb.lang.id)}
+                      onmouseleave={() => { if (hoveredLangId === lb.lang.id) hoveredLangId = null }}
+                      onclick={ev => { ev.stopPropagation(); if (!justDragged2d) pinLanguage(lb.lang.id) }}
+                    >
+                      <textPath
+                        href={`#${lb.pathId}`}
+                        startOffset={`${lb.startOffsetPct.toFixed(2)}%`}
+                        text-anchor="middle"
+                      >{`\u2009${lb.text}\u2009`}</textPath>
+                    </text>
+                  {:else}
+                    <!-- svelte-ignore a11y_click_events_have_key_events -->
+                    <!-- svelte-ignore a11y_no_static_element_interactions -->
+                    <text
+                      x={lb.x}
+                      y={lb.y}
+                      text-anchor={lb.anchor}
+                      class="curved-lbl"
+                      class:bold={lb.lang.isDisp || active || lb.isParetoFront}
+                      class:semi={!lb.isParetoFront && !lb.lang.isDisp && !active && lb.prominence >= 0.65}
+                      class:disp-lbl={lb.lang.isDisp}
+                      font-size={fs}
+                      style:fill={lblFill}
+                      style:stroke-width={`${haloW}px`}
+                      opacity={lblOpacity}
+                      onmouseenter={() => (hoveredLangId = lb.lang.id)}
+                      onmouseleave={() => { if (hoveredLangId === lb.lang.id) hoveredLangId = null }}
+                      onclick={ev => { ev.stopPropagation(); if (!justDragged2d) pinLanguage(lb.lang.id) }}
+                    >{lb.text}</text>
                   {/if}
                 {/each}
               </g>
-            {/each}
+            {/if}
+
+            <!-- Layer 3: Clickable dots on top of curves & embedded labels -->
+            <g class="plot-dots">
+              {#each displayCurves2d as c (c.lang.id)}
+                {@const col = familyColor(c.lang.family)}
+                {@const promInfo = curvedLayout2d.prominenceByLang.get(c.lang.id)}
+                {@const effProm = Math.min(1, (promInfo?.prominence ?? (c.isKey ? 0.72 : 0.32)) + (zoomView ? 0.24 : 0))}
+                {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
+                {@const isHov = !c.exiting && hoveredLang?.id === c.lang.id}
+                {@const active = isPin || isHov}
+                {@const hasHov = hoveredLang != null}
+                {@const dotGroupOp = (isHov ? 1 : hasHov ? (c.lang.isDisp || isPin ? 0.8 : 0.2) : active || c.lang.isDisp ? 1 : 0.42 + effProm * 0.56) * c.alpha}
+                <g class="pt-g" aria-label={`Inspect ${c.lang.label}`} opacity={dotGroupOp} class:exiting={c.exiting}>
+                  {#each c.pts as p, pi}
+                    {@const isEnd = pi === 0 || pi === c.pts.length - 1}
+                    {#if showCurvedLabels || isEnd || c.lang.isDisp}
+                      {@const isDotHov = hoveredDot?.langId === c.lang.id && hoveredDot?.dotIdx === pi}
+                      {@const isDotSel = inspectedDot?.langId === c.lang.id && inspectedDot?.dotIdx === pi}
+                      {@const dotHot = isDotHov || isDotSel}
+                      {@const rawPt = c.rawPts[pi]}
+                      {#if dotHot}
+                        <circle cx={p.x} cy={p.y} r={c.lang.isDisp ? 7.6 : 6.4} fill="none" stroke={col} stroke-width="1.4" opacity="0.65" pointer-events="none" />
+                      {/if}
+                      {#if c.lang.isDisp}
+                        {@const half = dotHot ? 4.8 : active ? 4.2 : 3.5}
+                        <rect
+                          class="dot-hit"
+                          data-dot-idx={pi}
+                          role="button"
+                          tabindex={!c.exiting && (isPin || c.lang.isDisp) ? 0 : -1}
+                          aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.pts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
+                          x={p.x - half}
+                          y={p.y - half}
+                          width={half * 2}
+                          height={half * 2}
+                          fill={c.lang.isIdeal ? 'var(--bg-elev)' : col}
+                          stroke={c.lang.isIdeal ? col : dotHot || isPin ? 'var(--fg)' : 'var(--bg-elev)'}
+                          stroke-width={c.lang.isIdeal ? 1.8 : dotHot ? 1.8 : isPin ? 1.4 : 1}
+                          onmouseenter={() => {
+                            if (!c.exiting) {
+                              hoveredLangId = c.lang.id
+                              hoveredDot = { langId: c.lang.id, dotIdx: pi }
+                            }
+                          }}
+                          onmouseleave={() => {
+                            if (hoveredDot?.langId === c.lang.id && hoveredDot?.dotIdx === pi) hoveredDot = null
+                            if (hoveredLangId === c.lang.id) hoveredLangId = null
+                          }}
+                          onclick={ev => {
+                            ev.stopPropagation()
+                            if (!c.exiting && !justDragged2d) openDotInspector(c.lang, pi)
+                          }}
+                          onkeydown={ev => {
+                            if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) {
+                              ev.preventDefault()
+                              openDotInspector(c.lang, pi)
+                            }
+                          }}
+                        />
+                      {:else}
+                        <circle
+                          class="dot-hit"
+                          data-dot-idx={pi}
+                          role="button"
+                          tabindex={!c.exiting && isPin ? 0 : -1}
+                          aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.pts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
+                          cx={p.x}
+                          cy={p.y}
+                          r={dotHot ? 4.6 : active ? (isEnd ? 3.8 : 3.2) : isEnd ? +(2.4 + effProm * 1.1).toFixed(2) : +(1.8 + effProm * 0.85).toFixed(2)}
+                          fill={col}
+                          stroke={dotHot ? 'var(--fg)' : isPin ? 'var(--fg)' : 'var(--bg-elev)'}
+                          stroke-width={dotHot ? 1.8 : isPin ? 1.3 : 0.9}
+                          onmouseenter={() => {
+                            if (!c.exiting) {
+                              hoveredLangId = c.lang.id
+                              hoveredDot = { langId: c.lang.id, dotIdx: pi }
+                            }
+                          }}
+                          onmouseleave={() => {
+                            if (hoveredDot?.langId === c.lang.id && hoveredDot?.dotIdx === pi) hoveredDot = null
+                            if (hoveredLangId === c.lang.id) hoveredLangId = null
+                          }}
+                          onclick={ev => {
+                            ev.stopPropagation()
+                            if (!c.exiting && !justDragged2d) openDotInspector(c.lang, pi)
+                          }}
+                          onkeydown={ev => {
+                            if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) {
+                              ev.preventDefault()
+                              openDotInspector(c.lang, pi)
+                            }
+                          }}
+                        />
+                      {/if}
+                    {/if}
+                  {/each}
+                </g>
+              {/each}
+            </g>
           </g>
 
           {#if brushRect}
@@ -2712,23 +2936,6 @@
               height={Math.abs(brushRect.y1 - brushRect.y0)}
             />
           {/if}
-
-          <g class="plot-labels">
-            {#each displayLabels2d as lb (lb.lang.id)}
-              {@const active = pinnedLang?.id === lb.lang.id || hoveredLang?.id === lb.lang.id}
-              <text
-                x={lb.x}
-                y={lb.y}
-                text-anchor={lb.anchor}
-                class="pt-lbl"
-                class:bold={lb.lang.isDisp || active}
-                class:disp-lbl={lb.lang.isDisp}
-                opacity={(active || lb.lang.isDisp ? 1 : lb.isKey || zoomView ? 0.85 : 0.4) * lb.alpha}
-              >
-                {plotName(lb.lang)}{!phone.current && lb.score != null ? ` (${lb.score.toFixed(0)})` : ''}
-              </text>
-            {/each}
-          </g>
         </svg>
 
       {:else if plotMode === 'profile'}
@@ -2979,13 +3186,23 @@
 
       {#if focusLang}
         {@const evidence = dispEvidence(focusLang)}
+        {@const focusCurve = (plotMode === '2d' || activeBenchmark) ? curveByLangId.get(focusLang.id) : undefined}
+        {@const focusFront = (plotMode === '2d' || activeBenchmark) ? curvedLayout2d.prominenceByLang.get(focusLang.id)?.isParetoFront : false}
         <div class="focus-bar mono">
           <span class="kicker">{hoveredLangId ? 'HOVER' : 'SELECTED'}</span>
           <LangLogo id={focusLang.id} size={14} />
           <strong class:ok={focusLang.isDisp}>{focusLang.label}</strong>
           <span class="amark" class:hi={focusLang.assurance >= 85} class:mid={focusLang.assurance >= 60 && focusLang.assurance < 85} title={assuranceTip(focusLang)}>{focusLang.assurance.toFixed(1)}</span>
+          {#if focusFront}<span class="pareto-tag" title="Pareto-undominated on the current axes">Pareto front</span>{/if}
           {#if evidence}<Evidence kind={evidence} />{/if}
           <span class="muted focus-vals">{focusReadout(focusLang)}</span>
+          {#if focusCurve && focusCurve.pts.length > 0}
+            <button
+              type="button"
+              class="inspect-dot-btn"
+              onclick={() => openDotInspector(focusLang, focusCurve.pts.length - 1)}
+            >Score &amp; code ↗</button>
+          {/if}
         </div>
       {/if}
     </div>
@@ -3281,6 +3498,16 @@
   {/if}
 
   <CodeModal target={codeModalTarget} onClose={() => (codeModalTarget = null)} />
+  {#if dotInspectorState}
+    <DotInspectorModal
+      state={dotInspectorState}
+      onSelectDotIdx={idx => {
+        if (inspectedDot) inspectedDot = { ...inspectedDot, dotIdx: idx }
+      }}
+      onRetryLoad={ensureFrontierDetailsLoaded}
+      onClose={() => (inspectedDot = null)}
+    />
+  {/if}
 </section>
 
 <style>
@@ -3528,11 +3755,36 @@
   .ax-tick { fill: var(--fg-faint); font-family: var(--font-mono); font-size: 9.5px; }
   .ax-title { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.2px; letter-spacing: 0.04em; }
   .ax-ideal { fill: var(--ok); font-family: var(--font-mono); font-size: 8.8px; font-weight: 600; letter-spacing: 0.04em; }
-  .pt-g { cursor: pointer; }
-  .pt-g.exiting { pointer-events: none; }
+  .pt-g, .curve-g { cursor: pointer; }
+  .pt-g.exiting, .curve-g.exiting, .exiting { pointer-events: none; }
+  .dot-hit { cursor: pointer; }
+  .dot-hit:focus { outline: none; }
+  .dot-hit:focus-visible { stroke: var(--accent); stroke-width: 2; }
+  .curved-lbl {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    paint-order: stroke;
+    stroke: var(--bg-elev);
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    cursor: pointer;
+    user-select: none;
+  }
+  .curved-lbl.semi { font-weight: 600; }
+  .curved-lbl.bold { font-weight: 700; }
+  .curved-lbl.disp-lbl { font-weight: 700; }
+  .pareto-tag {
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
+    padding: 0.02rem 0.3rem;
+    border: 1px solid color-mix(in oklab, var(--ok) 45%, var(--border));
+    color: var(--ok);
+    border-radius: 3px;
+    white-space: nowrap;
+  }
   .pt-lbl { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.5px; pointer-events: none; paint-order: stroke; stroke: var(--bg-elev); stroke-width: 3.2px; stroke-linejoin: round; }
   .pt-lbl.bold { fill: var(--fg); font-weight: 600; }
-  .pt-lbl.disp-lbl { fill: var(--ok); font-weight: 700; }
 
   .stat-ribbon {
     display: flex;
@@ -3571,7 +3823,18 @@
     font-size: 0.72rem;
     overflow: hidden;
   }
-  .focus-vals { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .focus-vals { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inspect-dot-btn {
+    margin-left: auto;
+    flex-shrink: 0;
+    padding: 0.14rem 0.44rem;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    color: var(--accent);
+    font-size: 0.67rem;
+    white-space: nowrap;
+  }
+  .inspect-dot-btn:hover { border-color: var(--accent); background: var(--bg-panel); }
   .sc-lang-cell { display: inline-flex; align-items: center; gap: 0.42rem; white-space: nowrap; }
 
   @media (max-width: 620px) {
@@ -3598,7 +3861,7 @@
     border: 1px solid var(--border);
     background: var(--bg-elev);
     padding: 0.6rem 0.78rem;
-    max-height: 558px;
+    max-height: 640px;
     overflow-y: auto;
     contain: layout paint;
   }

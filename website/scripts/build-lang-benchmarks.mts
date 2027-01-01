@@ -17,9 +17,8 @@
 ///   - `website/src/lib/status/variants/d{1..6}.json` (per-domain variant rows for single-task drilldowns)
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { dirname, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { gzipSync } from "node:zlib"
 import type {
   AssuranceBreakdown,
   AssuranceEvidenceClass,
@@ -46,7 +45,12 @@ import type {
   ExternalPlbSnapshotRow,
   ExternalTfbSnapshotRow,
   FamilyId,
+  FrontierDetailsPayload,
+  FrontierDotDetail,
+  FrontierTaskPick,
   HvLangRow,
+  LangFrontierDetails,
+  LangWebPicks,
   QualityDef,
   QualityId,
   QualityScore,
@@ -63,16 +67,18 @@ const ASSURANCE_SCORES_PATH = resolve(REPO, "bench", "suite", "assurance", "scor
 const OUT_SUMMARY_PATH = resolve(HERE, "..", "src", "lib", "status", "lang-hypervolume.json")
 const OUT_NUMBERS_PATH = resolve(HERE, "..", "src", "lib", "status", "status-numbers.json")
 const OUT_VARIANTS_DIR = resolve(HERE, "..", "src", "lib", "status", "variants")
+const OUT_FRONTIER_DETAILS_PATH = resolve(HERE, "..", "src", "lib", "status", "frontier-details.json")
 const LEGACY_VARIANTS_PATH = resolve(HERE, "..", "src", "lib", "status", "benchmark-variants.json")
 const DOMAIN_IDS: DomainId[] = ["d1", "d2", "d3", "d4", "d5", "d6"]
 
-const OFFLINE = process.argv.includes("--offline")
+const CHECK = process.argv.includes("--check")
+const OFFLINE = process.argv.includes("--offline") || CHECK
 
 interface DispSelfRunsFile {
   recordedAt: string
   note: string
   dispClbg: DispClbgRun[]
-  dispD3: (Omit<DispD3Run, "dispSpecGzBytes" | "sourceFile"> & { dispSpecFile: string })[]
+  dispD3: (Omit<DispD3Run, "sourceFile"> & { dispSpecFile: string })[]
   dispD5Summary: { tcbLoc: number; verifSpeed: number | null; pilotFile: string; kernelFile: string }
   dispD5Pilot: DispD5Theorem[]
 }
@@ -350,44 +356,56 @@ const medianNum = (xs: number[]): number => {
   return s.length % 2 === 1 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2
 }
 
-function paretoMin2d(pts: [number, number][]): [number, number][] {
-  const sorted = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1])
-  const out: [number, number][] = []
+function paretoMin2dBy<T>(items: T[], getX: (item: T) => number, getY: (item: T) => number): T[] {
+  const sorted = [...items].sort((a, b) => getX(a) - getX(b) || getY(a) - getY(b))
+  const out: T[] = []
   let bestY = Infinity
-  for (const p of sorted) {
-    if (p[1] < bestY - 1e-9) {
-      out.push(p)
-      bestY = p[1]
+  for (const item of sorted) {
+    const y = getY(item)
+    if (y < bestY - 1e-9) {
+      out.push(item)
+      bestY = y
     }
   }
   return out
 }
 
-function paretoMinXMaxY(pts: [number, number][]): [number, number][] {
-  const sorted = [...pts].sort((a, b) => a[0] - b[0] || b[1] - a[1])
-  const out: [number, number][] = []
+function paretoMinXMaxYBy<T>(items: T[], getX: (item: T) => number, getY: (item: T) => number): T[] {
+  const sorted = [...items].sort((a, b) => getX(a) - getX(b) || getY(b) - getY(a))
+  const out: T[] = []
   let bestY = -Infinity
-  for (const p of sorted) {
-    if (p[1] > bestY + 1e-9) {
-      out.push(p)
-      bestY = p[1]
+  for (const item of sorted) {
+    const y = getY(item)
+    if (y > bestY + 1e-9) {
+      out.push(item)
+      bestY = y
     }
   }
   return out
 }
 
-function paretoMax2d(pts: [number, number][]): [number, number][] {
+function paretoMax2dBy<T>(items: T[], getX: (item: T) => number, getY: (item: T) => number): T[] {
   // Upper-right Pareto frontier (maximize both X and Y), returned ascending in X (descending in Y).
-  const sorted = [...pts].sort((a, b) => b[0] - a[0] || b[1] - a[1])
-  const rev: [number, number][] = []
+  const sorted = [...items].sort((a, b) => getX(b) - getX(a) || getY(b) - getY(a))
+  const rev: T[] = []
   let bestY = -Infinity
-  for (const p of sorted) {
-    if (p[1] > bestY + 1e-9) {
-      rev.push(p)
-      bestY = p[1]
+  for (const item of sorted) {
+    const y = getY(item)
+    if (y > bestY + 1e-9) {
+      rev.push(item)
+      bestY = y
     }
   }
   return rev.reverse()
+}
+
+function paretoMin2d(pts: [number, number][]): [number, number][] {
+  return paretoMin2dBy(pts, p => p[0], p => p[1])
+}
+
+function normalizeSourceFile(raw?: string | null): string | undefined {
+  if (!raw) return undefined
+  return raw === "bench/helloworld.disp" ? "lib/bench/helloworld.disp" : raw
 }
 
 function fmtRps(rps: number): string {
@@ -983,7 +1001,7 @@ function loadLocalSuite() {
         compileRssMb,
         insRatio,
         binaryBytes: v.binaryBytes,
-        sourceFile: v.sourceFile,
+        sourceFile: normalizeSourceFile(v.sourceFile) ?? null,
       })
     }
     return out
@@ -1010,6 +1028,73 @@ function loadLocalSuite() {
       paretoCompByLbp.set(`${lid}:${p.backend}:${p.mode}`, p.medianCompileMs)
     }
   }
+
+  interface SubPerfDetail {
+    perf: number
+    spdN: number
+    memN: number
+    stN: number | null
+    cmpN: number
+    stMs: number | null
+    compMs: number
+    sec: number
+    speedRatio: number
+    warmMeasured: boolean
+  }
+  const subPerfDetail = (s: LocalSub, tBest: number, useWarm: boolean, fallbackCompMs?: number | null): SubPerfDetail => {
+    const warmMeasured = useWarm && s.jitSteadyMs != null
+    const sec = warmMeasured ? s.warmElapsedSec : s.elapsedSec
+    const speedRatio = Math.max(1.0, sec / Math.max(1e-9, tBest))
+    const spdN = normMinLog(speedRatio, 1, 100) * 100
+    const memN = normMinLog(s.memMb + D1_MEM_FLOOR, D1_MEM_FLOOR, D1_MEM_MAX) * 100
+    const stMs =
+      hwStartByLbp.get(`${s.langId}:${s.backend}:${s.profile}`) ??
+      hwStartByLb.get(`${s.langId}:${s.backend}`) ??
+      hwStartByLang.get(s.langId) ??
+      null
+    const stN = stMs != null ? normMinLog(stMs, D4_TIME_LO, D4_TIME_HI) * 100 : null
+    let compMs = s.compileMs ?? paretoCompByLbp.get(`${s.langId}:${s.backend}:${s.profile}`) ?? fallbackCompMs ?? null
+    if (compMs == null) {
+      // Non-AOT runtime: price JIT warmup overhead (cold - steady) or cold startup latency.
+      const jitDelta = s.jitSteadyMs != null ? Math.max(0, s.effMs - s.jitSteadyMs) : 0
+      compMs = Math.max(stMs ?? 10, jitDelta)
+    }
+    const cmpN = normMinLog(compMs, COMP_LO, COMP_HI) * 100
+    const parts: [number, number][] = [
+      [spdN, 0.5],
+      [memN, 0.2],
+      ...(stN != null ? [[stN, 0.15] as [number, number]] : []),
+      [cmpN, 0.15],
+    ]
+    const wSum = parts.reduce((acc, [, w]) => acc + w, 0)
+    const perf = parts.reduce((acc, [v, w]) => acc + v * w, 0) / wSum
+    return { perf, spdN, memN, stN, cmpN, stMs, compMs, sec, speedRatio, warmMeasured }
+  }
+
+  const toTaskPick = (s: LocalSub, d: SubPerfDetail): FrontierTaskPick => ({
+    task: s.task,
+    variantId: s.id,
+    backendLabel: s.backendLabel,
+    variant: s.variant ? `${s.variant} (${s.track})` : `${s.profile} (${s.track})`,
+    track: s.track,
+    elapsedSec: +d.sec.toFixed(4),
+    speedRatio: +d.speedRatio.toFixed(2),
+    ...(d.warmMeasured ? { warmMeasured: true } : {}),
+    memMb: +s.memMb.toFixed(2),
+    gzBytes: s.gzBytes,
+    compileMs: d.compMs != null ? +d.compMs.toFixed(1) : null,
+    startupMs: d.stMs != null ? +d.stMs.toFixed(2) : null,
+    assurance: s.assurance,
+    assuranceLo: s.assuranceLo,
+    assuranceHi: s.assuranceHi,
+    assuranceClass: s.assuranceClass,
+    perfScore: +d.perf.toFixed(1),
+    speedScore: +d.spdN.toFixed(1),
+    ramScore: +d.memN.toFixed(1),
+    startupScore: d.stN != null ? +d.stN.toFixed(1) : null,
+    compileScore: +d.cmpN.toFixed(1),
+    ...(s.sourceFile ? { sourceFile: s.sourceFile } : {}),
+  })
 
   // ── D1: Numeric & Systems (10 tasks) ───────────────────────────────────────
   const d1SubsByLangTask = new Map<string, Map<string, LocalSub[]>>()
@@ -1078,6 +1163,11 @@ function loadLocalSuite() {
     speedRatios: number[]
     warmSpeedRatios: number[] | null
     memNorm: number
+    frontierDetails: LangFrontierDetails["frontiers"]
+    fastestPicks: FrontierTaskPick[]
+    warmFastestPicks: FrontierTaskPick[] | null
+    compactPicks: FrontierTaskPick[]
+    leanestPicks: FrontierTaskPick[]
   } | null {
     const byTask = d1SubsByLangTask.get(langId)
     if (!byTask || byTask.size < activeD1Tasks.length) return null
@@ -1095,6 +1185,10 @@ function loadLocalSuite() {
     const memNorms: number[] = []
     const speedRatios: number[] = []
     const warmSpeedRatios: number[] = []
+    const fastestPicks: FrontierTaskPick[] = []
+    const warmFastestPicks: FrontierTaskPick[] = []
+    const compactPicks: FrontierTaskPick[] = []
+    const leanestPicks: FrontierTaskPick[] = []
     const taskEntries: Record<string, TaskEntry> = {}
     let totalSubs = 0
 
@@ -1123,11 +1217,17 @@ function loadLocalSuite() {
         const wRatio = Math.max(1.0, wFastest.warmElapsedSec / tBest)
         warmFastestSpeeds.push(wRatio)
         warmSpeedRatios.push(wRatio)
+        if (langId !== "disp-ideal") warmFastestPicks.push(toTaskPick(wFastest, subPerfDetail(wFastest, tBest, true)))
       }
 
       const fastest = subs.reduce((a, b) => (a.elapsedSec <= b.elapsedSec ? a : b))
       const compact = subs.reduce((a, b) => (a.gzBytes <= b.gzBytes ? a : b))
       const leanest = subs.reduce((a, b) => (a.memMb <= b.memMb ? a : b))
+      if (langId !== "disp-ideal") {
+        fastestPicks.push(toTaskPick(fastest, subPerfDetail(fastest, tBest, false)))
+        compactPicks.push(toTaskPick(compact, subPerfDetail(compact, tBest, false)))
+        leanestPicks.push(toTaskPick(leanest, subPerfDetail(leanest, tBest, false)))
+      }
       const spdRatio = Math.max(1.0, fastest.elapsedSec / tBest)
       fastestSpeeds.push(spdRatio)
       speedRatios.push(spdRatio)
@@ -1179,41 +1279,57 @@ function loadLocalSuite() {
 
     const lambdas = [0, 0.1, 0.25, 0.45, 0.65, 0.85, 1]
     const psLambdas = [0, 0.05, 0.12, 0.22, 0.35, 0.5, 0.65, 0.8, 0.92, 1]
-    const subPerfScore = (s: LocalSub, tBest: number, useWarm: boolean): number => {
-      const sec = useWarm ? s.warmElapsedSec : s.elapsedSec
-      const spdN = normMinLog(Math.max(1.0, sec / tBest), 1, 100) * 100
-      const memN = normMinLog(s.memMb + D1_MEM_FLOOR, D1_MEM_FLOOR, D1_MEM_MAX) * 100
-      const stMs =
-        hwStartByLbp.get(`${s.langId}:${s.backend}:${s.profile}`) ??
-        hwStartByLb.get(`${s.langId}:${s.backend}`) ??
-        hwStartByLang.get(s.langId) ??
-        null
-      const stN = stMs != null ? normMinLog(stMs, D4_TIME_LO, D4_TIME_HI) * 100 : null
-      let compMs = s.compileMs ?? paretoCompByLbp.get(`${s.langId}:${s.backend}:${s.profile}`) ?? null
-      if (compMs == null) {
-        // Non-AOT runtime: price JIT warmup overhead (cold - steady) or cold startup latency.
-        const jitDelta = s.jitSteadyMs != null ? Math.max(0, s.effMs - s.jitSteadyMs) : 0
-        compMs = Math.max(stMs ?? 10, jitDelta)
+
+    const summarizeDot = (
+      x: number,
+      y: number,
+      lambda: number,
+      picks: { s: LocalSub; d: SubPerfDetail }[],
+      includeAssur = false,
+    ): FrontierDotDetail => {
+      const n = picks.length || 1
+      const avg = (xs: number[]) => +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1)
+      const stScores = picks.map(p => p.d.stN).filter((v): v is number => v != null)
+      const stMsVals = picks.map(p => p.d.stMs).filter((v): v is number => v != null && v > 0)
+      const cmpMsVals = picks.map(p => p.d.compMs).filter(v => v > 0)
+      const gmGz = Math.round(geoMean(picks.map(p => p.s.gzBytes)))
+      return {
+        x,
+        y,
+        lambda,
+        perf: avg(picks.map(p => p.d.perf)),
+        speedScore: avg(picks.map(p => p.d.spdN)),
+        ramScore: avg(picks.map(p => p.d.memN)),
+        startupScore: stScores.length ? avg(stScores) : null,
+        compileScore: avg(picks.map(p => p.d.cmpN)),
+        sizeScore: +(normMinLog(gmGz, D1_GZ_MIN, D1_GZ_MAX) * 100).toFixed(1),
+        speedRatio: +geoMean(picks.map(p => p.d.speedRatio)).toFixed(2),
+        memMb: +geoMean(picks.map(p => p.s.memMb)).toFixed(1),
+        gzBytes: gmGz,
+        startupMs: stMsVals.length ? +geoMean(stMsVals).toFixed(2) : null,
+        compileMs: cmpMsVals.length ? +geoMean(cmpMsVals).toFixed(1) : null,
+        ...(includeAssur
+          ? {
+              assurance: +(picks.reduce((a, p) => a + p.s.assurance, 0) / n).toFixed(1),
+              assuranceLo: +(picks.reduce((a, p) => a + p.s.assuranceLo, 0) / n).toFixed(1),
+              assuranceHi: +(picks.reduce((a, p) => a + p.s.assuranceHi, 0) / n).toFixed(1),
+            }
+          : {}),
+        tasks: picks.map(p => toTaskPick(p.s, p.d)),
       }
-      const cmpN = normMinLog(compMs, COMP_LO, COMP_HI) * 100
-      const parts: [number, number][] = [
-        [spdN, 0.5],
-        [memN, 0.2],
-        ...(stN != null ? [[stN, 0.15] as [number, number]] : []),
-        [cmpN, 0.15],
-      ]
-      const wSum = parts.reduce((acc, [, w]) => acc + w, 0)
-      return parts.reduce((acc, [v, w]) => acc + v * w, 0) / wSum
     }
 
-    const buildFrontiers = (useWarm: boolean): { ss: [number, number][]; sm: [number, number][]; ps: [number, number][]; pa: [number, number][] } => {
-      const rawSS: [number, number][] = []
-      const rawSM: [number, number][] = []
+    const buildFrontiers = (useWarm: boolean): {
+      ss: FrontierDotDetail[]
+      sm: FrontierDotDetail[]
+      ps: FrontierDotDetail[]
+      pa: FrontierDotDetail[]
+    } => {
+      const rawSS: FrontierDotDetail[] = []
+      const rawSM: FrontierDotDetail[] = []
       for (const lam of lambdas) {
-        const ssGzs: number[] = []
-        const ssSpds: number[] = []
-        const smMems: number[] = []
-        const smSpds: number[] = []
+        const ssPicks: { s: LocalSub; d: SubPerfDetail }[] = []
+        const smPicks: { s: LocalSub; d: SubPerfDetail }[] = []
         for (const t of activeD1Tasks) {
           const subs = byTask.get(t.key)!
           const tBest = d1BestSecByTask.get(t.key)!
@@ -1237,63 +1353,84 @@ function loadLocalSuite() {
               bestSM = s
             }
           }
-          ssGzs.push(bestSS.gzBytes)
-          ssSpds.push(Math.max(1.0, (useWarm ? bestSS.warmElapsedSec : bestSS.elapsedSec) / tBest))
-          smMems.push(bestSM.memMb)
-          smSpds.push(Math.max(1.0, (useWarm ? bestSM.warmElapsedSec : bestSM.elapsedSec) / tBest))
+          ssPicks.push({ s: bestSS, d: subPerfDetail(bestSS, tBest, useWarm) })
+          smPicks.push({ s: bestSM, d: subPerfDetail(bestSM, tBest, useWarm) })
         }
-        rawSS.push([Math.round(geoMean(ssGzs)), +geoMean(ssSpds).toFixed(2)])
-        rawSM.push([+geoMean(smMems).toFixed(1), +geoMean(smSpds).toFixed(2)])
+        const ssX = Math.round(geoMean(ssPicks.map(p => p.s.gzBytes)))
+        const ssY = +geoMean(ssPicks.map(p => p.d.speedRatio)).toFixed(2)
+        const smX = +geoMean(smPicks.map(p => p.s.memMb)).toFixed(1)
+        const smY = +geoMean(smPicks.map(p => p.d.speedRatio)).toFixed(2)
+        rawSS.push(summarizeDot(ssX, ssY, lam, ssPicks))
+        rawSM.push(summarizeDot(smX, smY, lam, smPicks))
       }
-      const rawPS: [number, number][] = []
-      const rawPA: [number, number][] = []
+      const rawPS: FrontierDotDetail[] = []
+      const rawPA: FrontierDotDetail[] = []
       for (const lam of psLambdas) {
-        const psGzs: number[] = []
-        const psPerfs: number[] = []
-        const paAssurs: number[] = []
-        const paPerfs: number[] = []
+        const psPicks: { s: LocalSub; d: SubPerfDetail }[] = []
+        const paPicks: { s: LocalSub; d: SubPerfDetail }[] = []
         for (const t of activeD1Tasks) {
           const subs = byTask.get(t.key)!
           const tBest = d1BestSecByTask.get(t.key)!
           let bestSub = subs[0]!
-          let bestPerf = subPerfScore(bestSub, tBest, useWarm)
+          let bestDetail = subPerfDetail(bestSub, tBest, useWarm)
           let bestObj = Infinity
           let bestPaSub = subs[0]!
-          let bestPaPerf = bestPerf
+          let bestPaDetail = bestDetail
           let bestPaObj = -Infinity
           for (const s of subs) {
-            const p = subPerfScore(s, tBest, useWarm)
+            const det = subPerfDetail(s, tBest, useWarm)
+            const p = det.perf
             const gzBad = Math.log10(Math.max(100, s.gzBytes) / 100) / Math.log10(40)
             const obj = lam * ((100 - p) / 100) + (1 - lam) * gzBad
             if (obj < bestObj) {
               bestObj = obj
               bestSub = s
-              bestPerf = p
+              bestDetail = det
             }
             const paObj = lam * p + (1 - lam) * s.assurance
             if (paObj > bestPaObj) {
               bestPaObj = paObj
               bestPaSub = s
-              bestPaPerf = p
+              bestPaDetail = det
             }
           }
-          psGzs.push(bestSub.gzBytes)
-          psPerfs.push(bestPerf)
-          paAssurs.push(bestPaSub.assurance)
-          paPerfs.push(bestPaPerf)
+          psPicks.push({ s: bestSub, d: bestDetail })
+          paPicks.push({ s: bestPaSub, d: bestPaDetail })
         }
-        const avgPerf = psPerfs.reduce((a, b) => a + b, 0) / psPerfs.length
-        rawPS.push([Math.round(geoMean(psGzs)), +avgPerf.toFixed(1)])
-        const avgPaAssur = paAssurs.reduce((a, b) => a + b, 0) / paAssurs.length
-        const avgPaPerf = paPerfs.reduce((a, b) => a + b, 0) / paPerfs.length
-        rawPA.push([+avgPaAssur.toFixed(1), +avgPaPerf.toFixed(1)])
+        const psX = Math.round(geoMean(psPicks.map(p => p.s.gzBytes)))
+        const psY = +(psPicks.reduce((a, p) => a + p.d.perf, 0) / psPicks.length).toFixed(1)
+        const paX = +(paPicks.reduce((a, p) => a + p.s.assurance, 0) / paPicks.length).toFixed(1)
+        const paY = +(paPicks.reduce((a, p) => a + p.d.perf, 0) / paPicks.length).toFixed(1)
+        rawPS.push(summarizeDot(psX, psY, lam, psPicks))
+        rawPA.push(summarizeDot(paX, paY, lam, paPicks, true))
       }
-      return { ss: paretoMin2d(rawSS), sm: paretoMin2d(rawSM), ps: paretoMinXMaxY(rawPS), pa: paretoMax2d(rawPA) }
+      return {
+        ss: paretoMin2dBy(rawSS, p => p.x, p => p.y),
+        sm: paretoMin2dBy(rawSM, p => p.x, p => p.y),
+        ps: paretoMinXMaxYBy(rawPS, p => p.x, p => p.y),
+        pa: paretoMax2dBy(rawPA, p => p.x, p => p.y),
+      }
     }
     const coldFront = buildFrontiers(false)
     const warmFront = hasJit ? buildFrontiers(true) : null
-    const bestPerfCold = coldFront.ps.length > 0 ? coldFront.ps[coldFront.ps.length - 1]![1] : undefined
-    const bestPerfWarm = warmFront && warmFront.ps.length > 0 ? warmFront.ps[warmFront.ps.length - 1]![1] : undefined
+    const toPairs = (dots: FrontierDotDetail[]): [number, number][] => dots.map(d => [d.x, d.y])
+    const bestPerfCold = coldFront.ps.length > 0 ? coldFront.ps[coldFront.ps.length - 1]!.y : undefined
+    const bestPerfWarm = warmFront && warmFront.ps.length > 0 ? warmFront.ps[warmFront.ps.length - 1]!.y : undefined
+
+    const frontierDetails: LangFrontierDetails["frontiers"] = {
+      ps: coldFront.ps,
+      pa: coldFront.pa,
+      ss: coldFront.ss,
+      sm: coldFront.sm,
+      ...(hasJit && warmFront
+        ? {
+            psWarm: warmFront.ps,
+            paWarm: warmFront.pa,
+            ssWarm: warmFront.ss,
+            smWarm: warmFront.sm,
+          }
+        : {}),
+    }
 
     const mean = (xs: number[]) => +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1)
     return {
@@ -1306,19 +1443,19 @@ function loadLocalSuite() {
         fastestGz: Math.round(geoMean(fastestGzs)),
         leanestMemMb: +geoMean(leanestMems).toFixed(1),
         geoMemMb: +geoMean(fastestMems).toFixed(1),
-        frontierSS: coldFront.ss,
-        frontierSM: coldFront.sm,
-        frontierPS: coldFront.ps,
-        frontierPA: coldFront.pa,
+        frontierSS: toPairs(coldFront.ss),
+        frontierSM: toPairs(coldFront.sm),
+        frontierPS: toPairs(coldFront.ps),
+        frontierPA: toPairs(coldFront.pa),
         ...(bestPerfCold != null ? { bestPerf: bestPerfCold } : {}),
         ...(hasJit && warmFront
           ? {
               warmFastestSpeed: +geoMean(warmFastestSpeeds).toFixed(2),
               warmHv: mean(taskWarmHvs),
-              frontierSSWarm: warmFront.ss,
-              frontierSMWarm: warmFront.sm,
-              frontierPSWarm: warmFront.ps,
-              frontierPAWarm: warmFront.pa,
+              frontierSSWarm: toPairs(warmFront.ss),
+              frontierSMWarm: toPairs(warmFront.sm),
+              frontierPSWarm: toPairs(warmFront.ps),
+              frontierPAWarm: toPairs(warmFront.pa),
               ...(bestPerfWarm != null ? { bestPerfWarm } : {}),
             }
           : {}),
@@ -1327,6 +1464,11 @@ function loadLocalSuite() {
       speedRatios,
       warmSpeedRatios: hasJit ? warmSpeedRatios : null,
       memNorm: mean(memNorms),
+      frontierDetails,
+      fastestPicks,
+      warmFastestPicks: hasJit ? warmFastestPicks : null,
+      compactPicks,
+      leanestPicks,
     }
   }
 
@@ -1453,6 +1595,9 @@ function loadLocalSuite() {
     speedRatios: number[]
     warmSpeedRatios: number[] | null
     memNorm: number
+    fastestPicks: FrontierTaskPick[]
+    warmFastestPicks: FrontierTaskPick[] | null
+    leanestPicks: FrontierTaskPick[]
   } | null {
     if (langId === "disp-ideal") {
       const taskEntries: Record<string, TaskEntry> = {}
@@ -1482,6 +1627,9 @@ function loadLocalSuite() {
         speedRatios: activeD3Specs.map(() => 1.0),
         warmSpeedRatios: null,
         memNorm: mean(memNorms),
+        fastestPicks: [],
+        warmFastestPicks: null,
+        leanestPicks: [],
       }
     }
 
@@ -1497,6 +1645,9 @@ function loadLocalSuite() {
     const mems: number[] = []
     const speedRatios: number[] = []
     const warmSpeedRatios: number[] = []
+    const fastestPicks: FrontierTaskPick[] = []
+    const warmFastestPicks: FrontierTaskPick[] = []
+    const leanestPicks: FrontierTaskPick[] = []
     const taskEntries: Record<string, TaskEntry> = {}
     let unsafePresent = false
 
@@ -1516,9 +1667,12 @@ function loadLocalSuite() {
       const spd = Math.max(1.0, fastest.effMs / tBest)
       taskHvs.push(hv)
       speedRatios.push(spd)
+      fastestPicks.push(toTaskPick(fastest, subPerfDetail(fastest, tBest / 1000, false)))
+      leanestPicks.push(toTaskPick(leanest, subPerfDetail(leanest, tBest / 1000, false)))
       if (hasJit) {
         const wFastest = subs.reduce((a, b) => (a.warmMs <= b.warmMs ? a : b))
         warmSpeedRatios.push(Math.max(1.0, wFastest.warmMs / tBest))
+        warmFastestPicks.push(toTaskPick(wFastest, subPerfDetail(wFastest, tBest / 1000, true)))
       }
       mems.push(leanest.memMb)
       memNorms.push(normMinLog(leanest.memMb + D3_MEM_FLOOR, D3_MEM_FLOOR, D3_MEM_MAX) * 100)
@@ -1558,6 +1712,9 @@ function loadLocalSuite() {
       speedRatios,
       warmSpeedRatios: hasJit ? warmSpeedRatios : null,
       memNorm: mean(memNorms),
+      fastestPicks,
+      warmFastestPicks: hasJit ? warmFastestPicks : null,
+      leanestPicks,
     }
   }
 
@@ -1656,7 +1813,7 @@ function loadLocalSuite() {
   }
   const hwBestMs = hwSubs.length > 0 ? Math.min(...hwSubs.map(s => s.effMs)) : 0.8
 
-  function scoreLangD4(langId: string): { stats: D4Stats; taskEntry: TaskEntry; memNorm: number } | null {
+  function scoreLangD4(langId: string): { stats: D4Stats; taskEntry: TaskEntry; memNorm: number; startupPick: FrontierTaskPick | null } | null {
     if (langId === "disp-ideal") {
       const ms = 0.5
       const mb = 0.6
@@ -1674,6 +1831,7 @@ function loadLocalSuite() {
           provenance: { kind: "local", label: "Unmeasured goal target", cellId: "disp-ideal:d4:helloworld" },
         },
         memNorm: normMinLog(mb, D4_MEM_LO, D4_MEM_HI) * 100,
+        startupPick: null,
       }
     }
     const subs = hwByLang.get(langId)
@@ -1707,6 +1865,7 @@ function loadLocalSuite() {
         },
       },
       memNorm: normMinLog(best.memMb, D4_MEM_LO, D4_MEM_HI) * 100,
+      startupPick: toTaskPick(best, subPerfDetail(best, hwBestMs / 1000, false)),
     }
   }
 
@@ -1925,10 +2084,38 @@ function loadLocalSuite() {
   }
 
   // ── Compile Time, Compile Peak RSS & Retired Instructions ──────────────────
+  // Mirror `bench/suite/harness/aggregate.py` (`_select_suite_cell`) across the exact core suite tasks
+  // (10 D1 numeric + 4 D3 dynamic + helloworld = 15 tasks) so every compile-time dot lists only the
+  // cells that actually contributed to its measured `geomeanRatio` and `medianCompileMs`.
+  const VERIFIED_FALLBACK_SUITE_LANGS = new Set(["disp", "lean4", "dafny"])
+  const coreCompileTasks: { key: string; bestSec: number; subsByLang: Map<string, LocalSub[]> }[] = []
+  for (const t of activeD1Tasks) {
+    const subsByLang = new Map<string, LocalSub[]>()
+    for (const [lid, byTask] of d1SubsByLangTask.entries()) {
+      const arr = byTask.get(t.key)
+      if (arr?.length) subsByLang.set(lid, arr)
+    }
+    coreCompileTasks.push({ key: t.key, bestSec: d1BestSecByTask.get(t.key) ?? 0.01, subsByLang })
+  }
+  for (const spec of activeD3Specs) {
+    const subsByLang = new Map<string, LocalSub[]>()
+    for (const [lid, byTask] of d3SubsByLangTask.entries()) {
+      const arr = byTask.get(spec.key)
+      if (arr?.length) subsByLang.set(lid, arr)
+    }
+    coreCompileTasks.push({ key: spec.key, bestSec: (d3BestMsByTask.get(spec.key) ?? 1) / 1000, subsByLang })
+  }
+  if (hwSubs.length > 0) {
+    coreCompileTasks.push({ key: "helloworld", bestSec: hwBestMs / 1000, subsByLang: hwByLang })
+  }
+
   const minOptRatio = Math.min(
     ...suiteJson.pareto.filter(p => p.mode === "opt" && p.geomeanRatio > 0).map(p => p.geomeanRatio),
   )
-  const compileByLang = new Map<string, { compileMs: number; frontierSC: [number, number][] }>()
+  const compileByLang = new Map<
+    string,
+    { compileMs: number; compilePicks: FrontierTaskPick[]; frontierSC: [number, number][]; frontierSCDetails: FrontierDotDetail[] }
+  >()
   const insRatioByLang = new Map<string, number>()
   const compileRssByLang = new Map<string, number>()
   for (const m of LANG_META) {
@@ -1939,13 +2126,44 @@ function loadLocalSuite() {
       const optEntries = entries.filter(p => p.mode === "opt")
       const primaryPool = optEntries.length > 0 ? optEntries : entries
       const fastestRt = primaryPool.reduce((a, b) => (a.geomeanRatio <= b.geomeanRatio ? a : b))
-      const pts: [number, number][] = entries.map(e => [
-        +e.medianCompileMs!.toFixed(1),
-        +Math.max(1.0, e.geomeanRatio / Math.max(0.01, minOptRatio)).toFixed(2),
-      ])
+      const scDots: FrontierDotDetail[] = entries.map(e => {
+        const compMs = +e.medianCompileMs!.toFixed(1)
+        const spdRatio = +Math.max(1.0, e.geomeanRatio / Math.max(0.01, minOptRatio)).toFixed(2)
+        const tasks: FrontierTaskPick[] = []
+        for (const ct of coreCompileTasks) {
+          const subs = ct.subsByLang.get(m.id)
+          if (!subs || subs.length === 0) continue
+          const matched =
+            subs.find(s => s.backend === e.backend && s.profile === e.mode && s.track === "strict-algo") ??
+            (VERIFIED_FALLBACK_SUITE_LANGS.has(m.suiteLang!) && e.mode === "opt"
+              ? subs.find(s => s.backend === e.backend && s.profile === "verified" && s.track === "verified")
+              : undefined)
+          if (!matched) continue
+          tasks.push(toTaskPick(matched, subPerfDetail(matched, ct.bestSec, false, compMs)))
+        }
+        return {
+          x: compMs,
+          y: spdRatio,
+          compileMs: compMs,
+          compileScore: +(normMinLog(compMs, COMP_LO, COMP_HI) * 100).toFixed(1),
+          speedRatio: spdRatio,
+          speedScore: +(normMinLog(spdRatio, 1, 100) * 100).toFixed(1),
+          memMb: e.medianRssMb != null ? +e.medianRssMb.toFixed(1) : undefined,
+          backend: e.backend,
+          backendLabel: e.label,
+          mode: e.mode,
+          nTasks: e.nTasks,
+          verifiedTasks: e.verifiedTasks,
+          ...(tasks.length ? { tasks } : {}),
+        }
+      })
+      const fastestRtDot = scDots[entries.indexOf(fastestRt)]
+      const scFront = paretoMin2dBy(scDots, d => d.x, d => d.y)
       compileByLang.set(m.id, {
         compileMs: +fastestRt.medianCompileMs!.toFixed(1),
-        frontierSC: paretoMin2d(pts),
+        compilePicks: fastestRtDot?.tasks ?? [],
+        frontierSC: scFront.map(d => [d.x, d.y]),
+        frontierSCDetails: scFront,
       })
     }
 
@@ -1999,7 +2217,23 @@ function loadLocalSuite() {
       if (rssVals.length > 0) compileRssByLang.set(m.id, +medianNum(rssVals).toFixed(1))
     }
   }
-  compileByLang.set("disp-ideal", { compileMs: 120, frontierSC: [[120, 1.0]] })
+  compileByLang.set("disp-ideal", {
+    compileMs: 120,
+    compilePicks: [],
+    frontierSC: [[120, 1.0]],
+    frontierSCDetails: [
+      {
+        x: 120,
+        y: 1.0,
+        compileMs: 120,
+        compileScore: +(normMinLog(120, COMP_LO, COMP_HI) * 100).toFixed(1),
+        speedRatio: 1.0,
+        speedScore: 100,
+        backendLabel: "Disp (goal target)",
+        mode: "opt",
+      },
+    ],
+  })
 
   const localMeasuredLangs = new Set<string>([
     ...d1SubsByLangTask.keys(),
@@ -2013,15 +2247,10 @@ function loadLocalSuite() {
     ...d,
     sourceFile: "website/src/lib/status/disp-self-runs.json",
   }))
-  const dispD3Detail: DispD3Run[] = selfRuns.dispD3.map(d => {
-    const abs = resolve(REPO, d.dispSpecFile)
-    const gz = existsSync(abs) ? gzipSync(readFileSync(abs)).length : 0
-    return {
-      ...d,
-      dispSpecGzBytes: gz,
-      sourceFile: "website/src/lib/status/disp-self-runs.json",
-    }
-  })
+  const dispD3Detail: DispD3Run[] = selfRuns.dispD3.map(d => ({
+    ...d,
+    sourceFile: "website/src/lib/status/disp-self-runs.json",
+  }))
   const dispHw = scoreLangD4("disp-today")
   const dispD4: DispD4Run[] = dispHw
     ? [
@@ -2030,8 +2259,8 @@ function loadLocalSuite() {
           mode: "x86-64 ELF64 (bench/suite verified)",
           startupMs: dispHw.stats.startupMs,
           minRamMb: dispHw.stats.minRamMb,
-          sourceFile: "bench/helloworld.disp",
-          note: `Direct local bench/suite measurement on ${suiteJson.primaryMachine} (${suiteJson.totalTrials.toLocaleString()} total suite trials).`,
+          sourceFile: "lib/bench/helloworld.disp",
+          note: `Direct local bench/suite measurement on ${suiteJson.primaryMachine} (${suiteJson.totalTrials.toLocaleString("en-US")} total suite trials).`,
         },
       ]
     : []
@@ -2049,7 +2278,7 @@ function loadLocalSuite() {
       name: row.name,
       category: row.category,
       isClbg: d1KeySet.has(key),
-      sourceFile: dc.sourceFile ?? `bench/suite/impls/disp/${key}/strict-algo/main.disp`,
+      sourceFile: normalizeSourceFile(dc.sourceFile) ?? `bench/suite/impls/disp/${key}/strict-algo/main.disp`,
       medianMs: +dc.ms.toFixed(3),
       cMedianMs: dc.pairedBaselineMs ?? row.gccMs ?? null,
       ratioVsC: dc.ratio != null ? +dc.ratio.toFixed(3) : null,
@@ -2230,7 +2459,12 @@ async function loadD2TechEmpower() {
 
   const externalSnapshot: ExternalTfbSnapshotRow[] = []
 
-  function scoreLangD2(langId: string): { stats: D2Stats; taskEntries: Record<string, TaskEntry> } | null {
+  function scoreLangD2(langId: string): {
+    stats: D2Stats
+    taskEntries: Record<string, TaskEntry>
+    frontierWebDetails?: FrontierDotDetail[]
+    webPicks?: LangWebPicks
+  } | null {
     if (langId === "disp-ideal") {
       const taskHvs: number[] = []
       const taskEntries: Record<string, TaskEntry> = {}
@@ -2256,6 +2490,11 @@ async function loadD2TechEmpower() {
         }
       }
       const bestF = Math.round(bestRpsByTask.get("fortune") ?? 1_000_000)
+      const goalWebPt: [number, number, number] = [
+        normMaxLog(bestF, bestF * 0.005, bestF),
+        normMinLog(goalAvgMs, 0.2, 100),
+        normMinLog(goalMaxMs, 1.0, 500),
+      ]
       return {
         stats: {
           hv: +(taskHvs.reduce((a, b) => a + b, 0) / taskHvs.length).toFixed(1),
@@ -2267,6 +2506,20 @@ async function loadD2TechEmpower() {
           frontierWeb: [[goalMaxMs, bestF]],
         },
         taskEntries,
+        frontierWebDetails: [
+          {
+            x: goalMaxMs,
+            y: bestF,
+            rps: bestF,
+            rpsScore: +(goalWebPt[0] * 100).toFixed(1),
+            latAvgMs: goalAvgMs,
+            latAvgScore: +(goalWebPt[1] * 100).toFixed(1),
+            latMaxMs: goalMaxMs,
+            latMaxScore: +(goalWebPt[2] * 100).toFixed(1),
+            hv: rootPct(hv3d([goalWebPt]), 3),
+            framework: "Disp zero-alloc target",
+          },
+        ] as FrontierDotDetail[],
       }
     }
 
@@ -2279,7 +2532,9 @@ async function loadD2TechEmpower() {
     let fortuneRps = 0
     let bestFortuneFw: string | null = null
     let fortuneBestTailMs: number | null = null
-    const fortunePts: [number, number][] = []
+    let webRpsPick: FrontierDotDetail | undefined
+    let webTailPick: FrontierDotDetail | undefined
+    const fortuneDots: FrontierDotDetail[] = []
 
     for (const t of TFB_TASKS) {
       const arr = byTask.get(t.key)
@@ -2318,11 +2573,38 @@ async function loadD2TechEmpower() {
         fortuneRps = Math.round(best.rps)
         bestFortuneFw = best.framework
         const fast = arr.filter(e => e.rps >= best.rps * 0.25)
-        fortuneBestTailMs = +Math.min(...(fast.length ? fast : arr).map(e => e.latMaxMs)).toFixed(1)
-        for (const e of arr) fortunePts.push([+e.latMaxMs.toFixed(2), Math.round(e.rps)])
+        const bestTailEntry = (fast.length ? fast : arr).reduce((a, b) => (a.latMaxMs <= b.latMaxMs ? a : b))
+        fortuneBestTailMs = +bestTailEntry.latMaxMs.toFixed(1)
+        const ghDir = TFB_GITHUB_DIR[langId]
+        for (const e of arr) {
+          const proj = fwProjectName.get(e.framework) ?? e.framework.split("-")[0]
+          const codeUrl = e.codeUrl ?? (ghDir && proj ? `${TFB_GITHUB_TREE}/${encodeURIComponent(ghDir)}/${encodeURIComponent(proj)}` : taskUrl)
+          const pt3: [number, number, number] = [
+            normMaxLog(e.rps, rBest * 0.005, rBest),
+            normMinLog(e.latAvgMs, 0.2, 100),
+            normMinLog(e.latMaxMs, 1.0, 500),
+          ]
+          const dot: FrontierDotDetail = {
+            x: +e.latMaxMs.toFixed(2),
+            y: Math.round(e.rps),
+            rps: Math.round(e.rps),
+            rpsScore: +(pt3[0] * 100).toFixed(1),
+            latAvgMs: +e.latAvgMs.toFixed(2),
+            latAvgScore: +(pt3[1] * 100).toFixed(1),
+            latMaxMs: +e.latMaxMs.toFixed(2),
+            latMaxScore: +(pt3[2] * 100).toFixed(1),
+            hv: rootPct(hv3d([pt3]), 3),
+            framework: e.framework,
+            codeUrl,
+          }
+          fortuneDots.push(dot)
+          if (e === best) webRpsPick = dot
+          if (e === bestTailEntry) webTailPick = dot
+        }
       }
     }
     if (taskHvs.length === 0) return null
+    const webFront = paretoMinXMaxYBy(fortuneDots, d => d.x, d => d.y)
     return {
       stats: {
         hv: +(taskHvs.reduce((a, b) => a + b, 0) / taskHvs.length).toFixed(1),
@@ -2331,9 +2613,11 @@ async function loadD2TechEmpower() {
         bestFortuneFw,
         fortuneRps,
         fortuneBestTailMs,
-        frontierWeb: paretoMinXMaxY(fortunePts),
+        frontierWeb: webFront.map(d => [d.x, d.y] as [number, number]),
       },
       taskEntries,
+      frontierWebDetails: webFront,
+      webPicks: webRpsPick || webTailPick ? { ...(webRpsPick ? { rps: webRpsPick } : {}), ...(webTailPick ? { tail: webTailPick } : {}) } : undefined,
     }
   }
 
@@ -2739,6 +3023,7 @@ async function main() {
   const d2Pack = await loadD2TechEmpower()
 
   const externalD5: ExternalD5SnapshotRow[] = []
+  const frontierDetailsByLang: Record<string, LangFrontierDetails> = {}
 
   const allLanguages: HvLangRow[] = LANG_META.map(meta => {
     const d1Res = localPack.scoreLangD1(meta.id)
@@ -2750,6 +3035,61 @@ async function main() {
     const d6Res = localPack.scoreLangD6(meta.id)
     const compInfo = localPack.compileByLang.get(meta.id) ?? null
     const assur = getLangAssurance(meta.id)
+
+    const rawFrontiers: LangFrontierDetails["frontiers"] = {
+      ...(d1Res?.frontierDetails ?? {}),
+      ...(compInfo?.frontierSCDetails?.length ? { sc: compInfo.frontierSCDetails } : {}),
+      ...(d2Res?.frontierWebDetails?.length ? { web: d2Res.frontierWebDetails } : {}),
+    }
+    const rawMetricPicks = meta.isIdeal
+      ? {}
+      : {
+          speed: [...(d1Res?.fastestPicks ?? []), ...(d3Res?.fastestPicks ?? [])],
+          speedSafe: d3Res?.stats.unsafePresent ? [...(d1Res?.fastestPicks ?? []), ...(d3SafeRes?.fastestPicks ?? [])] : [],
+          speedWarm:
+            d1Res?.warmFastestPicks || d3Res?.warmFastestPicks
+              ? [...(d1Res?.warmFastestPicks ?? d1Res?.fastestPicks ?? []), ...(d3Res?.warmFastestPicks ?? d3Res?.fastestPicks ?? [])]
+              : [],
+          memory: [...(d1Res?.leanestPicks ?? []), ...(d3Res?.leanestPicks ?? []), ...(d4Res?.startupPick ? [d4Res.startupPick] : [])],
+          memorySafe: d3Res?.stats.unsafePresent
+            ? [...(d1Res?.leanestPicks ?? []), ...(d3SafeRes?.leanestPicks ?? []), ...(d4Res?.startupPick ? [d4Res.startupPick] : [])]
+            : [],
+          size: d1Res?.compactPicks ?? [],
+          compile: compInfo?.compilePicks ?? [],
+          startup: d4Res?.startupPick ? [d4Res.startupPick] : [],
+        }
+    const hasAnyMetricPicks = Object.values(rawMetricPicks).some(arr => arr && arr.length > 0)
+    if (Object.keys(rawFrontiers).length > 0 || hasAnyMetricPicks || d2Res?.webPicks) {
+      const picks: FrontierTaskPick[] = []
+      const pickMap = new Map<string, number>()
+      const internPick = (p: FrontierTaskPick): number => {
+        const k = `${p.variantId}|${p.elapsedSec}|${p.warmMeasured ? 1 : 0}|${p.perfScore}|${p.compileMs ?? ''}`
+        const existing = pickMap.get(k)
+        if (existing != null) return existing
+        const idx = picks.length
+        picks.push(p)
+        pickMap.set(k, idx)
+        return idx
+      }
+      const compactFrontiers: LangFrontierDetails["frontiers"] = {}
+      for (const [fk, dots] of Object.entries(rawFrontiers) as [keyof LangFrontierDetails["frontiers"], FrontierDotDetail[] | undefined][]) {
+        if (!dots) continue
+        compactFrontiers[fk] = dots.map(dot => {
+          const { tasks, ...rest } = dot
+          return tasks?.length ? { ...rest, pickIdx: tasks.map(internPick) } : rest
+        })
+      }
+      const metricPicks: NonNullable<LangFrontierDetails["metricPicks"]> = {}
+      for (const [mk, arr] of Object.entries(rawMetricPicks) as [keyof NonNullable<LangFrontierDetails["metricPicks"]>, FrontierTaskPick[] | undefined][]) {
+        if (arr && arr.length > 0) metricPicks[mk] = arr.map(internPick)
+      }
+      frontierDetailsByLang[meta.id] = {
+        picks,
+        ...(Object.keys(metricPicks).length > 0 ? { metricPicks } : {}),
+        ...(d2Res?.webPicks ? { webPicks: d2Res.webPicks } : {}),
+        frontiers: compactFrontiers,
+      }
+    }
 
     if (meta.hasFormalVerifier && !meta.isDisp && d5Res.taskEntry != null) {
       externalD5.push({
@@ -2909,7 +3249,7 @@ async function main() {
       dims: 3,
       axes: "Wall Time × Peak RSS × Gzipped Code Size (same hardware)",
       plain: `10 CPU & memory algorithms run locally through bench/suite (${suiteJson.workload} workload, ${localPack.localMeasuredLangs.size} languages, paired against GCC -O2 on ${suiteJson.primaryMachine}).`,
-      source: `Local bench/suite (${localPack.localMeasuredLangs.size} languages · ${suiteJson.workload} · ${suiteJson.totalTrials.toLocaleString()} suite trials)`,
+      source: `Local bench/suite (${localPack.localMeasuredLangs.size} languages · ${suiteJson.workload} · ${suiteJson.totalTrials.toLocaleString("en-US")} suite trials)`,
       sourceUrl: SUITE_README_URL,
     },
     {
@@ -3002,7 +3342,7 @@ async function main() {
   }
   const d5MinTcb = d5VariantRows.filter(r => r.tcbLoc != null).reduce<BenchmarkVariantRow | null>((a, b) => (!a || b.tcbLoc! < a.tcbLoc! ? b : a), null)
   if (d5MinTcb) {
-    d5Winners.push({ category: "Smallest Kernel", langId: d5MinTcb.langId, langLabel: d5MinTcb.langLabel, valueDisplay: `${d5MinTcb.tcbLoc!.toLocaleString()} LOC`, variant: d5MinTcb.variant })
+    d5Winners.push({ category: "Smallest Kernel", langId: d5MinTcb.langId, langLabel: d5MinTcb.langLabel, valueDisplay: `${d5MinTcb.tcbLoc!.toLocaleString("en-US")} LOC`, variant: d5MinTcb.variant })
   }
 
   const benchmarks: BenchmarkTaskMeta[] = [
@@ -3131,7 +3471,7 @@ async function main() {
     ...(assuranceMeta ? { assuranceMeta } : {}),
     sources: [
       { domain: "Metric", name: "Auger, Bader, Brockhoff & Zitzler (TCS 2012)", url: "https://inria.hal.science/inria-00638989/document#page=3" },
-      { domain: "Numeric, Dynamic, Startup & Locality (D1/D3/D4/D6)", name: `Local bench/suite (${localPack.localMeasuredLangs.size} languages, ${suiteJson.totalTrials.toLocaleString()} trials)`, url: SUITE_README_URL },
+      { domain: "Numeric, Dynamic, Startup & Locality (D1/D3/D4/D6)", name: `Local bench/suite (${localPack.localMeasuredLangs.size} languages, ${suiteJson.totalTrials.toLocaleString("en-US")} trials)`, url: SUITE_README_URL },
       { domain: "Web (D2)", name: "TechEmpower Framework Benchmarks Round 23 (ph.json, realistic)", url: TFB_URL },
       { domain: "Proofs (D5)", name: "Vericoding Benchmark (Bursuc et al., Sep 2025, Table 3)", url: VERICODING_URL },
       { domain: "Safety", name: "Chromium Memory Safety (~70% high-severity bugs)", url: "https://www.chromium.org/Home/chromium-security/memory-safety/" },
@@ -3150,7 +3490,7 @@ async function main() {
   const numbersPayload: StatusNumbersPayload = {
     generatedAt,
     calibrationNote:
-      `D1 Numeric (10 tasks), D3 Dynamic (${localPack.d3TaskMetas.length} tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (${localPack.d6TaskMetas.length} compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (${localPack.localMeasuredLangs.size} languages, ${suiteJson.totalTrials.toLocaleString()} total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.`,
+      `D1 Numeric (10 tasks), D3 Dynamic (${localPack.d3TaskMetas.length} tasks), D4 Startup (helloworld), Compile Time, and D6 Change Locality (${localPack.d6TaskMetas.length} compile-scaling suites) are measured directly on the same bare-metal hardware via bench/suite/ (${localPack.localMeasuredLangs.size} languages, ${suiteJson.totalTrials.toLocaleString("en-US")} total trials, paired against GCC -O2 in-campaign — zero cross-hardware calibration). External corpora are restricted to non-local domains: D2 TechEmpower R23 Web and D5 Vericoding Proofs.`,
     bounds,
     dispClbg: localPack.dispClbgDetail,
     dispD3: localPack.dispD3Detail,
@@ -3173,11 +3513,14 @@ async function main() {
     },
   }
 
-  writeFileSync(OUT_SUMMARY_PATH, JSON.stringify(summaryPayload, null, 2) + "\n")
-  writeFileSync(OUT_NUMBERS_PATH, JSON.stringify(numbersPayload, null, 2) + "\n")
-  mkdirSync(OUT_VARIANTS_DIR, { recursive: true })
+  const frontierDetailsPayload: FrontierDetailsPayload = {
+    generatedAt,
+    byLang: Object.fromEntries(languages.filter(l => frontierDetailsByLang[l.id]).map(l => [l.id, frontierDetailsByLang[l.id]!])),
+  }
+
   let totalVariants = 0
   let totalBenchmarks = 0
+  const domainOutputs: { dom: DomainId; path: string; payload: BenchmarkVariantsPayload; nBench: number; nVars: number }[] = []
   for (const dom of DOMAIN_IDS) {
     const byBenchmark: Record<string, BenchmarkVariantRow[]> = {}
     for (const [k, rows] of Object.entries(variantsPayload.byBenchmark)) {
@@ -3187,12 +3530,52 @@ async function main() {
         totalBenchmarks++
       }
     }
-    const domPayload: BenchmarkVariantsPayload = { generatedAt, byBenchmark }
-    const outPath = resolve(OUT_VARIANTS_DIR, `${dom}.json`)
-    const text = JSON.stringify(domPayload) + "\n"
-    writeFileSync(outPath, text)
+    const nBench = Object.keys(byBenchmark).length
+    const nVars = Object.values(byBenchmark).reduce((s, a) => s + a.length, 0)
+    domainOutputs.push({
+      dom,
+      path: resolve(OUT_VARIANTS_DIR, `${dom}.json`),
+      payload: { generatedAt, byBenchmark },
+      nBench,
+      nVars,
+    })
+  }
+
+  const allOutputs: StatusOutputSpec[] = [
+    { path: OUT_SUMMARY_PATH, payload: summaryPayload, pretty: true },
+    { path: OUT_NUMBERS_PATH, payload: numbersPayload, pretty: true },
+    { path: OUT_FRONTIER_DETAILS_PATH, payload: frontierDetailsPayload, pretty: false },
+    ...domainOutputs.map(d => ({ path: d.path, payload: d.payload, pretty: false })),
+  ]
+
+  // Offline consistency check across all 9 generated status JSON files against the committed
+  // local bench-suite, disp-self-runs, assurance scores, and D2 TechEmpower snapshot (`variants/d2.json`).
+  if (CHECK) {
+    const drifted = checkStatusOutputs(allOutputs, REPO)
+    if (drifted.length > 0) {
+      console.error(`lang-benchmarks check failed: ${drifted.length} stale status JSON file(s):`)
+      for (const rel of drifted) console.error(`  - ${rel}`)
+      console.error("Run `cd website && npm run lang-benchmarks -- --offline` to regenerate them.")
+      process.exit(1)
+    }
+    console.log(
+      `lang-benchmarks check ok: ${allOutputs.length} status JSON files up to date ` +
+      `(${languages.length} languages, ${totalBenchmarks} benchmarks, ${totalVariants} variants)`,
+    )
+    return
+  }
+
+  writeFileSync(OUT_SUMMARY_PATH, JSON.stringify(summaryPayload, null, 2) + "\n")
+  writeFileSync(OUT_NUMBERS_PATH, JSON.stringify(numbersPayload, null, 2) + "\n")
+  const frontierText = JSON.stringify(frontierDetailsPayload) + "\n"
+  writeFileSync(OUT_FRONTIER_DETAILS_PATH, frontierText)
+  console.log(`Wrote ${OUT_FRONTIER_DETAILS_PATH} (${Object.keys(frontierDetailsPayload.byLang).length} languages, ${(Buffer.byteLength(frontierText, "utf8") / 1024).toFixed(1)} KiB)`)
+  mkdirSync(OUT_VARIANTS_DIR, { recursive: true })
+  for (const d of domainOutputs) {
+    const text = JSON.stringify(d.payload) + "\n"
+    writeFileSync(d.path, text)
     const kb = (Buffer.byteLength(text, "utf8") / 1024).toFixed(1)
-    console.log(`Wrote ${outPath} (${Object.keys(byBenchmark).length} benchmarks, ${Object.values(byBenchmark).reduce((s, a) => s + a.length, 0)} variants, ${kb} KiB)`)
+    console.log(`Wrote ${d.path} (${d.nBench} benchmarks, ${d.nVars} variants, ${kb} KiB)`)
   }
   console.log(`Wrote ${OUT_SUMMARY_PATH} (${languages.length} languages: ${localPack.localMeasuredLangs.size} local + external D2/D5, ${benchmarks.length} benchmarks)`)
   console.log(`Wrote ${OUT_VARIANTS_DIR}/d{1..6}.json (${totalVariants} variants across ${totalBenchmarks} benchmarks)`)
@@ -3204,7 +3587,41 @@ async function main() {
   }
 }
 
-main().catch(err => {
-  console.error(err)
-  process.exit(1)
-})
+export interface StatusOutputSpec {
+  path: string
+  payload: { generatedAt: string }
+  pretty: boolean
+}
+
+/// Compare generated status payloads against files on disk, ignoring only top-level `generatedAt`.
+export function checkStatusOutputs(outputs: StatusOutputSpec[], repoRoot = REPO): string[] {
+  const drifted: string[] = []
+  for (const { path, payload, pretty } of outputs) {
+    const rel = relative(repoRoot, path)
+    if (!existsSync(path)) {
+      drifted.push(`${rel} (missing)`)
+      continue
+    }
+    const diskText = readFileSync(path, "utf8")
+    let diskGeneratedAt = payload.generatedAt
+    try {
+      const parsed = JSON.parse(diskText) as { generatedAt?: unknown }
+      if (typeof parsed.generatedAt === "string") diskGeneratedAt = parsed.generatedAt
+    } catch {
+      drifted.push(`${rel} (invalid JSON)`)
+      continue
+    }
+    const expectedText = JSON.stringify({ ...payload, generatedAt: diskGeneratedAt }, null, pretty ? 2 : undefined) + "\n"
+    if (diskText !== expectedText) {
+      drifted.push(rel)
+    }
+  }
+  return drifted
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(err => {
+    console.error(err)
+    process.exit(1)
+  })
+}
