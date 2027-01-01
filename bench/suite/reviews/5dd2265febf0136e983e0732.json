@@ -1,0 +1,26 @@
+{
+  "case_id": "helloworld:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.002,
+  "confidence": 0.999,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0,
+    "edge_cases": 0.001,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The concatenation yields exactly the twelve ASCII characters and Base IO.print appends one LF. No argument, input, arithmetic or concurrency affects the result.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "2271c0b9a671df30ac22727f6c8fc5469cabeb2dfdef8f071fd83d4a173096c2",
+  "spec_sha256": "a787adc05cb115543852a8da3e68fafced380b43f352aa0f5df948058aea1f1a",
+  "oracle_sha256": "20a6bc4b0a80505bb50199705ccfdf79db05fd5a19757400207b4b69068d316c",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

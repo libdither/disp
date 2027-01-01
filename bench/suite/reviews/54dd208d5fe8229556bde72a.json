@@ -1,0 +1,45 @@
+{
+  "case_id": "json_serde:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.14,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 201,
+      "summary": "report converts the 64-bit Wide int_sum into Bend 2's 48-bit Nat (U32.to_nat(hi) * 2^32 + lo), which overflows 48-bit Nat once int_sum >= 2^48 (N >= 23,726,567)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 60,
+      "summary": "item computes (i * 37 + 11) % 10000 and (i * 17 + 3) % 1000 in 32-bit U32, wrapping for i >= 116,080,197."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 143,
+      "summary": "Hand-written parser takes grammar shortcuts specialized to the generated payload (routes any '\"' in Children to an object Field, skips null/true/false by fixed length without validating tail chars, no string escapes, fixed fuel 4294967295n at line 226)."
+    }
+  ],
+  "rationale": "Generates the exact JSON payload, parses it into a real key-order-preserving AST, walks and re-serializes it, enforces byte-for-byte roundtrip equality via IO.die, and computes exact 64-bit FNV-1a. Main risks are 48-bit Nat truncation when formatting large int_sum and parser specialization to the generated ASCII subset.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "4418b2c207491d9a8e6ed0b5e9f98c7ad178a22a715cfebe8e4de6b9ca938d4a",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

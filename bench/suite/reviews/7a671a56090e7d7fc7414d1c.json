@@ -1,0 +1,39 @@
+{
+  "case_id": "regexredux:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.13,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.13,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 180,
+      "summary": "The input byte length narrows to U32. At 2^32 bytes ilen becomes zero and the derived buffer depth is only two, so subsequent writes can wrap over earlier data."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 94,
+      "summary": "The output position is U32 even during the expanding substitution. Repeated at pairs can expand a sequence shorter than 4 GiB past the U32 limit before tag compression."
+    }
+  ],
+  "rationale": "The scanner preserves an unterminated greater-than suffix and skips a header only when a newline follows. The mismatch masks, per-pattern exclusion positions and five ordered passes match the oracle on ordinary FASTA. Length and position arithmetic still have a 32-bit limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "4079b48337bacf40b2e7211b4a19fd85c2c80fcc7e5ac446acacd9e4e2a5219f",
+  "spec_sha256": "7f7e2a3af2804ca6a57ac29db397f99fc6479e6c6b9de14232c8c6c2eaf2b2bd",
+  "oracle_sha256": "f1a9af5bff76974652a1b053e14bd58d5616ff80edb2333813e1d25e0258d8a3",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

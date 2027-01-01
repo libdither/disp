@@ -1,0 +1,39 @@
+{
+  "case_id": "lru:bend2:bend2:verified:verified",
+  "p_defect": 0.99,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.31,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.99
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "Base U32.read rejects +1 and 4294967296. Both fall back to 2000, although the integer oracle accepts them and only omission calls for the default."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 174,
+      "summary": "miss unfolds access for a get with membership already false. It assumes that lookup result and leaves link invariants, hits, puts, eviction, RNG, hashing and final traversal without a functional proof."
+    }
+  ],
+  "rationale": "The only lemma states the miss transition and has no visible escape. Array links and wrapping two-word arithmetic match the oracle by inspection, but the proof does not cover the cache as a whole.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "b62992f25b0eb9e9dab2dbf1d3c018487ce7565faaa66290f8df2939b2ee39cc",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "verified",
+  "track": "verified",
+  "variant": ""
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "lru:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.03,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 94,
+      "summary": "hits, misses, and drops counters are 32-bit U32, wrapping modulo 2^32 only if N >= 2^32 (already capped by U32 argument)."
+    }
+  ],
+  "rationale": "Clean O(1) array-backed direct map + circular doubly-linked recency list (sentinel 512, capacity 256, keys 0..511), with all 64-bit LCG/FNV constants and Wide arithmetic verified bit-exact. Handles N=0, single-element unlink/front, and MRU-to-LRU final walk cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "2705224d6f901db4aac9fc0d3b789cc76bc9740219dbac7aeb53e106df2da70b",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

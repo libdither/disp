@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.997,
+  "confidence": 0.995,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.997,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 16,
+      "summary": "At N=46342 and i=j=46341 the required denominator is 4,295,069,245. Even after halving, U32 arithmetic wraps it to 101,949. At i=37074 and j=55607 the denominator is exactly 2^32 and wraps to zero."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 299,
+      "summary": "The binary64 multiply by 1e9 followed by adding 0.5 can double-round. The binary64 value nearest 1.2742240015 yields 1.274224002 instead of 1.274224001. This is a formatter example, with no specific N known to reach it."
+    }
+  ],
+  "rationale": "The two matrix passes and ten power iterations preserve the reference summation order. Halving the even factor removes the earlier intermediate overflow, but the final triangular number can still exceed U32.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "4a58cb613dd942795ebca313cea46b602b777721f2dec240d300de473f12f56a",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

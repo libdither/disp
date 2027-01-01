@@ -1,0 +1,33 @@
+{
+  "case_id": "lru:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.32,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.007,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.31,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "Base U32.read rejects +1 and 4294967296. Both fall back to 2000, although the integer oracle accepts them and only omission calls for the default."
+    }
+  ],
+  "rationale": "The key mask limits the four array banks to slots below 4096 and the sentinel links work for empty and singleton lists. The generator, FNV constants, value extraction and final MRU walk match the oracle. Only the CLI restricts the operation count to unsigned decimal U32.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "2705224d6f901db4aac9fc0d3b789cc76bc9740219dbac7aeb53e106df2da70b",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

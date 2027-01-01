@@ -1,0 +1,57 @@
+{
+  "case_id": "fannkuchredux:bend2:bend2:verified:verified",
+  "p_defect": 0.997,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.99
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 68,
+      "summary": "The permutation budget is a native Nat. 17! = 355687428096000 exceeds 2^48 - 1, so the loop cannot enumerate every permutation for N=17."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 59,
+      "summary": "The 2^N flip budget is shifted in U32. At N=32 it becomes zero and even a nonzero leading element gets zero flips."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 45,
+      "summary": "Rendering interprets the wrapping checksum as signed 32-bit. A final sum outside that range would differ from the unbounded oracle even if the enumeration were widened."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 79,
+      "summary": "swap_first proves only reversal of a two-element prefix. No theorem covers general flips, fuel sufficiency, CLBG enumeration, parity, checksum, maximum or printing."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "Base U32.read rejects +1 and 4294967296. Both fall back to 7, although the integer oracle accepts them and only omission calls for the default."
+    }
+  ],
+  "rationale": "The two-element lemma applies to the live flip helper and has no visible escape. It leaves the permutation schedule and the overflowing factorial budget unproved.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "65c8b5d22715b59229c398fc48cf2ab02c31caa6d4b800c21adfc96f7cf85fa4",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "verified",
+  "track": "verified",
+  "variant": ""
+}

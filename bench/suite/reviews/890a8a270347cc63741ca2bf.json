@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:bend2:bend2:verified:verified",
+  "p_defect": 0.22,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.3
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 73,
+      "summary": "all_nodes cleanly proves count(build(d)) == size(d) inductively for all d: Nat with zero escapes under BendTT, but leaves batch accumulation, rows depth/iteration schedule, solve, and CLBG formatting unproved."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 44,
+      "summary": "U32.shln(16, 1n+r) wraps iteration count in 32-bit U32 if N >= 32 (unreachable in RAM)."
+    }
+  ],
+  "rationale": "Zero proof escapes (@unsafe, def?, ?TODO) and BendTT-checked inductive proof of the core tree-size theorem count(build(d)) == size(d). Partial-verification gap is limited to the outer benchmark driver (batch, rows, solve, formatting) and unreachable N >= 32 shift wrap.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "d06b83c0684115e976b79767fe9a31027e6900fca57a0af8f3083d97144bfa93",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "verified",
+  "track": "verified",
+  "variant": ""
+}

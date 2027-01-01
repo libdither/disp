@@ -1,0 +1,45 @@
+{
+  "case_id": "pidigits:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.97,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.97,
+    "edge_cases": 0.09,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 114,
+      "summary": "At k=2147483648 the required multiplier 2*k+1 is 4294967297 but U32 produces 1. At most one digit can be emitted per term, so a sufficiently large valid U32 request must reach this limit."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 124,
+      "summary": "The total term budget is fixed regardless of N. At N=4294967295 even a single rejected term prevents completion, and the spigot does reject terms before its second digit."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "Base U32.read rejects +1 and 4294967296. Both fall back to 30, although the integer oracle accepts them and only omission calls for the default."
+    }
+  ],
+  "rationale": "Tracking acc + 3*num makes the quotient agreement test equivalent to the signed spigot and keeps subtraction nonnegative. The base-2^32 carries and final space padding are consistent. The scalar factors eventually overflow even though the limb lists grow.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "7785f376c6148d516dcb07ea8df49c9612bbf279653db6974c678b8cbb45a726",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

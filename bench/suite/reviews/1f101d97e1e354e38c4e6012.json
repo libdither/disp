@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:bend2:bend2:verified:verified",
+  "p_defect": 0.5,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.72
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 86,
+      "summary": "line_boundary only proves a 1-step definitional unfolding put(c, 0n, tail) == SCon{'\\n', SCon{c, tail}}; ALU repetition, LCG PRNG, IUB/Homo sapiens cutoff selection (pick), full 60-col line wrapping (repeat/random/finish), and solve are unproved."
+    }
+  ],
+  "rationale": "No proof escapes and passes BendTT, with exact ALU/LCG/probability constants matching the oracle. Proof coverage is minimal\u2014only a one-line reflexivity lemma on put at line == 0\u2014leaving the core FASTA generator and probability tables unverified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "b1eb178a286ca13d7104e4f4d87cd0b97bf4d3a035de0cf835a857b68fa9fd7b",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "verified",
+  "track": "verified",
+  "variant": ""
+}

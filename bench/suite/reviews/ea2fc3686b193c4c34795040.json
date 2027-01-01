@@ -1,0 +1,39 @@
+{
+  "case_id": "lru:bend2:bend2:verified:verified",
+  "p_defect": 0.52,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.75
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 174,
+      "summary": "miss only proves the 1-step definitional unfolding of the get-miss branch of access; doubly-linked list invariants (link/unlink/front/evict), capacity bound 256, hit promotion, LRU eviction, Wide 64-bit LCG/FNV arithmetic, and final traversal are all unproved."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 94,
+      "summary": "hits, misses, and drops are 32-bit U32 counters (wrap only at N >= 2^32)."
+    }
+  ],
+  "rationale": "No proof escapes and passes BendTT, and the O(1) array-backed LRU implementation is clean and constant-exact. However, the formal proof covers only a single reflexivity equation for cache misses, leaving all linked-list recency, eviction, and hashing logic unverified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "b62992f25b0eb9e9dab2dbf1d3c018487ce7565faaa66290f8df2939b2ee39cc",
+  "spec_sha256": "9f178a6ed3ed5b7c1e0b995d7d5f4701ed3e61fdeed561217bd7713f6220f817",
+  "oracle_sha256": "915dd106c4d56bbb92d1fd7debdfb552e4ca7f80ad824e4f4685338adebc9198",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "verified",
+  "track": "verified",
+  "variant": ""
+}

@@ -1,0 +1,57 @@
+{
+  "case_id": "json_serde:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.98,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.98,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 201,
+      "summary": "The two-word integer sum is narrowed to a 48-bit Nat for printing. At N=24000000 the IDs alone sum to 287999988000000, already larger than 2^48 - 1."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 60,
+      "summary": "At i=116080197 the score numerator is 4294967300. U32 reduces it to 4 before modulo 10000, giving 4 instead of 7300."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 226,
+      "summary": "A fixed 4294967295-step budget bounds recursive descent. Each additional array element nests more Children and More calls, so sufficiently long generated lists can reach the End fallback and fail the roundtrip."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "Base U32.read rejects +1 and 4294967296. Both fall back to 50, although the integer oracle accepts them and only omission calls for the default."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 59,
+      "summary": "For i=252645136, opt should be 315 because 17*i+3 is 4294967315. Wrapping before modulo 1000 produces 19."
+    }
+  ],
+  "rationale": "The generated grammar is parsed into an ordered AST, walked and serialized independently. The check requires an empty remainder and byte equality, dies on mismatch and hashes the serialized text. It cannot detect arithmetic errors already present in the input or introduced during reporting.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "4418b2c207491d9a8e6ed0b5e9f98c7ad178a22a715cfebe8e4de6b9ca938d4a",
+  "spec_sha256": "8b631d32c03a839521d4b8241615da9bdfa6f104bac57c54b9935f588fae9d02",
+  "oracle_sha256": "3da9bfbacd7b0c3f21b15c3c16c6f3b633519948a1ab1e86c79e2cb1ad948818",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

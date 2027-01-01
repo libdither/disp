@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.04,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 44,
+      "summary": "U32.shln(16, 1n+r) computes iteration count 1 << (max_depth - depth + 4) in 32-bit U32, wrapping to 0 if N >= 32 (impractical in RAM)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "U32.read(s) falls back to default 10 on non-numeric or negative argv[1] instead of rejecting invalid input; N=0 is handled accurately via U32.max(n, 6)."
+    }
+  ],
+  "rationale": "Allocates real recursive Tree nodes (Leaf/Fork), traverses them via count, preserves the long-lived tree across rows, and matches exact CLBG tab-space formatting. No unsafe/FFI or parallelism escapes; only unreachable U32 shift wraparound at N >= 32.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "ed7872652875b67973f5b3e42192f0b2b7d0fa77d8df6b9e32e56a68d74b7c2e",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

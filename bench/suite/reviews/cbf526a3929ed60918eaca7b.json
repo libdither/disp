@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:bend2:bend2:verified:verified",
+  "p_defect": 0.52,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.04,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.7
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 79,
+      "summary": "swap_first only proves the 2-element special case flip([x, y, ...t], 2n) == [y, x, ...t]; general flip for k > 2, flips fuel sufficiency, rotate, advance permutation ordering, score/signed, factorial, and solve are all unproved."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 68,
+      "summary": "factorial overflows Bend 2's 48-bit Nat at N >= 17, signed wraps i32 checksum at N >= 14 (line 45), and U32.shln(1, n) wraps at N >= 32 (line 59)."
+    }
+  ],
+  "rationale": "No proof escapes and passes BendTT, and the runtime algorithm matches the CLBG oracle. However, the formal proof covers only a trivial k=2 case of flip, leaving almost the entire permutation-generation, flip-counting, and checksum algorithm unverified.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "65c8b5d22715b59229c398fc48cf2ab02c31caa6d4b800c21adfc96f7cf85fa4",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "verified",
+  "track": "verified",
+  "variant": ""
+}

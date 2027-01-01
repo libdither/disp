@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:bend2:bend2:opt:tuned:fast",
+  "p_defect": 0.019,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.017,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 144,
+      "summary": "After 1,048,576 nonempty reads the zero-fuel branch silently drops the next chunk. With full 4 MiB reads this only affects streams beyond 4 TiB."
+    }
+  ],
+  "rationale": "All explicit upper- and lowercase complement arms agree with the translation table. Rejoining chunks before scanning preserves split headers and 60-column wrapping across reads. Only the extreme read limit remains apparent.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "source_sha256": "9d2891fa631afeafd884f6247474bafa496545fe7b9c0673ce4f0a3561f9f1f9",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "fast"
+}

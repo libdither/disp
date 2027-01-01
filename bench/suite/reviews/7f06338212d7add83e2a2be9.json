@@ -1,0 +1,33 @@
+{
+  "case_id": "pidigits:bend2:bend2:opt:strict-algo",
+  "p_defect": 0.05,
+  "confidence": 0.9,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.01
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 114,
+      "summary": "odd = 2*k + 1 is computed in 32-bit U32 and wraps at k >= 2^31; loop fuel at line 124 also caps total spigot terms at 4294967295 (practically unreachable)."
+    }
+  ],
+  "rationale": "Implements Gibbons' unbounded spigot over pure base-2^32 little-endian limb lists with zero C-FFI/GMP; the r = acc + 3*num transformation algebraically eliminates negative limbs and preserves a < 10*b so extract(10n) is exact. Handles N=0 and final-line right padding cleanly.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "7785f376c6148d516dcb07ea8df49c9612bbf279653db6974c678b8cbb45a726",
+  "spec_sha256": "a01d9bde485eb34ebf6b4a653643af6135197a1abe89e736d60c5df3f7931e97",
+  "oracle_sha256": "7988a43c747c0f23b7609248e3768ee57c6fb1fdb5bbdccdd16cbfbe2f764ca9",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "strict-algo",
+  "variant": ""
+}

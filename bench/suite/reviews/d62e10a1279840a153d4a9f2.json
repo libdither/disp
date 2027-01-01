@@ -1,0 +1,45 @@
+{
+  "case_id": "mandelbrot:bend2:bend2:opt:tuned:fast",
+  "p_defect": 0.17,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.13,
+    "edge_cases": 0.1,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 239,
+      "summary": "Real.bend multiply computes (e + f - 1024 : U32) without underflow/subnormal/Inf/NaN checks (and scale at line 113 turns zero() into exponent 1, harmless at line 21 only because F.mul checks h == 0)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 82,
+      "summary": "For N=0 (outside spec N >= 1), F.div(F.integer(2), F.integer(0)) divides by zero in Real.bend without trapping."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 85,
+      "summary": "Opens Linux-specific '/dev/stdout' in append mode after IO.print to emit raw PBM bytes."
+    }
+  ],
+  "rationale": "The signed Real.less fix (less_sign at line 178) completely resolves the prior main-cardioid sign bug in interior() (line 33), and cardioid/period-2 bulb interior short-circuiting has zero false positives against 50-iteration escape. Only the shared Real.bend underflow/special-value omissions, out-of-spec N=0 division, and Linux /dev/stdout dependency remain.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "source_sha256": "1a2ef0793613a332784fe6d3c698ed41cd3b429a536de2f60811b21d79f8ec4d",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "lang": "bend2",
+  "backend": "bend2",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "fast"
+}
