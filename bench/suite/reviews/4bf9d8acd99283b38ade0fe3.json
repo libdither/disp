@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:fsharp:fsharp:opt:tuned:fast",
+  "p_defect": 0.065,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.065,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 60,
+      "summary": "For N=5*2^60, 8N wraps to -2^63 before the period cap and all three section counts wrap negative. The requested output is far beyond ordinary storage limits.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    }
+  ],
+  "rationale": "I verified both ceiling tables against every oracle entry and the full 139968-step period. The third section starts at the state after 3N draws and the cursor continues across chunks of 4096 complete lines. Only bounded lengths are narrowed to int for practical output sizes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "d6e4cf04468ecf81647cc18268747a788c2ed026d8f0120d91dab699fade4e35",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

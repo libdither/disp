@@ -1,0 +1,51 @@
+{
+  "case_id": "binarytrees:disp:disp:verified:verified",
+  "p_defect": 0.16,
+  "confidence": 0.88,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.24
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 233,
+      "summary": "The runtime loops and top-level driver (`sum_trees_u64` L233, `depth_lines` L237, `solve_binarytrees` L250) use unchecked `::` annotations rather than kernel-checked `:`; although `make_tree`, `check_tree_u64`, and `max_depth_nat` are directly invoked, the iteration schedule (`1 << (max_u - d_u + 4)`), consistency between `max_u` (L252) and `max_d` (L253), and output formatting remain unverified."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 209,
+      "summary": "`cert_check_u64_equiv` proves equivalence between `check_tree` and `check_tree_u64` parametrically over an abstract homomorphism `hom : Nat -> U64`, never instantiating `hom := U64.of_nat` universally (only concrete depths `d = 0` and `d = 4` are checked on L224-227)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 13,
+      "summary": "`main.disp` checks `args.is_nil` but not `args.head.is_nil` or whitespace, so an empty `argv[1] = \"\"` parses via `Bytes.parse_u64` as `0` (`max_depth = 6`) rather than defaulting to `10` as in the oracle (`int(arg) if arg.strip() else 10`)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 240,
+      "summary": "Iteration count `U64.shl(U_ONE, ...)` and `check_tree_u64` use wrapping 64-bit arithmetic, which would silently wrap mod 2^64 for depths >= 63 (unreachable in memory, but diverges from unbounded `Nat` semantics in `check_tree`)."
+    }
+  ],
+  "rationale": "The core tree constructor (`make_tree`), node-count traversal (`check_tree_u64`), and depth clamp (`max_depth_nat`) are kernel-checked (`:`) and directly executed at runtime with exact CLBG output parity and zero `raw`/`unsafe`. Remaining risk is modest: the outer driver functions (`sum_trees_u64`, `depth_lines`, `solve_binarytrees`) still carry unchecked `::` annotations, the `Nat`-to-`U64` homomorphism theorem is uninstantiated beyond `d = 0, 4`, and empty-string CLI input does not fall back to default `10`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "binarytrees",
+  "source_sha256": "455de854079d57fdaa2fbec824f8df004a526b1c861c0239f7b43cae824f0dbb",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

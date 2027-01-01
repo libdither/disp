@@ -1,0 +1,33 @@
+{
+  "case_id": "nbody:ada:gnat:opt:tuned:fast",
+  "p_defect": 0.38,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.008,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.38,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 7,
+      "summary": "Natural'Value cannot represent 2147483648 steps on this GNAT target. The unbounded nonnegative argument contract extends beyond this parser."
+    }
+  ],
+  "rationale": "The explicit ten pairs occur in lexicographic order with the same left-grouped force products and a separate position update. The constants and initial momentum agree, including at zero steps. The parser still takes a 32-bit count.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "dd68a6c6bbea17504a8d5a297b99e6526220dfddddc327a23ebfd031376b211f",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

@@ -1,0 +1,26 @@
+{
+  "case_id": "fasta:elixir:elixir:opt:tuned:compact",
+  "p_defect": 0.005,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The doubled ALU slice uses the original 287-byte period and limits the final line. The cumulative scan, strict threshold, positive-step ranges and map_reduce state transfer give the same characters and newline positions as the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "416a503e5d986d93f530fc1d2691ae14d5cad03af023df29c45490ef45affaa7",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

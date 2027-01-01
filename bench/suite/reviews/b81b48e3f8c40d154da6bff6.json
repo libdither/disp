@@ -1,0 +1,39 @@
+{
+  "case_id": "fasta:typescript:tsc_node:opt:tuned:fast",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 15,
+      "summary": "Whole-output single Uint8Array buffer (mathematically >= actual byte count for all n >= 0) limits N to available RAM / V8 max TypedArray size rather than streaming."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 59,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if (runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "Full-period (139968) LCG cycle pattern with modular skip and tight 11*n+100 byte output buffer matched the oracle with zero diffs across N=1, 12, 60, 61, 46656 (exact period multiple), empty, padded, and omitted arguments.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "04e3986feb49ce9428019d0230ef2cd81454631b248f735147d0759d9366e2a1",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

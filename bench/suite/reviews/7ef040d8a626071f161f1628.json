@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:swift:swiftc:opt:tuned:fast",
+  "p_defect": 0.075,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.074,
+    "edge_cases": 0.032,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 27,
+      "summary": "At N=62 the stretch allocation shifts 1 by 64, producing zero in Swift. Subtracting one gives a negative array count and traps."
+    }
+  ],
+  "rationale": "Preorder construction returns the first free slot and check follows the populated links. Each borrow stays within its storage closure, including the outer tree held across the depth loop. Extreme depths can fail during capacity calculation before traversal.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "655f76fcc67d488a26ddcfb7a2a853accf774510591c49196862b945e610c00c",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

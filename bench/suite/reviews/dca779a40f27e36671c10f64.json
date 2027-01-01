@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:fortran:gfortran:opt:tuned:par",
+  "p_defect": 0.08,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.04,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 44,
+      "summary": "Combines src(col) / real(d0, 8) with 4-way reassociated accumulators (s0 + s1) + (s2 + s3) (lines 39-44, 62-67), differing by ~1-2 ULP (~4.4e-16) from the oracle's sequential (1.0 / d) * u[j] sum."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 146,
+      "summary": "pthread_create return code rc is ignored, risking pthread_join (line 151) on uninitialized threads(t) if thread creation fails."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 110,
+      "summary": "Explicit empty argv[1] aborts on list-directed read, and n <= 0 yields NaN on line 127 (n * t on line 144 is also 32-bit integer)."
+    }
+  ],
+  "rationale": "Exact 64-bit incremental denominator recurrence for A and A^T, heap-allocated vectors, disjoint row partitions across pthreads (Tier 5 ASan+UBSan clean), -ffp-contract=off, and accurate [par, unsafe] badges. Minor risks are 4-way FP summation reassociation (~4.4e-16, far below 1e-9) and unchecked pthread_create return status.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "48937e4209c15de7d3ecfa84175563f82067cc1531ac1bc466ac69e2a371e3cf",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

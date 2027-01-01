@@ -1,0 +1,26 @@
+{
+  "case_id": "binarytrees:elixir:elixir:opt:tuned:fast",
+  "p_defect": 0.004,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The nested tuple clause consumes exactly three internal nodes and the fallback handles the last level. The tail recursion runs the shifted number of checks, reverses the rows once and emits the required tabs and newlines.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "3c27c6857c222d88badc68f3be0888633d56ea7a13609dff02564ff03eb245d9",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

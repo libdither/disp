@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:typescript:tsc_node:opt:tuned:fast",
+  "p_defect": 0.03,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "ECMAScript Number.prototype.toFixed rounds half-away-from-zero rather than round-half-to-even, relevant only on an exact 10th-digit decimal tie."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 67,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if (runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "Scalarized outer-body locals preserve bit-exact constants and exact oracle FP evaluation order, passing all differential checks (including N=0, 1, 17, 1000, empty, padded, and omitted args) with zero diffs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "f8957cc69528fb5ca87a218c2598c59dc0f225179fc6de0c71761441683702a4",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:crystal:crystal:opt:tuned:fast",
+  "p_defect": 0.999,
+  "confidence": 0.998,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.2,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.999,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "high",
+      "line": 26,
+      "summary": "STDIN.gets_to_end builds one Crystal String before taking a Slice. For fasta(220000000) the bases alone total 2,200,000,000 bytes, exceeding the Int32 builder limit even though every individual section fits."
+    }
+  ],
+  "rationale": "The scanner respects line boundaries and preserves header terminators, and the lookup pointer is indexed by a byte. Empty spans and exact line or buffer multiples are handled correctly. The input itself cannot exceed Crystal's signed 32-bit string capacity.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "16d16dd47110d86f997e4f452ffcb5d846f9ea225310ced879ee2cac43eba96a",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

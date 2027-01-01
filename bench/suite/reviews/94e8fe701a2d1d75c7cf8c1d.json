@@ -1,0 +1,39 @@
+{
+  "case_id": "fasta:fortran:gfortran:opt:tuned:compact",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 17,
+      "summary": "At N=429496730, 5*N is 2147483650, exceeding the signed 32-bit section length. The signed multiplication overflows before emit receives the count."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 13,
+      "summary": "get_command_argument silently truncates to 32 characters. With 32 leading zeros followed by 1, the program reads zero."
+    }
+  ],
+  "rationale": "The repeat offset, cumulative sampling and continuing RNG state match the reference. Default integer arithmetic limits the output even though only a line at a time is stored.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "f9cf28c58d2408ed45dd0713896a23f4f0ecf9925bdb9ad4cfd2532e60deb657",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

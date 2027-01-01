@@ -1,0 +1,45 @@
+{
+  "case_id": "mandelbrot:crystal:crystal:opt:tuned:par",
+  "p_defect": 0.42,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.25,
+    "memory_ub": 0.25,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.06,
+    "concurrency_determinism": 0.42,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "concurrency_determinism",
+      "severity": "high",
+      "line": 39,
+      "summary": "Spawns raw OS threads via Crystal's internal undocumented `Thread.new` API without `-Dpreview_mt` (`--threads 2` only sets compiler codegen threads). Worse, `workers = {(n + 255) // 256, 6}.min` (line 22) keeps `workers == 1` for all `n <= 256`, so all small/default test vectors never exercise the `Thread.new` path, which only activates at `n >= 257` (multiple concurrent threads at `n >= 513`)."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 39,
+      "summary": "Uses Crystal's internal unsafe `Thread` API while declaring only `badges = [\"par\"]` without `\"unsafe\"` (unlike Nim and Swift `par` variants)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 38,
+      "summary": "If `n == 0` is passed (outside the spec's `N >= 1` contract), `workers` evaluates to `0` and `Array.new(workers - 1)` raises `ArgumentError`."
+    }
+  ],
+  "rationale": "The scalar IEEE-754 escape loop, disjoint row partitioning, and exact symmetry guard (`if reflected == -ci`) are mathematically bit-exact with the oracle. However, spawning raw `Thread.new` OS threads without `-Dpreview_mt` is an unsupported non-thread-safe Crystal runtime pattern that stays completely hidden until `N >= 257` and omits the `unsafe` badge.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "e1879f256e725fd82f3533e0b5cdf03c6f14a065974d97c2428fbb09a6b18a47",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

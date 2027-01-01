@@ -1,0 +1,39 @@
+{
+  "case_id": "revcomp:disp:disp:verified:verified",
+  "p_defect": 0.78,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.008,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.78
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 241,
+      "summary": "The :: section loop, header copy, boundary search and reverse emitter have no theorem relating their output to per-section reverse complement. The checked column bound does not prove where newlines are written or that all input bases are consumed once."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "medium",
+      "line": 189,
+      "summary": "The unchecked LUT builder calls comp_byte for every byte. The involution and folding laws alone allow other pairings of uppercase letters, and no proof connects the resulting buffer reads to the specified mapping."
+    }
+  ],
+  "rationale": "The table reconstructed from the source agrees with all 256 oracle translations. The driver uses both checked helpers and handles CR, LF, CRLF, empty records and exact multiples of 60 by inspection. Its unchecked array code depends on raw library primitives despite having no local raw declaration.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "revcomp",
+  "source_sha256": "b7fa5eb9d298aa281bd4560a9292e72df1ddf1cc5a4c5e24f1fa145e159c4bcb",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

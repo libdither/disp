@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:typescript:tsc_node:opt:tuned:compact",
+  "p_defect": 0.16,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 15,
+      "summary": "At i=67108859, j=67108872, Node computes denominator 9007199791611904 instead of the exactly representable oracle value 9007199791611906. The binary64 reciprocals differ."
+    }
+  ],
+  "rationale": "The product order, transpose switch and reductions agree at ordinary sizes. With very large indices, rounding the triangular expression in several steps can change a reciprocal. No printed mismatch was established.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "16f4fb623721cb0f7d6b2eecaaebd5cbe69b62524765c098d613f073251dddde",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

@@ -1,0 +1,26 @@
+{
+  "case_id": "spectralnorm:php:php:opt:tuned:compact",
+  "p_defect": 0.007,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "PHP array copy-on-write preserves the vector saved at pass 38 and the input to each subsequent product. Each output index is overwritten once per pass. Denominator grouping, reciprocal multiplication and formatting agree at N=1 and larger tested sizes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "0059443b36dad25bd7628af3781aac5cb1956f6c6f3abf7c8ac09edcf2cea8ea",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

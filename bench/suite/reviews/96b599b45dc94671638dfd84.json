@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:gleam:gleam:opt:tuned:fast",
+  "p_defect": 0.16,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 33,
+      "summary": "The four direct divisions and the scalar division on line 36 omit reciprocal rounding. The N=11 model gives 1.1221938061651016 versus the oracle\u2019s 1.1221938061651013 with identical nine-place output."
+    }
+  ],
+  "rationale": "The four incremental denominators and scalar remainder visit the correct columns in sequence. Both paths use direct division, which can perturb the last bits before the nine-digit conversion.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "backend": "gleam",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "2d2223c84862cd9cd24c55e89a4590c5a02fbd1e79ee551562d79844bc8e60b3",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

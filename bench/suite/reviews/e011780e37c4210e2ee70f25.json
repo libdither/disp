@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:commonlisp:sbcl:opt:tuned:fast",
+  "p_defect": 0.025,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.012,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Buffers stdin into a flat byte array, preserves header bytes and line endings verbatim (including headers larger than the 64 KiB output buffer), and unrolls 4x15 reverse-complement output with exact buffer-limit checks. Unsafe badge reflects (safety 0) and handles all edge cases including empty stdin and CRLF.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "f5ff6d383830c3bcb8ce311fdb41d9159e66569a975860b1903998e380750fc2",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:swift:swiftc:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 2,
+      "summary": "`Array(0..<n)` traps if a negative `n` is passed (outside the spec's `N >= 1` contract)."
+    }
+  ],
+  "rationale": "Recursive `visit(k)` with `perm.insert(perm.removeFirst(), at: k - 1)` reproduces exact CLBG permutation order and parity, handles `N=1`/`N=2` and empty CLI arguments cleanly with 64-bit `Int` accumulators, and satisfies Swift 6 concurrency via `@MainActor`. Badges `[]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "779730af0919f3a6ce85a58e229e6d20d189eed51e148ac0a55af926a19b4828",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

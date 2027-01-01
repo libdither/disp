@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:php:php:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 29,
+      "summary": "If BENCH_ITERS is set to a negative integer, if ($runs) is truthy and emits one ITER_NS line even though the spec defines the harness for M > 0."
+    }
+  ],
+  "rationale": "Exact recursive binary tree allocation/check, proper trim-aware CLI default parsing, and exact CLBG tab-space formatting with zero semantic bugs.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "31f1a73348c018f6533611ee49539e294540a2b37c68213b711eca9bb5e6caaa",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

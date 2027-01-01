@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:crystal:crystal:opt:tuned:fast",
+  "p_defect": 0.035,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "Crystal `opt` build flags do not explicitly disable FMA contraction (`-fp-contract=off`); `apply` itself preserves exact oracle summation order."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 13,
+      "summary": "`(ARGV[0]? || \"100\").to_i` raises `ArgumentError` on an empty argument string `\"\"`, and precomputing the dense `n x n` matrix uses `O(n^2)` memory (exhausting RAM at very large `n`)."
+    }
+  ],
+  "rationale": "Precomputes `A[i][j]` with 64-bit triangular indices and fuses `A^T(A u)` row-by-row while preserving the exact oracle accumulation order for every `u[i]` and `v[j]`. Disjoint `u`/`v` slices keep `to_unsafe` pointer accesses strictly in bounds, and `[\"unsafe\"]` badge is accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "17b84a6c6757ef98b3d25510b3db651965733fad164879bb72de368fc467563c",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

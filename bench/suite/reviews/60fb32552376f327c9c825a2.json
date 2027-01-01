@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:nim:nim:opt:tuned:par",
+  "p_defect": 0.048,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0.006,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 30,
+      "summary": "At N=8,589,934,592 the product n*width is 2^63 and cannot be represented by int. This exceeds any addressable single image on the target."
+    }
+  ],
+  "rationale": "The ORC runtime zeroes newString storage, so escaped pixels and row padding start clear. Each thread writes separate whole rows, the image is never resized, and output follows every join. The only size concern is beyond the signed 64-bit image limit.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "7b7c83ab2f408bbf48a282b88b8e8da63d92ac0d8bfa664803f384e2040f2141",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

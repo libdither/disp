@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:nim:nim:opt:tuned:fast",
+  "p_defect": 0.009,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.001,
+    "memory_ub": 0.004,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The scanner recognizes headers only at line starts and includes the exact CR and optional LF in their output. Signed countdown skips empty spans and the identity-initialized table covers every byte. Newlines complete each group of 61 bytes before the fixed buffer fills, and writes use only the populated prefix.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "6e14664f36906b5965d88f0485a62e959ccfa59547abd52c3386d6df9866d04a",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

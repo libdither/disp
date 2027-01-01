@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:php:php:opt:tuned:compact",
+  "p_defect": 0.11,
+  "confidence": 0.95,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.105,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 24,
+      "summary": "Unlike spectralnorm fast and all other PHP implementations, empty/whitespace argv[1] is not trimmed before defaulting, yielding $n=0 which leaves $next undefined on line 14 and throws DivisionByZeroError on line 21."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 29,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if ($runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "The 40-pass loop capturing $v at pass 38 reproduces exact oracle IEEE-754 arithmetic for all positive integers N >= 1 and omitted argv[1]. However, omitting the trim check on line 24 causes an explicit empty/whitespace argv[1] to set $n=0, hit an undefined $next variable, and throw DivisionByZeroError.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "0059443b36dad25bd7628af3781aac5cb1956f6c6f3abf7c8ac09edcf2cea8ea",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

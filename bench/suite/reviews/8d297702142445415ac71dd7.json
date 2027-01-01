@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:gleam:gleam:opt:tuned:fast",
+  "p_defect": 0.007,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.007,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The unrolled flip and rotation cases agree with the generic list operations. The pair loop advances the original permutation at rank two after scoring its swap, keeping both signs and the N=2 terminal case correct.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "gleam",
+  "backend": "gleam",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "af0c27b772f2c72fdcb69d893c98560437d66dc661c829da520dd7d47c4f0d04",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

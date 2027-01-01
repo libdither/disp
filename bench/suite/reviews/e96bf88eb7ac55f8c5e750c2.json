@@ -1,0 +1,69 @@
+{
+  "case_id": "revcomp:fortran:gfortran:opt:tuned:fast",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.75,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.45,
+    "concurrency_determinism": 0.26,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 154,
+      "summary": "A valid FASTA stream from N=110000000 exceeds 1 GiB. Doubling the 32-bit capacity from 2^30 to 2^31 overflows inside the growth loop, which can cease to make progress."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 177,
+      "summary": "Header scanning stops only at LF. For the bytes >h\\rAC\\r the program echoes the whole input as a header, while the oracle emits >h\\rGT\\n. CRLF works."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 185,
+      "summary": "An interior > also starts a new section, unlike the oracle's line-start check. This affects irregular data outside the generated FASTA alphabet."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 204,
+      "summary": "The program ignores pthread_create failure and later joins an unspecified handle. A failed launch leaves a section uncomputed and join errors also go unchecked."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "high",
+      "line": 47,
+      "summary": "The malloc result goes directly to c_f_pointer and then dst stores without a null check. Allocation failure leaves dst disassociated."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 223,
+      "summary": "When a body is nonempty but contains only line endings, out_len is zero and the malloc allocation skips c_free."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 151,
+      "summary": "A negative read result, including interruption, is treated as EOF. The write loop similarly exits on a negative result at line 240 and can silently truncate output."
+    }
+  ],
+  "rationale": "Successful workers use separate output allocations and ordered writes, with CRLF and empty input handled. The growth arithmetic fails on large generated streams, and the C allocation and launch results need checking.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "ceb44bb1fb145faae7ce03e80f94085b2c69bc020e8c521021286842d4ba26b2",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

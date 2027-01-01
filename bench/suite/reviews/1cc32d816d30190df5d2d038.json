@@ -1,0 +1,33 @@
+{
+  "case_id": "fasta:ada:gnat:opt:tuned:fast",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.09,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 111,
+      "summary": "At N=429496730, 5*N is 2147483650, exceeding the signed 32-bit section length. The suppressed check makes the Write_Random count invalid and can skip the entire section."
+    }
+  ],
+  "rationale": "The extra ALU suffix covers the largest slice and the lookup thresholds use the oracle's two corrections. Buffer flushes preserve the seed, but suppressing checks leaves section length overflow unprotected.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "eea84dc4720133bd4dafb752d757d6ff20c32febf7aadf9a6853c657077f9dd5",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

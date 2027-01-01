@@ -1,0 +1,57 @@
+{
+  "case_id": "revcomp:ada:gnat:opt:tuned:fast",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.28,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.49,
+    "concurrency_determinism": 0.26,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 121,
+      "summary": "A valid FASTA stream from N=110000000 exceeds 1 GiB. Doubling the 32-bit capacity from 2^30 to 2^31 overflows with all checks suppressed, invalidating the growth loop."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 138,
+      "summary": "Header scanning stops only at LF. For the bytes >h\\rAC\\r the program echoes the whole input as a header, while the oracle emits >h\\rGT\\n. CRLF works."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 143,
+      "summary": "An interior > also starts a new section, unlike the oracle's line-start check. This affects irregular data outside the generated FASTA alphabet."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 160,
+      "summary": "The program ignores pthread_create failure and later joins an unspecified handle. A failed launch leaves the corresponding section uncomputed and join errors also go unchecked."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 179,
+      "summary": "A nonempty body containing only CR/LF allocates a buffer on line 48 but returns length zero. The length guard skips Free_Str for every such section."
+    }
+  ],
+  "rationale": "The reverse loop consumes CR and LF without reducing the remaining column allowance, and joined sections emit in order. Input capacity can overflow before the parser starts. A body made only of line endings also leaves a buffer unreleased.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "1767e889956045e13af4fb4c250a1fbc044762dcf2d855b6d0b54e8d4781d5c0",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

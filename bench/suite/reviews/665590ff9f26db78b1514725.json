@@ -1,0 +1,33 @@
+{
+  "case_id": "nbody:odin:odin:opt:tuned:compact",
+  "p_defect": 0.17,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.17,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "Digit accumulation also subtracts the ASCII zero from a leading plus sign. The oracle accepts +1 but this parser derives a negative count and repeats the initial energy instead of advancing once."
+    }
+  ],
+  "rationale": "Every position, velocity and mass literal matches the reference value. Vector components are independent and both the dot product and the per-body velocity updates keep the oracle order, including the no-step case.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "951c070628c606bc971bd50b97c93dbfe3fb204570c000ee2b65f46e1d5d5f18",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

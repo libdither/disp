@@ -1,0 +1,45 @@
+{
+  "case_id": "revcomp:odin:odin:opt:tuned:fast",
+  "p_defect": 0.16,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.12,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.15,
+    "concurrency_determinism": 0.03,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 93,
+      "summary": "Body scan splits on any '>' byte anywhere inside a sequence line rather than only at start-of-line, diverging from the oracle's line.startswith(b'>') on inputs containing mid-line '>'."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 104,
+      "summary": "Does not check thread.create_and_start_with_poly_data for nil before calling thread.join/thread.destroy (lines 112-113)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 87,
+      "summary": "Header scan only stops at '\\n', so bare-CR (\\r-only) header lines differ from Python's splitlines(keepends=True)."
+    }
+  ],
+  "rationale": "Parallelizes per-section reverse-complementing on disjoint Section slices with exact LUT, CRLF/LF stripping, 64-bit indexing, unconditional defer cleanup of all s.out buffers (no leak on whitespace-only bodies), looping Linux os.write, and accurate [par, unsafe] badges. Main defect is scanning for '>' mid-line instead of only at line boundaries.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "d6cac14ba005bc7c11da9c8f361250eb31d1c7f635beb6043b9339da06e32345",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

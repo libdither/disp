@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:ada:gnat:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 5,
+      "summary": "Natural'Value(Argument(1)) raises Constraint_Error on an explicit empty argv[1] instead of defaulting to 200 (and N=0 divides by 0.0 on line 9)."
+    }
+  ],
+  "rationale": "Emits the exact PBM P4 header and MSB-first packed rows with zeroed trailing padding bits, preserves exact scalar IEEE-754 double Mandelbrot math with -ffp-contract=off across all 50 checks, and carries accurate [] badges. Only explicit empty CLI input diverges from the oracle's default fallback.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "12182e30523e51dc0e791948f2e469cb47e6af54d399b50bdd1c94f6eddb6e67",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

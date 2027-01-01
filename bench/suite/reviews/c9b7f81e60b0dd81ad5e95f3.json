@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:crystal:crystal:opt:tuned:compact",
+  "p_defect": 0.032,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.029,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 7,
+      "summary": "n is Int32, so n+7 overflows for N\u22652,147,483,641 even though the packed row width still fits. The corresponding PBM would exceed 500 petabytes."
+    }
+  ],
+  "rationale": "Starting at zero and testing after each update checks exactly z1 through z50. Complex multiplication doubles the cross product, and a fresh zeroed byte slice preserves low padding bits. The row calculation has a limit at image sizes far beyond the suite.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "904a79c7d69f242841668d3ef2766c90e740b2a2d1ea6108911c5736aaf2a270",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

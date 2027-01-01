@@ -1,0 +1,39 @@
+{
+  "case_id": "mandelbrot:crystal:crystal:opt:tuned:compact",
+  "p_defect": 0.04,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.035,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 11,
+      "summary": "Uses `Complex#*` (`zr * zi + zi * zr`) rather than `(zr + zr) * zi`, which matches IEEE-754 in normal range but could differ on subnormal underflow of `zr * zi`; Crystal's `opt` flags also do not explicitly pass `-fp-contract=off`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 3,
+      "summary": "`(ARGV[0]? || \"200\").to_i` raises `ArgumentError` on an empty argument string `\"\"` instead of defaulting to 200."
+    }
+  ],
+  "rationale": "Starting from `z = 0` and running `50.times.all? { (z = z * z + c).abs2 <= 4 }` checks `z_1..z_50` identically to the oracle, packs bits MSB-first with zeroed trailing padding bits, and emits the exact PBM P4 stream with accurate `[]` badges. Only minor theoretical FP-form/flag caveats apply.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "904a79c7d69f242841668d3ef2766c90e740b2a2d1ea6108911c5736aaf2a270",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

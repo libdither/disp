@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:dart:dart_aot:opt:tuned:fast",
+  "p_defect": 0.11,
+  "confidence": 0.94,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 62,
+      "summary": "`clock.elapsedTicks * 1000000000 ~/ clock.frequency` overflows signed 64-bit `int` when an iteration exceeds ~9.22 s on Linux Dart VM (1 GHz `Stopwatch`), corrupting `ITER_NS` stderr output at large N under `BENCH_ITERS > 0`."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 53,
+      "summary": "`int.parse(args.first)` throws on blank `argv[1]` instead of defaulting to 100."
+    }
+  ],
+  "rationale": "Fuses `A` and `A^T` row-by-row using `Float64x2List` SIMD across columns (with scalar tail for odd N) while strictly preserving the exact per-column `i = 0..n-1` IEEE-754 accumulation order, matching the oracle bit-for-bit with an accurate `simd` badge. Only substantive hazard is 64-bit overflow in `BENCH_ITERS` nanosecond scaling above 9.22 s.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "83ec091f77e7d0d3c86f451e615a21027b1e420a56bd44b8095616cc961c35c7",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

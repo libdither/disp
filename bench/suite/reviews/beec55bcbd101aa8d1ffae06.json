@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:scheme:chez:opt:tuned:fast",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.009,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The scanner bounds the CRLF lookahead and maps empty input to length zero. Each unrolled block consumes exactly 60 bytes with space for 61, large headers bypass the buffer after a flush, and the unsafe badge matches the optimization level.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "023002528a10b3c9362ce42c201798ad70b9f4364083b52e007e70cab07bdaec",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

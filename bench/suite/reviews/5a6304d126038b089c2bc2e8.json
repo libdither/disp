@@ -1,0 +1,39 @@
+{
+  "case_id": "binarytrees:odin:odin:opt:tuned:compact",
+  "p_defect": 0.16,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.16,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 24,
+      "summary": "Digit accumulation also subtracts the ASCII zero from a leading plus sign. The oracle accepts +10 but this parser clamps the resulting negative value to depth 6."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 32,
+      "summary": "At depth 4 with N=59 the sum would be 31 times 2^59, beyond signed 64 bits. The stretch tree already exceeds practical memory at this N."
+    }
+  ],
+  "rationale": "Zero-initialized leaves and postorder frees implement a real traversal. The long-lived allocation, depths, 64-bit sums and formatting agree for ordinary decimal arguments.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "7dabf6abd41fbb637d18dd9a6c9849b4edeb6e7a75d8dbd54d7606e87fc74551",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

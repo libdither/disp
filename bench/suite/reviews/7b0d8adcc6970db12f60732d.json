@@ -1,0 +1,39 @@
+{
+  "case_id": "fannkuchredux:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.045,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 8,
+      "summary": "Digit-only CLI parser lacks whitespace trimming or validation; whitespace-padded or negative argv[1] yields negative n and crashes array allocation on line 12."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 34,
+      "summary": "Signed 64-bit newtype I runs unchecked under --no-verify, though checksum remains well within 64-bit range for all tractable N."
+    }
+  ],
+  "rationale": "The fast swap-plus-r>=2 rotation schedule and interior-only flip loop (with Dafny simultaneous assignment k, q[k] := q[k], k) match the oracle across N=1..8 and beyond. Only minor risk is the untrimmed CLI digit parser.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "2060623f9ef3aa4bdb9cbfa8093427382f4e66b80b65394aebe58ae43b078f60",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

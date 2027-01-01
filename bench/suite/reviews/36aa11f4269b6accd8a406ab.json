@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:ada:gnat:opt:tuned:par",
+  "p_defect": 0.08,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.04,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 59,
+      "summary": "Combines Src(Col) / Long_Float(D) with 4-way reassociated accumulators (S0 + S1) + (S2 + S3) (lines 53-59, 79-85), differing by ~1-2 ULP (~4.4e-16) from the oracle's sequential (1.0 / D) * u[j] sum."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 119,
+      "summary": "Pthread_Create return code Rc is ignored, risking Pthread_Join (line 124) on uninitialized Threads(T) if thread creation fails."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 97,
+      "summary": "Empty argv[1] raises Constraint_Error, and N = 0 produces 0.0 / 0.0 on line 136."
+    }
+  ],
+  "rationale": "Exact 64-bit incremental denominator recurrence for both A and A^T, heap-allocated vectors, disjoint row partitions synchronized via pthread_create/pthread_join (Tier 5 ASan+UBSan clean), -ffp-contract=off, and accurate [par, unsafe] badges. Minor risks are 4-way FP summation reassociation (~4.4e-16, far below 1e-9) and unchecked pthread_create return status.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "c72fe9bf8a3eb796b00c509e4ce21e27decb0bc2e84f3d4184f158d48dfb0d32",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

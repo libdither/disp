@@ -1,0 +1,39 @@
+{
+  "case_id": "revcomp:php:php:opt:tuned:compact",
+  "p_defect": 0.03,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 4,
+      "summary": "Return value of preg_split is not checked for false on PCRE failure (though the fixed lookbehind regex does not backtrack), and full-input string buffering is bounded by PHP memory_limit=1G."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 22,
+      "summary": "Negative BENCH_ITERS evaluates truthy in if ($runs), emitting one ITER_NS line contrary to M > 0."
+    }
+  ],
+  "rationale": "Byte-mode preg_split with delimiter capture, strtr complement table, strrev, and guarded chunk_split match the oracle on empty input, CRLF, lone CR, mid-line '>', and 60-char wrapping.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "f3325ec0f934aff814b637151741625dd9d04874e326b7e2d1d9cb1161507c10",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

@@ -1,0 +1,45 @@
+{
+  "case_id": "fannkuchredux:odin:odin:opt:tuned:par",
+  "p_defect": 0.18,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.15,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.03,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 103,
+      "summary": "total * u64(t + 1) wraps modulo 2^64 at n = 20 once t + 1 >= 8 (20! * 8 > 2^64 - 1), yielding hi < lo and causing run_chunk's idx == ch.end_idx check (line 64) to loop indefinitely."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 95,
+      "summary": "fact is [21]u64 filled up to min(n + 1, 21), so total := fact[n] panics with an out-of-bounds index for n > 20."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 89,
+      "summary": "Discards strconv.parse_int's ok flag, so an explicit empty or whitespace-padded argv[1] silently becomes n = 0 (printing Pfannkuchen(0) = 0) instead of default 7."
+    }
+  ],
+  "rationale": "Factorial-unranked parallel chunking, prefix flips, 64-bit checksum/max_flips, N=1/N=2 handling, and disjoint core:thread worker synchronization match the oracle with accurate [par, unsafe] badges. Main risks are 64-bit u64 wraparound in total * (t + 1) at n = 20 (hanging run_chunk), panic for n > 20, and unchecked parse_int.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "5ecb00e12e41280172f6da1cf8f6bc43a8b459ebce2cfa196a8087d59d7e5167",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:kotlin:kotlinc:opt:tuned:fast",
+  "p_defect": 0.998,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 43,
+      "summary": "N=131072 has stride 16384, so the body alone is 2,147,483,648 bytes. The signed 32-bit size wraps negative before allocation and no PBM is emitted.",
+      "category": "numeric_overflow_fp",
+      "severity": "high"
+    }
+  ],
+  "rationale": "The conjugate-row optimization verifies exact negation of the rounded coordinate and reads only earlier rows. The 50-check fallback and bit masks are consistent, but the full-image length is evaluated as Int.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "d552b096b739e76d4d9a800a022a205bce6060a00d15f35322246167b3fbff5e",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

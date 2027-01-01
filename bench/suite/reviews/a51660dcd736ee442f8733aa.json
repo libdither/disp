@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:ada:gnat:opt:tuned:compact",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 18,
+      "summary": "Computes A(J) / Long_Float(denom) instead of the oracle's (1.0 / denom) * u[j], introducing <= 1 ULP (~2.2e-16) rounding difference well below 9 decimal places."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 8,
+      "summary": "Stack-allocates three N-element Long_Float arrays (U, V, T), which overflows the default stack at very large N (> ~300k)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "I64'Value(Argument(1)) raises Constraint_Error on empty argv[1] and accepts N <= 0, causing 0.0 / 0.0 on line 29."
+    }
+  ],
+  "rationale": "Uses 64-bit Long_Long_Integer index arithmetic and exact 10-iteration power method with -ffp-contract=off and accurate [] badges. Only single-division vs reciprocal-multiply rounding (<= 1 ULP), stack array sizing at extreme N, and empty/non-positive CLI edge cases carry minor risk.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "80e971449ff60ee10d6c5c33b9b4feb650fecda70941fadfadd5f117da6eda49",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

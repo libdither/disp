@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:elixir:elixir:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The multi-pattern match retains the header terminator and the final list reversal places each flushed sequence before the next header. A descending range from zero to one with step \u221260 is empty, while nonempty ranges emit the complemented sequence in correctly sized lines.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "4880111a77971621dc8e971961662781e5f8cff8ec1b34c89aaa35dfbe8137d4",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

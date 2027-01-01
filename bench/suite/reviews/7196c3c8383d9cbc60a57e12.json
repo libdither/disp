@@ -1,0 +1,57 @@
+{
+  "case_id": "revcomp:fortran:gfortran:opt:tuned:fast",
+  "p_defect": 0.28,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.14,
+    "memory_ub": 0.18,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.2,
+    "concurrency_determinism": 0.05,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 185,
+      "summary": "Body scan exits on any '>' byte anywhere inside a sequence line rather than only at start-of-line, diverging from the oracle's line.startswith(b'>') if '>' appears mid-line."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 223,
+      "summary": "If a section body has blen > 0 but contains only CR/LF bytes, process_sec allocates s%out_ptr via c_malloc (line 47) and sets out_len = 0, so line 223 skips c_free and leaks the buffer; c_malloc is also unchecked for NULL."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 151,
+      "summary": "c_read (line 151) and c_write (line 240) stop immediately on <= 0 without retrying EINTR or reporting I/O errors, risking silent truncation if interrupted by a signal."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 154,
+      "summary": "cap, n, and sec_t offsets are 32-bit signed integer/c_int, causing signed overflow UB for inputs > 1 GiB."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 204,
+      "summary": "pthread_create return code rc is ignored, risking pthread_join (line 211) on uninitialized threads(spawned)."
+    }
+  ],
+  "rationale": "Parallelizes per-section reverse-complementing across disjoint sec_t records with exact LUT, CRLF/LF stripping, write_all partial-write looping, empty-stdin handling (Tier 5 ASan+UBSan clean), and accurate [par, unsafe] badges. Real edge defects are mid-line '>' section splitting, leaking c_malloc'd out_ptr on whitespace-only section bodies, and not retrying EINTR in raw read/write.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "ceb44bb1fb145faae7ce03e80f94085b2c69bc020e8c521021286842d4ba26b2",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

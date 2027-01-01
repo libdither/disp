@@ -1,0 +1,51 @@
+{
+  "case_id": "revcomp:ada:gnat:opt:tuned:fast",
+  "p_defect": 0.24,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.14,
+    "memory_ub": 0.16,
+    "numeric_overflow_fp": 0.06,
+    "edge_cases": 0.18,
+    "concurrency_determinism": 0.05,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 143,
+      "summary": "Body scan splits on any '>' byte anywhere inside a sequence line rather than only '>' at start-of-line, diverging from the oracle's line.startswith(b'>') on inputs with mid-line '>'."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 179,
+      "summary": "If a section body is non-empty (B_Len > 0) but contains only CR/LF bytes, Process_Section allocates Dst (line 48) and sets Out_Len := 0, so line 179 skips Free_Str(Secs(Idx).Out_Buf) and leaks the heap buffer."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 121,
+      "summary": "Under pragma Suppress(All_Checks) (line 5), Cap := Cap * 2 uses 32-bit Natural and silently overflows for inputs > 1 GiB."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 160,
+      "summary": "Pthread_Create return value Rc is ignored, risking Pthread_Join (line 167) on uninitialized Threads(Spawned) and dropped section output on thread-creation failure."
+    }
+  ],
+  "rationale": "Parallelizes per-section reverse-complementing cleanly on disjoint Section records with exact LUT and CRLF/LF stripping, empty-stdin safety, and accurate [par, unsafe] badges. However, scanning for '>' mid-line diverges from line-oriented FASTA parsing, and whitespace-only section bodies leak their allocated Out_Buf when Out_Len is 0.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "1767e889956045e13af4fb4c250a1fbc044762dcf2d855b6d0b54e8d4781d5c0",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

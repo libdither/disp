@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:perl:perl:opt:tuned:compact",
+  "p_defect": 0.02,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.001
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 5,
+      "summary": "Slurps entire STDIN into memory without explicit binmode, which is safe on standard Linux byte streams but sensitive to PERL_UNICODE layers or multi-GB inputs."
+    }
+  ],
+  "rationale": "Header-capturing split with lookbehind, tr complementation, reversal, and 60-character line wrapping matched the oracle with zero diffs across 22 normal and adversarial edge cases (empty input, CRLF, lone CR, mid-line '>', consecutive/no-newline headers, 60/61/120/121 wraps).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "904fe4cebc5b59bc1da02dbd4f4d0cc360b986fe647fb8f07fcb416c06207002",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

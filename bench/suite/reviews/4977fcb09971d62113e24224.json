@@ -1,0 +1,45 @@
+{
+  "case_id": "fannkuchredux:disp:disp:verified:verified",
+  "p_defect": 0.98,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.63,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.03,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.98
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 259,
+      "summary": "flip_pp keeps the first element in q0, writes the displaced endpoint and reverses only the interior. No refinement proof connects this unchecked array representation to the list functions flip_prefix or flip_split at lines 62\u201367."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 306,
+      "summary": "fk_loop calls checked max_u64 and flip_sign, but the :: loop and advance do not prove permutation coverage, CLBG order, flip termination or checksum parity across steps."
+    },
+    {
+      "category": "spec_fidelity",
+      "severity": "medium",
+      "line": 272,
+      "summary": "For a one-flip permutation such as the swap at N=2 this branch returns 1 without executing the prefix-flip loop. The count is correct, but the strict rule explicitly requires running that loop for every permutation."
+    }
+  ],
+  "rationale": "The rotation and carry schedule, sign initialization and signed output agree with the oracle by inspection, including N=1 and N=2. The checked helper calls are real, but the prefix theorems concern lists the runtime never constructs. The array driver uses unchecked signatures and raw library operations without a local raw declaration.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "fannkuchredux",
+  "source_sha256": "28918464c3f8165dda0290d286c77ef4f0a9142474b7341c0f84bedb0c5bcf0d",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

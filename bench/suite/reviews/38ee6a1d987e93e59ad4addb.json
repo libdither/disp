@@ -1,0 +1,26 @@
+{
+  "case_id": "mandelbrot:typescript:tsc_node:opt:tuned:fast",
+  "p_defect": 0.011,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.009,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "The interior predicates implement the cardioid and bulb inclusions. Cached real coordinates and all remaining escape checks preserve binary64 ordering. Tests on non-byte-aligned widths confirmed the zero padding.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "b4da9cc21b295de9e9583de86779a60760b1b9345dedd976a88d3bd0f0fd3016",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

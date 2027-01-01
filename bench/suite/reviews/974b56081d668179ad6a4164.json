@@ -1,0 +1,45 @@
+{
+  "case_id": "fasta:disp:disp:verified:verified",
+  "p_defect": 0.87,
+  "confidence": 0.98,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.87
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 256,
+      "summary": "The range proof also holds when lcg_next replaces a bad residue with zero. Only the first two transitions are checked for exact values. The selector theorems establish alphabet membership without proving the oracle probabilities or thresholds."
+    },
+    {
+      "category": "proof_completeness",
+      "severity": "high",
+      "line": 361,
+      "summary": "fill_fasta and its emitters use ::. No invariant connects output positions, scratch storage, the 60-column breaks, section lengths or seed handoff to the returned bytes. The : type of fasta_buf_words does not prove capacity."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 239,
+      "summary": "The U64 sizing expression 11*N+600 wraps to 1 for N=1676976733973595547, so it allocates zero words for nonempty output. This exceeds practical output sizes."
+    }
+  ],
+  "rationale": "The emitters call the checked generator, selectors and column helper directly. I checked all 139968 in-range seed reductions, the inclusive cutoffs and the 287 ALU bytes against the oracle, with no differences. These checks support runtime parity but leave the unchecked buffer driver and raw library calls outside the functional proof.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "fasta",
+  "source_sha256": "75bdb4788e0e0ddcf901a3b482eb35a5f69459b608c64b0e63203bb7e833e615",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

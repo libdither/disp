@@ -1,0 +1,33 @@
+{
+  "case_id": "mandelbrot:kotlin:kotlinc:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 14,
+      "summary": "`args.firstOrNull()?.toInt()` throws on blank `argv[1]` instead of defaulting to 200."
+    }
+  ],
+  "rationale": "Exact 50-iteration non-contracted IEEE-754 f64 loop, exact MSB-first packing (disjoint two's-complement byte addition equals bitwise OR), zero-padded trailing bits, and flushed binary PBM P4 output.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "72538db7ae7ea61e4ad564bd62bcf2bd657d31a9a2c81b4e95859120adb1ab7e",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

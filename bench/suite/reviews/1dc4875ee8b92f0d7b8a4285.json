@@ -1,0 +1,26 @@
+{
+  "case_id": "revcomp:php:php:opt:tuned:compact",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.004,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Delimiter capture keeps headers in odd positions even with empty records. The byte translation table covers both cases and the empty guard prevents an extra LF. Checks included CRLF, bare CR and a header at EOF.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "php",
+  "backend": "php",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "f3325ec0f934aff814b637151741625dd9d04874e326b7e2d1d9cb1161507c10",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

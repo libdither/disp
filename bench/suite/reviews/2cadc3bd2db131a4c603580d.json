@@ -1,0 +1,45 @@
+{
+  "case_id": "fannkuchredux:ada:gnat:opt:tuned:par",
+  "p_defect": 0.22,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.18,
+    "numeric_overflow_fp": 0.16,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0.05,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "medium",
+      "line": 124,
+      "summary": "Fact is indexed 0..20 (line 8) and initialized up to Min(N, 20) (line 121), but Total := Fact(N) reads out of bounds under Suppress(All_Checks) for any N > 20 (and U8_Arr 0..31 overflows on line 41 for N > 32)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 129,
+      "summary": "Total * Unsigned_64(T) wraps modulo 2^64 at N = 20 once T >= 8 (20! * 8 > 2^64 - 1), yielding Hi < Lo and causing Run_Chunk's Idx = Ch.End_Idx exit check (line 82) to loop indefinitely."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 132,
+      "summary": "Pthread_Create return value Rc is ignored, risking Pthread_Join (line 137) on uninitialized Threads(T) and dropped chunks if thread creation fails."
+    }
+  ],
+  "rationale": "Factorial-unranked chunk partitioning, in-place prefix flips, 64-bit checksum/max_flips aggregation, and N=1/N=2 handling match the oracle exactly with disjoint thread chunks and accurate [par, unsafe] badges. However, under pragma Suppress(All_Checks), N > 20 immediately performs an out-of-bounds read on Fact(N) and N = 20 overflows Total * T in 64-bit modular arithmetic.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "6c78d7ecd3f7e5c7143f0d52d911bb6b81f2c66afa4a86923bd0c04f7e6edab0",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

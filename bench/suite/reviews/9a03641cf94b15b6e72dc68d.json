@@ -1,0 +1,26 @@
+{
+  "case_id": "spectralnorm:elixir:elixir:opt:tuned:fast",
+  "p_defect": 0.012,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.006,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "4-way unrolled dot_loop uses left-associative acc + 1.0 / d0 * u0 + ..., preserving exact oracle IEEE-754 operation order and rounding! Incremental denominator recurrences for A and A^T are exact with arbitrary-precision integers.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "8552787c4e3988438ed189be60b184fca4d9dbb6e5e83abc1a0a81eb1b0aa00e",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:ada:gnat:opt:tuned:compact",
+  "p_defect": 0.11,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.11,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 20,
+      "summary": "Sum uses GNAT's signed 32-bit Integer throughout. A running checksum outside that range would fail even if later cancellation reduced the final result. No specific overflowing N was established."
+    }
+  ],
+  "rationale": "The rotation counters, overlapping slice assignment, reversal bounds and alternating sign implement the oracle schedule including N=1 and N=2. A wider checksum would remove the remaining large-input concern.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "ada",
+  "backend": "gnat",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "7b8db1562dd993a983495405b352e07044b01f6f7738937f761a702099260ac9",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

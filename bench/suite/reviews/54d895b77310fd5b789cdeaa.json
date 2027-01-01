@@ -1,0 +1,26 @@
+{
+  "case_id": "spectralnorm:elixir:elixir:opt:tuned:fast",
+  "p_defect": 0.006,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.006,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "The four-term loop preserves left-to-right addition and rounds each reciprocal before multiplying by u. The growing denominator steps match each matrix orientation, the scalar tail covers N=1 and the last v is paired with the updated u.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "8552787c4e3988438ed189be60b184fca4d9dbb6e5e83abc1a0a81eb1b0aa00e",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

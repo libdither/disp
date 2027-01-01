@@ -1,0 +1,33 @@
+{
+  "case_id": "nbody:kotlin:kotlinc:opt:tuned:fast",
+  "p_defect": 0.015,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 108,
+      "summary": "`args.firstOrNull()?.toInt()` throws on blank `argv[1]` instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "Unrolls all 10 pairwise `interact` calls and 5 `move` calls in exact oracle order with bit-identical IEEE-754 constants, no FMA contraction, `Locale.ROOT` formatting, and a clean `System.nanoTime()` `BENCH_ITERS` harness.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "0a5930a2909adbef6e13c342aa4c5df7313aa66daf98b2035128577b137849ff",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

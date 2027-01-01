@@ -1,0 +1,33 @@
+{
+  "case_id": "revcomp:kotlin:kotlinc:opt:tuned:fast",
+  "p_defect": 0.998,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.998,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 53,
+      "summary": "fasta(208000000) produces 2,114,666,745 bytes, also the correct output length. Reserving n + floor(n/60) + 1 gives 2,149,911,191, which overflows signed int32 despite both streams fitting.",
+      "category": "numeric_overflow_fp",
+      "severity": "high"
+    }
+  ],
+  "rationale": "The SIMD badge reflects an eight-byte word test with scalar confirmation at line boundaries. The reverse scan preserves headers, skips both CR and LF, and handles an empty stream. Excess allocation for wrapping overflows Int on large, already wrapped FASTA.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "revcomp",
+  "source_sha256": "d44ac89048af25dade9f832bcd0aec6daa67cfe1be545f238964b04f908dbb93",
+  "spec_sha256": "1e0635838abfa1b1a39832ed8caf563c4db0219fc7d2a9520abd8a4c55df523c",
+  "oracle_sha256": "b9d372e987cc3ddcfe8d528675c5bddb73eada7f5a3d1f03ca8871cf88004e41"
+}

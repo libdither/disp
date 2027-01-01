@@ -1,0 +1,26 @@
+{
+  "case_id": "mandelbrot:commonlisp:sbcl:opt:tuned:compact",
+  "p_defect": 0.012,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Produces exact PBM P4 header and MSB-first packed rows with trailing zero-bit padding for non-multiples of 8. Uses left-associative (* 2.0d0 zr zi), which is bit-identical to (zr + zr) * zi in IEEE-754 double since |zr| <= 2.0 inside the escape radius.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "8a63986645bb733df3d8ef638c734d4cd8d409b8629ba89a3a17a28ac659b15c",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

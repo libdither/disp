@@ -1,0 +1,39 @@
+{
+  "case_id": "fasta:nim:nim:opt:tuned:fast",
+  "p_defect": 0.03,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 14,
+      "summary": "LUT fill relies on `total` reaching `>= 1.0` without clamping the last symbol to `table.len`; verified exact for both CLBG probability tables (fills all 139,968 entries) but fragile for custom tables summing below 1.0."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 32,
+      "summary": "`parseInt(paramStr(1))` raises `ValueError` on an explicit empty argument `\"\"` instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "Precomputes a 139,968-byte LUT identical to the oracle on every seed, streams 60-byte lines through a strictly bounded `61 * 1024`-byte stack buffer via `stdout.writeBuffer` (same `FILE* stdout` as `echo`/`writeLine`), and checks write return counts. Badges `[\"unsafe\"]` are accurate.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "db202b537cc08b287739d11f176b07da9999d347efbd385c1e38978a12acdeaf",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

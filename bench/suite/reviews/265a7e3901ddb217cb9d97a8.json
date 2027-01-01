@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:kotlin:kotlinc:opt:tuned:fast",
+  "p_defect": 0.12,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 25,
+      "summary": "In i + j + 1L the first addition uses Int. For N=1073741826, i=j=1073741824 wraps i+j before widening and gives the wrong denominator for the following column. Such dimensions are impractical for the quadratic loop.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    }
+  ],
+  "rationale": "Fusing each row dot product with the transpose update preserves the order of every column sum. The cached and scratch cases share the same recurrence, but one subexpression still has Int width.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "9117c677f95f96367c1a3ecb583622bb9d976da621da232e7a79c3a13124a042",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

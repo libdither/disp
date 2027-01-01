@@ -1,0 +1,33 @@
+{
+  "case_id": "nbody:typescript:tsc_node:opt:tuned:compact",
+  "p_defect": 0.08,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.08,
+    "edge_cases": 0.05,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 35,
+      "summary": "Number cannot represent 2^53+1 steps exactly. At N=2^53+2 the increment stalls at 2^53, far beyond practical runs."
+    }
+  ],
+  "rationale": "The coordinate loop preserves the mass-before-magnitude grouping and the initial values match exactly. Node produced the oracle's binary64 energy at 584 steps including the exponentiation expressions. Only extreme step counts exceed the counter range.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "a40308bf9085d1ee84b1a4ca308aca95320a08d4fd51fde7c3460a5b829796a1",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

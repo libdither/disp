@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:scheme:chez:opt:tuned:par",
+  "p_defect": 0.09,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.055,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.03,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 30,
+      "summary": "Uses u[j] / d and 4-way tree summation (fl+ (fl+ t0 t1) (fl+ t2 t3)) before adding to acc, introducing minor FP reassociation vs the oracle (still matches 9 decimal digits)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 22,
+      "summary": "Under (optimize-level 3), (fx* i (fx+ i 1)) overflows Chez 61-bit signed fixnums for i >= 2^30."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 102,
+      "summary": "Signals stop via condition-broadcast without joining the 4 forked worker threads before process exit; safe for output data because the last dispatch waits for remaining == 0 under mtx."
+    }
+  ],
+  "rationale": "Epoch-based mutex/condvar worker pool partitions [0, N) cleanly with no data races or missed wakeups, accurately carrying [par, unsafe] badges. Minor risks are 4-way FP reassociation + u/d rounding, 61-bit fixnum bounds under (optimize-level 3), and unjoined worker teardown.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "699a829749de60972a4dfddf4870acee9e490227a79a93baf2eb78e469e6215d",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

@@ -1,0 +1,51 @@
+{
+  "case_id": "mandelbrot:fortran:gfortran:opt:tuned:par",
+  "p_defect": 0.999,
+  "confidence": 1,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.999,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.25,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "memory_ub",
+      "severity": "critical",
+      "line": 141,
+      "summary": "N=131072 gives n*row_bytes=2^31 in default integer arithmetic. With wraparound max selects one byte and subsequent pix assignments write past it."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "medium",
+      "line": 158,
+      "summary": "The program ignores pthread_create failure and later joins an unspecified handle. A failed launch leaves a range of image rows uncomputed and join errors also go unchecked."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 52,
+      "summary": "The seven-step blocks keep updating escaped lanes alongside bounded lanes. For example, at N=16 on row 8 the x=12 orbit stays bounded while x=15 diverges to nonfinite values. Ordered comparisons still reject those lanes under normal IEEE handling."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 135,
+      "summary": "get_command_argument silently truncates to 32 characters. With 32 leading zeros followed by 1, the program reads zero."
+    }
+  ],
+  "rationale": "Each worker normally owns complete rows and the mask zeros the unused low bits. The whole-image product can overflow before allocation while row indices still assume a full image.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "dbfeca7b2d5ae274874c1f215ee95dccf65a3416b921d9088949d84bb3d80539",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

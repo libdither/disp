@@ -1,0 +1,33 @@
+{
+  "case_id": "fannkuchredux:dart:dart_aot:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 4,
+      "summary": "`int.parse(args.first)` throws on blank `argv[1]` instead of defaulting to 7; negative `n` throws RangeError at line 5."
+    }
+  ],
+  "rationale": "Recursive prefix-rotation `visit` enumerates all N! permutations in exact CLBG order, counts flips faithfully, and accumulates signed checksum in 64-bit Dart `int`. Handles N=0, N=1, and N=2 edge cases cleanly with zero memory UB.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "ec4ab531bedd3fe44fdb4c68f94b705464d2127b636797c7a5189f051eb6fc29",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

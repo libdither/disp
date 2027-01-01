@@ -1,0 +1,33 @@
+{
+  "case_id": "nbody:fsharp:fsharp:opt:tuned:fast",
+  "p_defect": 0.015,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 22,
+      "summary": "`int args[0]` throws on blank `argv[1]` instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "Bit-identical orbital constants, exact `(i, j)` interaction order with sound end-of-`i` position updates, no FMA contraction under .NET RyuJIT, `InvariantCulture` `sprintf \"%.9f\\n%.9f\\n\"` formatting, and clean `BENCH_ITERS` support.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "0ae05e5207b14382ef8eec45b89bd727a2447c8169a6d529891964269785fbf6",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:fsharp:fsharp:opt:tuned:compact",
+  "p_defect": 0.007,
+  "confidence": 0.99,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.003,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Overlapping Array.Copy rotates each prefix after all shorter prefixes return to their original order. Reversing only the work copy leaves enumeration intact, and sign alternates on every visit including the identity. N=1 and N=2 match the oracle.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "6b9c6950c3c446b71d9172981fc9612a8571a13abc32e62f2e7e4403d6b81d55",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

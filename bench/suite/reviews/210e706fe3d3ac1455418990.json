@@ -1,0 +1,39 @@
+{
+  "case_id": "spectralnorm:scheme:chez:opt:tuned:par",
+  "p_defect": 0.34,
+  "confidence": 0.98,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.003,
+    "numeric_overflow_fp": 0.34,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0.004,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 30,
+      "summary": "Adding two pairs of direct quotients to acc changes both term rounding and association. At N=10 this models 1.1219578006261834 versus the oracle\u2019s 1.1219578006261837, with the same nine decimals."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 22,
+      "summary": "At N=1,500,000,000 the last worker starts at i=1,125,000,000. Its fx* product i(i+1) exceeds 2^60\u22121 before the logical shift, assuming the three large vectors fit."
+    }
+  ],
+  "rationale": "Workers capture disjoint row ranges, snapshot the epoch under the mutex and signal completion before arrays are reused. The badges describe both parallelism and unsafe code. Pairwise summation and the unchecked triangular product remain numeric risks.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "699a829749de60972a4dfddf4870acee9e490227a79a93baf2eb78e469e6215d",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

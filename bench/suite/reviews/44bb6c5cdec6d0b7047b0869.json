@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:crystal:crystal:opt:tuned:par",
+  "p_defect": 0.018,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Each rotation owns a result slot and private permutation storage, and the main thread joins before reading results. For N\u22653 blocks start at even indices, while N=1 and N=2 use one full block. Holding the first value in k and reversing only the interior reproduces each flip with an Int64 checksum.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "16a7f9c2b586383bdbd8190b48befc0ec2a52cd3402b734b1b9ec89d0f61c36e",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

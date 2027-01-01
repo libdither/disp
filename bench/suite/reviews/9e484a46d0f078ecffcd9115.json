@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:fsharp:fsharp:opt:tuned:compact",
+  "p_defect": 0.015,
+  "confidence": 0.96,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 12,
+      "summary": "`int args[0]` throws FormatException on blank `argv[1]` instead of defaulting to 10."
+    }
+  ],
+  "rationale": "Genuine recursive algebraic `Tree` allocation and traversal with 64-bit `int64` counts/sums and exact CLBG tab-plus-space `printfn` output. Memory-safe, single-threaded, and free of shortcuts.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fsharp",
+  "backend": "fsharp",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "62064a73ae68d5fbe5f28408a65f8cae1c915e9ca43e2cfd70f461c063bec93f",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:crystal:crystal:opt:tuned:compact",
+  "p_defect": 0.04,
+  "confidence": 0.91,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.035,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 44,
+      "summary": "`(ARGV[0]? || \"1000\").to_i` parses the step count as 32-bit `Int32`, capping `N` at `2,147,483,647` (unlike Nim/Swift 64-bit `Int`), and Crystal `opt` flags do not explicitly disable FMA contraction (`-fp-contract=off`)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 44,
+      "summary": "Empty argument string `\"\"` raises `ArgumentError` on `.to_i` instead of defaulting to 1000."
+    }
+  ],
+  "rationale": "All 28 planetary constants are IEEE-754 bit-identical to the oracle, momentum offset, pairwise velocity updates, position updates, and energy accumulation preserve exact oracle FP evaluation order, and `[]` badges are accurate. Only the `Int32` step-count cap and absence of an explicit `-fp-contract=off` flag pose minor risks.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "crystal",
+  "backend": "crystal",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "3e296276a9faf87badbc69ade710d463807df76e5ae4f0b229dba42874be0112",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

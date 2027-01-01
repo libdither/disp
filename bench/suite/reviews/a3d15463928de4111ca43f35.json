@@ -1,0 +1,45 @@
+{
+  "case_id": "mandelbrot:fortran:gfortran:opt:tuned:par",
+  "p_defect": 0.14,
+  "confidence": 0.92,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.09,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.05,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 141,
+      "summary": "total_bytes = max(1, n * row_bytes) and base = y * j%row_bytes (line 87) use 32-bit signed integer, overflowing at n >= 131072 into signed UB and a 1-byte allocation followed by massive heap OOB writes."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 158,
+      "summary": "pthread_create return code rc is ignored, risking pthread_join (line 163) on uninitialized threads(t) and missing rows on thread-creation failure."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 136,
+      "summary": "Explicit empty argv[1] aborts on list-directed read, and line 170 relies on Linux-specific /dev/stdout."
+    }
+  ],
+  "rationale": "8-pixel 7x7 unrolled mandel8 matches the oracle bit-for-bit under -ffp-contract=off with NaN-safe <= 4.0 checks, proper trailing-bit masking, disjoint row slices across pthreads (Tier 5 ASan+UBSan clean), and accurate [par, unsafe] badges. Main risk is 32-bit signed integer overflow of n * row_bytes at n >= 131072.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "fortran",
+  "backend": "gfortran",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "dbfeca7b2d5ae274874c1f215ee95dccf65a3416b921d9088949d84bb3d80539",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

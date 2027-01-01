@@ -1,0 +1,45 @@
+{
+  "case_id": "mandelbrot:odin:odin:opt:tuned:simd-par",
+  "p_defect": 0.07,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.045,
+    "concurrency_determinism": 0.03,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 83,
+      "summary": "Discards strconv.parse_int's ok flag, so empty or whitespace-padded argv[1] becomes n = 0 (inv_n = +Inf, outputs P4\\n0 0\\n), and negative n panics in make([]f64, padded_n) on line 88."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 27,
+      "summary": "Odin's -o:speed build flags omit an explicit FMA-disable flag (minor theoretical caveat on FMA targets)."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 110,
+      "summary": "Does not check thread.create_and_start_with_poly_data for nil before calling thread.join/thread.destroy (lines 115-116)."
+    }
+  ],
+  "rationale": "Vectorizes 8 pixels via two #simd[4]f64 lanes with 7x7 unrolled iterations and NaN-safe simd.lanes_le checks (verified bit-identical to the oracle), uses 64-bit int buffer sizing, masks trailing padding bits, partitions disjoint rows across core:thread workers, and declares accurate [simd, par, unsafe] badges. Only unchecked parse_int, nil-thread check, and explicit FMA-off flag are minor caveats.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "odin",
+  "backend": "odin",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "mandelbrot",
+  "source_sha256": "a7f6828a601016526e8acaa9c508c3636ce3cf76eaedb920810a20739327dbf3",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9"
+}

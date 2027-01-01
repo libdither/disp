@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:nim:nim:opt:tuned:compact",
+  "p_defect": 0.009,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.004,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.004,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Each recursive call restores its prefix after all rotations, yielding exactly the oracle order. Flips mutate a copy, sign changes even on zero-flip visits, and the native 64-bit sum avoids a factorial index. The base case gives zero at N=1.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "nim",
+  "backend": "nim",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "b52c4699e4000134a06dea94c0bce2a61d0584ba5d2a35c8c440edcaef850992",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

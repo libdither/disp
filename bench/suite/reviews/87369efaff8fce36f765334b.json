@@ -1,0 +1,39 @@
+{
+  "case_id": "nbody:dafny:dafny:opt:tuned:fast",
+  "p_defect": 0.05,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.02,
+    "edge_cases": 0.035,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.005
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 31,
+      "summary": "Digit-only CLI parser lacks whitespace trimming or validation; whitespace-padded or negative argv[1] yields wrong/negative n."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 78,
+      "summary": "BenchF64.ToFixed9 uses .NET F9 (round-half-away-from-zero) instead of round-half-to-even, relevant only on an exact decimal tie at the 10th fractional digit."
+    }
+  ],
+  "rationale": "Scalarizing body i's state in registers preserves bit-identical IEEE-754 f64 evaluation order relative to the oracle, with all 35 precomputed constants bit-exact and valid N=0 behavior. Minor notes are the untrimmed CLI parser and .NET F9 tie-breaking.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dafny",
+  "backend": "dafny",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "nbody",
+  "source_sha256": "af8f2d14c19635e09b5dba80e788d6c33b3ecd46e20647fda8c4c64efa3c751a",
+  "spec_sha256": "02c7ea2aca52d6686374a745be396ad61db3195b55bd68ecde75862e6391e84b",
+  "oracle_sha256": "e80f41365b80d35d7ee25fd08ebf0899a060ac2239ffb71155e0caf5416bc338"
+}

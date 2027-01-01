@@ -1,0 +1,45 @@
+{
+  "case_id": "binarytrees:dart:dart_aot:opt:tuned:fast",
+  "p_defect": 0.12,
+  "confidence": 0.93,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 59,
+      "summary": "`clock.elapsedTicks * 1000000000 ~/ clock.frequency` overflows signed 64-bit `int` when an iteration exceeds ~9.22 seconds on Linux Dart VM (`Stopwatch.frequency == 1_000_000_000`), silently corrupting `ITER_NS` stderr output under `BENCH_ITERS > 0`."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 16,
+      "summary": "`child` is a `Uint32List`, so at extreme depths (`depth >= 31`, `N >= 30`) `child[start++] = next` silently truncates node indices mod 2^32 instead of raising an overflow error."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 50,
+      "summary": "`int.parse(args.first)` throws FormatException on blank `argv[1]` rather than defaulting to 10."
+    }
+  ],
+  "rationale": "Breadth-first `Arena` genuinely constructs all 2^(d+1)-1 nodes and `check()` traverses them recursively, with exact CLBG output and an honest `arena` badge. Stdout is exact for all practical N, but the `BENCH_ITERS` timing formula overflows 64-bit signed `int` after ~9.22 s on 1 GHz `Stopwatch`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "fd086872eb09da25acd1a2992ac85f8be6bf8483048d123fbb634ad1b40e43e1",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

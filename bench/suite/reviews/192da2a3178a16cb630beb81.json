@@ -1,0 +1,45 @@
+{
+  "case_id": "fannkuchredux:perl:perl:opt:tuned:fast",
+  "p_defect": 0.996,
+  "confidence": 0.998,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.99,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.13,
+    "edge_cases": 0.997,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 35,
+      "summary": "005 produces Pfannkuchen(005) instead of Pfannkuchen(5)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "The defined-or fallback misses an explicit empty argument, for which the oracle uses 7."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 8,
+      "summary": "C* truncates index 256 to zero at N=257, so the packed state is no longer a permutation. This is far beyond practical enumeration."
+    }
+  ],
+  "rationale": "The final flip is counted up front and alternating swaps carry into longer rotations. The output embeds the original argument. The packed permutation also has a range restriction.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "3aa8c12826e57a05e8c06cc90e74b3766d2fe6db93a5314afb42584fa201a338",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

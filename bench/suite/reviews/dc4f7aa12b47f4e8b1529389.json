@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:typescript:tsc_node:opt:tuned:fast",
+  "p_defect": 0.14,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.04,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.14,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 15,
+      "summary": "At N=31 the stretch depth is 32. Index 2^31 stores child 2^32 as zero in Uint32Array, falsely marking a leaf if the 32 GiB pool can be allocated."
+    }
+  ],
+  "rationale": "Pool reuse resets every reachable link and leaf, and the retained tree has independent storage. Child indices have a narrower range than the arithmetic used to compute them.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "typescript",
+  "backend": "tsc_node",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "825b287066bd2a2102fa877ab3b326e4e0ef9833d63c23d4da37ee43a722d12b",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

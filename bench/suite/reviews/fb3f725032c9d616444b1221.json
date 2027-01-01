@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:elixir:elixir:opt:tuned:fast",
+  "p_defect": 0.012,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.006,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.001,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "All unrolled flips clauses (k = 1..11) and rot_r clauses (r = 2..11) plus their general fallbacks for k, r >= 12 were verified exact, and the 2-step even/odd loop matches CLBG order for all N >= 1 (including N = 2).",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "elixir",
+  "backend": "elixir",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "09d6ea49aee923776d237ac15ba065cb2f5363050e3b5619ee381e7eb164c5c8",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

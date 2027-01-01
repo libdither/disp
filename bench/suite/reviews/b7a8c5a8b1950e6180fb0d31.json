@@ -1,0 +1,26 @@
+{
+  "case_id": "spectralnorm:perl:perl:opt:tuned:compact",
+  "p_defect": 0.008,
+  "confidence": 0.98,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.001,
+    "numeric_overflow_fp": 0.007,
+    "edge_cases": 0.002,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [],
+  "rationale": "Even and odd passes alternate the correct matrix and transpose. Copying u before pass 38 retains the result of the nineteenth A-transpose-A application for the final quotient. The reciprocal precedes multiplication and reductions proceed in index order.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "perl",
+  "backend": "perl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "143231c533594b9e6bf9fff73707c929ccd97e3266a68b61a3d1f48808aa4d8b",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

@@ -1,0 +1,26 @@
+{
+  "case_id": "fannkuchredux:scheme:chez:opt:tuned:compact",
+  "p_defect": 0.012,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.002,
+    "numeric_overflow_fp": 0.002,
+    "edge_cases": 0.008,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.0
+  },
+  "findings": [],
+  "rationale": "Implements exact CLBG permutation rotation and prefix flips with safe generic arithmetic under Chez optimize-level 2. Handles N = 1 and N = 2 accurately.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "scheme",
+  "backend": "chez",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fannkuchredux",
+  "source_sha256": "e24511635bedcaff5b9c53bcbc3754c02304ea3c3eb4f3e9679516526c2b5f26",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400"
+}

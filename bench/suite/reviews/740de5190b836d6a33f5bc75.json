@@ -1,0 +1,45 @@
+{
+  "case_id": "spectralnorm:commonlisp:sbcl:opt:tuned:par",
+  "p_defect": 0.085,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.03,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.04,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 20,
+      "summary": "Replaces (1.0 / d) * u[j] with u[j] / d and groups 4 terms before adding to acc, introducing minor FP reassociation vs the oracle (still matches 9 decimal digits in practice)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 10,
+      "summary": "Under (safety 0), (the fixnum (* i (the fixnum (1+ i)))) would overflow 63-bit fixnum for i >= 2^31 (and N = 0 violates the non-negative double-float assertion on line 94)."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 76,
+      "summary": "Mutates shared closure variables cur-in/cur-out/cur-tr/stop across threads synchronized via SBCL semaphores under (safety 0); sound via semaphore happens-before and join-thread, but relies on value-cell memory ordering without explicit atomic primitives."
+    }
+  ],
+  "rationale": "Parallel 4-thread worker pool partitions [0, N) into disjoint ranges with semaphore barriers and joins all workers cleanly, accurately carrying both par and unsafe badges. Minor risks come from 4-way FP reassociation + u/d rounding, unchecked (safety 0) fixnum bounds, and semaphore-synchronized closure mutation.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "commonlisp",
+  "backend": "sbcl",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "1ec03c474750164f490ac72e31b1b5d8347844704b5580856b21ca5ff4245636",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}

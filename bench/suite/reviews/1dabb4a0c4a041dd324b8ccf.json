@@ -1,0 +1,33 @@
+{
+  "case_id": "binarytrees:kotlin:kotlinc:opt:tuned:fast",
+  "p_defect": 0.02,
+  "confidence": 0.95,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.005,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.01,
+    "edge_cases": 0.015,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 51,
+      "summary": "`args.firstOrNull()?.toInt()` throws NumberFormatException on blank `argv[1]` instead of defaulting to 10."
+    }
+  ],
+  "rationale": "DFS flat `Arena` genuinely builds and recursively traverses all 2^(d+1)-1 nodes, checks 32-bit array sizing with `Math.toIntExact`, uses 64-bit `Long` counts/sums and LF-only `appendLine`, has a sound `System.nanoTime()` `BENCH_ITERS` harness, and accurately declares `arena`.",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "kotlin",
+  "backend": "kotlinc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "binarytrees",
+  "source_sha256": "e19a21ad1effb6e746203910651e421e9597fcb3f82e5b3f9575ebe529125808",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c"
+}

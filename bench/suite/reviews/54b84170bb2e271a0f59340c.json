@@ -1,0 +1,39 @@
+{
+  "case_id": "fasta:dart:dart_aot:opt:tuned:fast",
+  "p_defect": 0.18,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.003,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.18,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "line": 113,
+      "summary": "With BENCH_ITERS enabled, elapsedTicks * 1000000000 wraps at 9,223,372,037 ticks before division. At 1 GHz this can report a negative ITER_NS after 9.23 seconds. Normal stdout is unaffected.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    },
+    {
+      "line": 52,
+      "summary": "For N=5*2^60, 8N wraps to -2^63 before the period cap and all three section counts wrap negative. The requested output is far beyond ordinary storage limits.",
+      "category": "numeric_overflow_fp",
+      "severity": "low"
+    }
+  ],
+  "rationale": "I checked that the generator returns to 42 after 139968 steps and both ceiling tables equal the oracle at every residue. The 3N offset continues the same stream, and the extra 60 bytes cover any row crossing the period boundary. The optional timer also has a much smaller overflow threshold.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "dart",
+  "backend": "dart_aot",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "fasta",
+  "source_sha256": "2bd3fb0d25dfd01ae4bf15be3945f4e40085d8b67b27d357d29a40fbfc981279",
+  "spec_sha256": "d067ba7744b45691660e74788de596a350e67d97844008af46c2dab9e2aadd36",
+  "oracle_sha256": "476b2395ee740ee56569a2c97b9d69c8462b93da543ab14b3efd14dc5a1b2e06"
+}

@@ -1,0 +1,33 @@
+{
+  "case_id": "merkletrees:disp:disp:verified:verified",
+  "p_defect": 0.13,
+  "confidence": 0.96,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.005,
+    "edge_cases": 0.01,
+    "concurrency_determinism": 0.001,
+    "proof_completeness": 0.13
+  },
+  "findings": [
+    {
+      "category": "proof_completeness",
+      "severity": "low",
+      "line": 396,
+      "summary": "The root theorem expands the same node_hash used by both passes. A wrong mixing constant or rotation shared by build and verify would still satisfy the structural result. There is no independent numeric hash or rendered-output equivalence theorem."
+    }
+  ],
+  "rationale": "solve_merkletrees uses : and directly materializes the checked tree before a separate checked traversal. The induction proves the exact verified node count, including a single leaf at depth zero, and the salts, shifts, mixing constants and nibble order match the oracle. There are no :: signatures or local proof escapes, though Tree-valued word totality alone does not certify the numeric digest.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "disp",
+  "backend": "disp",
+  "profile": "verified",
+  "track": "verified",
+  "task": "merkletrees",
+  "source_sha256": "108fbc12ee173d84c6290024bdd806cf3434273b0cf2241d133fa88bd1555f4c",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f"
+}

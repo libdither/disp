@@ -1,0 +1,33 @@
+{
+  "case_id": "spectralnorm:swift:swiftc:opt:tuned:fast",
+  "p_defect": 0.043,
+  "confidence": 0.97,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.002,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.039,
+    "edge_cases": 0.003,
+    "concurrency_determinism": 0,
+    "proof_completeness": 0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 26,
+      "summary": "At N=3,037,000,500 the element count n*n traps on signed 64-bit overflow. Even N=1,073,741,824 requires 2^63 bytes before array overhead."
+    }
+  ],
+  "rationale": "The matrix and output pointer scopes are disjoint and each borrowed row has n entries. SIMD multiplies neighboring columns independently, preserving each output's row order, and an odd tail handles N=1. The allocation limit lies beyond feasible full-matrix sizes.",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "swift",
+  "backend": "swiftc",
+  "profile": "opt",
+  "track": "tuned",
+  "task": "spectralnorm",
+  "source_sha256": "b9aff2d0a835bf11e8c59cde340408395874b7d7a902b9d7a50fedd95218ee4e",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd"
+}
