@@ -1,0 +1,53 @@
+val n = case CommandLine.arguments () of [] => 2000 | s::_ => Option.valOf (Int.fromString s);
+val word = Word64.fromInt;
+val int = Word64.toInt;
+val xor = Word64.xorb;
+fun hex x n digits =
+  if n = 0 then String.implode digits
+  else hex (Word64.>> x (word 4)) (n-1)
+           (String.sub "0123456789abcdef" (int x mod 16)::digits);
+val offset = word 0xcbf29ce484222325;
+fun mix h x = word (int (xor h x) * 1099511628211);
+
+(* The sentinel links the most and least recently used keys. *)
+val root = 512;
+val prev = Array.array 513 root;
+val next = Array.array 513 root;
+val values = Array.array 512 (None : Word64.word option);
+fun link a b = (Array.update next a b; Array.update prev b a);
+fun detach key = link (Array.sub prev key) (Array.sub next key);
+fun push key = (link key (Array.sub next root); link root key);
+fun touch key = (detach key; push key);
+fun evict () =
+  let val key = Array.sub prev root in detach key; Array.update values key None end;
+fun finish key acc =
+  if key = root then acc else
+  let val value = Option.valOf (Array.sub values key)
+      val entry = Word64.orb (Word64.<< (word key) (word 32)) value
+  in finish (Array.sub next key) (mix acc entry) end;
+
+fun run i state acc size hits misses evictions =
+  if i = n then
+    print (String.concatWith " " (List.map Int.toString [hits,misses,evictions,size]) ^
+           " " ^ hex (finish (Array.sub next root) acc) 16 [] ^ "\n")
+  else
+  let
+    val s = word (int state * 6364136223846793005 + 1442695040888963407)
+    fun shift k = Word64.>> s (word k)
+    val key = int (shift 16) mod 512
+    val old = Array.sub values key
+  in
+    if int (shift 32) mod 10 < 6 then
+      (case old of
+         Some v => (touch key; run (i+1) s (mix acc v) size (hits+1) misses evictions)
+       | None => run (i+1) s (mix acc (word (key+1))) size hits (misses+1) evictions)
+    else
+      let val value = Word64.andb (xor (shift 8) (word i)) (word 0xffffffff) in
+        Array.update values key (Some value);
+        if Option.isSome old then (touch key; run (i+1) s acc size hits misses evictions)
+        else if size = 256 then
+          (evict (); push key; run (i+1) s acc size hits misses (evictions+1))
+        else (push key; run (i+1) s acc (size+1) hits misses evictions)
+      end
+  end;
+run 0 (word 0x123456789abcdef0) offset 0 0 0 0;

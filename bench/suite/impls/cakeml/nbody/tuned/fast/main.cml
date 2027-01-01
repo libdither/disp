@@ -1,0 +1,99 @@
+val n = case CommandLine.arguments () of [] => 1000 | s::_ => Option.valOf (Int.fromString s);
+val add = Double.+;
+val sub = Double.-;
+val mul = Double.*;
+val divide = Double./;
+val real = Double.fromInt;
+val zero = real 0;
+fun sq x = mul x x;
+
+fun decimal s = Option.valOf (Double.fromString s);
+val pi = decimal "3.141592653589793";
+val solar = mul (real 4) (sq pi);
+val year = decimal "365.24";
+val dt = decimal "0.01";
+val half = decimal "0.5";
+fun planet x y z vx vy vz m =
+  (decimal x, decimal y, decimal z, mul year (decimal vx),
+   mul year (decimal vy), mul year (decimal vz), mul solar (decimal m));
+val planets = [
+  planet "4.84143144246472090" "-1.16032004402742839" "-1.03622044471123109e-1"
+    "1.66007664274403694e-3" "7.69901118419740425e-3" "-6.90460016972063023e-5" "9.54791938424326609e-4",
+  planet "8.34336671824457987" "4.12479856412430479" "-4.03523417114321381e-1"
+    "-2.76742510726862411e-3" "4.99852801234917238e-3" "2.30417297573763929e-5" "2.85885980666130812e-4",
+  planet "1.28943695621391310e1" "-1.51111514016986312e1" "-2.23307578892655734e-1"
+    "2.96460137564761618e-3" "2.37847173959480950e-3" "-2.96589568540237556e-5" "4.36624404335156298e-5",
+  planet "1.53796971148509165e1" "-2.59193146099879641e1" "1.79258772950371181e-1"
+    "2.68067772490389322e-3" "1.62824170038242295e-3" "-9.51592254519715870e-5" "5.15138902046611451e-5"];
+fun momentum (_,_,_,u,v,w,m) (a,b,c) =
+  (add a (mul u m), add b (mul v m), add c (mul w m));
+val (px,py,pz) = List.foldl momentum (zero,zero,zero) planets;
+fun offset p = divide (sub zero p) solar;
+val sun = (zero,zero,zero,offset px,offset py,offset pz,solar);
+fun norm x y z = add (add (sq x) (sq y)) (sq z);
+
+fun energy bodies =
+  let
+    fun sum xs total =
+      case xs of [] => total
+      | (x,y,z,u,v,w,m)::rest =>
+        let
+          fun potential (a,b,c,_,_,_,mass) e =
+            sub e (divide (mul m mass) (Double.sqrt (norm (sub x a) (sub y b) (sub z c))))
+          val kinetic = mul (mul half m) (norm u v w)
+        in sum rest (List.foldl potential (add total kinetic) rest) end
+  in sum bodies zero end;
+
+(* Scale the exact significand before rounding to nearest, ties to even. *)
+fun fixed x =
+  let
+    val bits = Word64.toInt (Double.toWord (Double.abs x))
+    val unit = exp 2 52
+    val scale = exp 2 (1075 - bits div unit)
+    val num = (unit + bits mod unit) * 1000000000
+    val q = num div scale
+    val r = 2 * (num mod scale)
+    val y = if r > scale orelse (r = scale andalso odd q) then q+1 else q
+    val frac = Int.toString (1000000000 + y mod 1000000000)
+  in
+    (if Double.< x zero then "-" else "") ^ Int.toString (y div 1000000000) ^
+    "." ^ String.substring frac 1 9 ^ "\n"
+  end;
+
+fun mutable (x,y,z,u,v,w,m) = (Ref x,Ref y,Ref z,Ref u,Ref v,Ref w,m);
+fun snapshot (x,y,z,u,v,w,m) = (!x,!y,!z,!u,!v,!w,m);
+fun move (x,y,z,u,v,w,m) =
+  (x := add (!x) (mul dt (!u));
+   y := add (!y) (mul dt (!v));
+   z := add (!z) (mul dt (!w)));
+
+fun interact (x,y,z,u,v,w,m) (a,b,c,r,s,t,h) =
+  let
+    val dx = sub (!x) (!a)
+    val dy = sub (!y) (!b)
+    val dz = sub (!z) (!c)
+    val d2 = norm dx dy dz
+    val mag = divide dt (mul d2 (Double.sqrt d2))
+    fun impulse d mass = mul (mul d mass) mag
+  in
+    u := sub (!u) (impulse dx h);
+    v := sub (!v) (impulse dy h);
+    w := sub (!w) (impulse dz h);
+    r := add (!r) (impulse dx m);
+    s := add (!s) (impulse dy m);
+    t := add (!t) (impulse dz m)
+  end;
+
+val bodies = List.map mutable (sun::planets);
+val [a,b,c,d,e] = bodies;
+fun run steps =
+  if steps <= 0 then () else
+  (interact a b; interact a c; interact a d; interact a e;
+   interact b c; interact b d; interact b e;
+   interact c d; interact c e;
+   interact d e;
+   move a; move b; move c; move d; move e;
+   run (steps-1));
+print (fixed (energy (sun::planets)));
+run n;
+print (fixed (energy (List.map snapshot bodies)));

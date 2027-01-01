@@ -1,0 +1,89 @@
+val raw = TextIO.inputAll (TextIO.openStdIn ());
+val size = String.size raw;
+val get = Word8Array.sub;
+val put = Word8Array.update;
+val byte = Word8.fromChar;
+val seq = Word8Array.array (size + size div 2) (Word8.fromInt 0);
+val scratch = Word8Array.array (Word8Array.length seq) (Word8.fromInt 0);
+fun clean i j =
+  if i = size then j else
+  case String.sub raw i of
+    #"\n" => clean (i+1) j
+  | #">" =>
+    let val stop = String.scanEq i size #"\n" raw in
+      if stop < size then clean (stop+1) j
+      else (Word8Array.copyVec raw i (size-i) seq j; j+size-i)
+    end
+  | c => (put seq j (byte c); clean (i+1) (j+1));
+val length = clean 0 0;
+val patterns = ["agggtaaa|tttaccct",
+  "[cgt]gggtaaa|tttaccc[acg]", "a[act]ggtaaa|tttacc[agt]t",
+  "ag[act]gtaaa|tttac[agt]ct", "agg[act]taaa|ttta[agt]cct",
+  "aggg[acg]aaa|ttt[cgt]ccct", "agggt[cgt]aa|tt[acg]accct",
+  "agggta[cgt]a|t[acg]taccct", "agggtaa[cgt]|[acg]ttaccct"];
+fun code c =
+  case c of #"A" => 0 | #"a" => 0 | #"C" => 1 | #"c" => 1
+          | #"G" => 2 | #"g" => 2 | #"T" => 3 | #"t" => 3 | _ => 4;
+val lookup = Array.array 65536 (~1);
+fun register s reverse =
+  let
+    val key = List.foldl (fn c => fn x => 4*x + code c) 0 (String.explode s)
+    fun change i =
+      if i = 8 then () else
+      let val weight = exp 4 (7-i)
+          val old = code (String.sub s i)
+          val id = if reverse then 8-i else i+1
+          fun add b = if b = old then () else Array.update lookup (key + (b-old)*weight) id
+      in List.app add [0,1,2,3]; change (i+1) end
+  in Array.update lookup key 0; change 0 end;
+register "agggtaaa" False;
+register "tttaccct" True;
+val counts = Array.array 9 0;
+val allowed = Array.array 9 0;
+fun count i bits valid =
+  if i = length then () else
+  let val b = code (Char.fromByte (get seq i))
+      val key = (bits*4 + b) mod 65536
+      val id = Array.sub lookup key
+  in
+    if b = 4 then count (i+1) 0 0 else
+    (if valid >= 7 andalso id >= 0 andalso i >= Array.sub allowed id then
+       (Array.update counts id (Array.sub counts id + 1); Array.update allowed id (i+8))
+     else ();
+     count (i+1) key (valid+1))
+  end;
+count 0 0 0;
+List.app (fn (p,c) => print (p ^ " " ^ Int.toString c ^ "\n"))
+         (List.zip (patterns,List.tabulate 9 (Array.sub counts)));
+
+fun substitute src dst n match replacement =
+  let
+    val m = String.size replacement
+    fun loop i j =
+      if i = n then j else
+      let val stop = match src n i in
+        if stop = i then (put dst j (get src i); loop (i+1) (j+1))
+        else (Word8Array.copyVec replacement 0 m dst j; loop stop (j+m))
+      end
+  in loop 0 0 end;
+fun words options src n i =
+  let
+    fun same s k =
+      k = String.size s orelse
+      (get src (i+k) = byte (String.sub s k) andalso same s (k+1))
+    fun try xs =
+      case xs of [] => i
+      | s::rest => if i+String.size s <= n andalso same s 0 then i+String.size s
+                   else try rest
+  in try options end;
+fun span start finish minimum src n i =
+  if get src i <> byte start then i else
+  let val j = Word8Array.scanEq (i+1) n (byte finish) src in
+    if j = n orelse j-i-1 < minimum then i else j+1
+  end;
+val a = substitute seq scratch length (words ["tHaN","tHat"]) "<4>";
+val b = substitute scratch seq a (words ["aND","caN","HaD","HaS","WaS"]) "<3>";
+val c = substitute seq scratch b (words ["aN","aS","at","BY"]) "<2>";
+val d = substitute scratch seq c (span #"<" #">" 0) "|";
+val result = substitute seq scratch d (span #"|" #"|" 1) "-";
+print ("\n" ^ Int.toString size ^ "\n" ^ Int.toString length ^ "\n" ^ Int.toString result ^ "\n");

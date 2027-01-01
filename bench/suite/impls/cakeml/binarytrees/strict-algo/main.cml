@@ -1,0 +1,26 @@
+val n = case CommandLine.arguments () of [] => 10 | s::_ => Option.valOf (Int.fromString s);
+
+datatype tree = Leaf | Branch tree tree;
+fun build depth =
+  if depth = 0 then Leaf else Branch (build (depth-1)) (build (depth-1));
+fun check tree =
+  case tree of Leaf => 1 | Branch left right => 1 + check left + check right;
+
+val deepest = max n 6;
+fun report label depth count =
+  print (label ^ " of depth " ^ Int.toString depth ^
+         "\t check: " ^ Int.toString count ^ "\n");
+report "stretch tree" (deepest+1) (check (build (deepest+1)));
+val retained = build deepest;
+
+fun sumTrees depth remaining total =
+  if remaining = 0 then total
+  else sumTrees depth (remaining-1) (total + check (build depth));
+fun levels depth =
+  if depth > deepest then () else
+  let val iterations = exp 2 (deepest-depth+4) in
+    report (Int.toString iterations ^ "\t trees") depth (sumTrees depth iterations 0);
+    levels (depth+2)
+  end;
+levels 4;
+report "long lived tree" deepest (check retained);

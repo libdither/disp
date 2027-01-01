@@ -1,0 +1,76 @@
+val input = TextIO.inputAll (TextIO.openStdIn ());
+val size = String.size input;
+val at = String.sub input;
+val bases = Word8Array.array size (Word8.fromInt 0);
+fun code c =
+  case c of #"A" => 0 | #"a" => 0 | #"C" => 1 | #"c" => 1
+          | #"G" => 2 | #"g" => 2 | #"T" => 3 | #"t" => 3 | _ => 4;
+fun newline c = c = #"\n" orelse c = #"\r";
+fun skip i = if i = size orelse newline (at i) then i else skip (i+1);
+fun collect i count active start =
+  if i >= size then count else
+  let val c = at i in
+    if start andalso c = #">" then
+      if active then count
+      else collect (skip i) 0 (i+6 <= size andalso String.substring input i 6 = ">THREE") True
+    else if newline c then collect (i+1) count active True
+    else if not active orelse Char.isSpace c then collect (i+1) count active False
+    else (Word8Array.update bases count (Word8.fromInt (code c));
+          collect (i+1) (count+1) True False)
+  end;
+val n = collect 0 0 False True;
+fun base i = Word8.toInt (Word8Array.sub bases i);
+val singles = Array.array 4 0;
+val pairs = Array.array 16 0;
+fun bump table key = Array.update table key (Array.sub table key + 1);
+fun count i prev =
+  if i = n then () else
+  let val b = base i in
+    if b < 4 then bump singles b else ();
+    if b < 4 andalso prev < 4 then bump pairs (4*prev+b) else ();
+    count (i+1) b
+  end;
+count 0 4;
+
+fun label i = String.str (String.sub "ACGT" i);
+fun report table total key =
+  let
+    fun precedes (a,x) (b,y) = x > y orelse (x = y andalso a < b)
+    fun line (i,c) =
+      let val p = (200000*c + total) div (2*total) in
+        print (key i ^ " " ^ Int.toString (p div 1000) ^ "." ^
+               String.substring (Int.toString (1000+p mod 1000)) 1 3 ^ "\n")
+      end
+    val rows = List.tabulate (Array.length table) (fn i => (i,Array.sub table i))
+  in List.app line (List.sort precedes rows); print "\n" end;
+report singles (max 1 n) label;
+report pairs (max 1 (n-1)) (fn i => label (i div 4) ^ label (i mod 4));
+
+fun query pattern =
+  let
+    val k = String.size pattern
+    val range = exp 4 k
+    val buckets = 2 * min n range + 1
+    val keys = Array.array buckets (~1)
+    val counts = Array.array buckets 0
+    fun probe key i =
+      let val old = Array.sub keys i in
+        if old = ~1 orelse old = key then i else probe key ((i+1) mod buckets)
+      end
+    fun slot key = probe key (key mod buckets)
+    fun scan i valid bits =
+      if i = n then () else
+      let val b = base i
+          val key = (bits*4 + b) mod range
+      in if b = 4 then scan (i+1) 0 0
+         else if valid+1 < k then scan (i+1) (valid+1) key
+         else let val j = slot key in
+           Array.update keys j key; bump counts j; scan (i+1) k key
+         end
+      end
+    val target = List.foldl (fn c => fn x => x*4 + code c) 0 (String.explode pattern)
+  in
+    scan 0 0 0;
+    print (Int.toString (Array.sub counts (slot target)) ^ "\t" ^ pattern ^ "\n")
+  end;
+List.app query ["GGT","GGTA","GGTATT","GGTATTTTAATT","GGTATTTTAATTTATAGT"];

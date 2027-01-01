@@ -1,0 +1,37 @@
+val n = case CommandLine.arguments () of [] => 1000 | s::_ => Option.valOf (Int.fromString s);
+val alu = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA";
+
+val seed = Ref 42;
+fun random alphabet limits =
+  let
+    val table = Word8Array.array 139968 (Word8.fromInt 0)
+    fun fill i j bounds =
+      case bounds of [] => ()
+      | limit::rest =>
+        if i = limit then fill i (j+1) rest
+        else (Word8Array.update table i (Word8.fromChar (String.sub alphabet j));
+              fill (i+1) j bounds)
+    fun next i =
+      (seed := (!seed * 3877 + 29573) mod 139968;
+       Word8Array.sub table (!seed))
+  in fill 0 0 limits; next end;
+
+val capacity = 61*512;
+val buffer = Word8Array.array capacity (Word8.fromInt 10);
+fun emit length base =
+  let
+    fun write i col pos =
+      if pos = capacity then (print (Word8Array.substring buffer 0 pos); write i 0 0)
+      else if i = length then
+        (Word8Array.update buffer pos (Word8.fromInt 10);
+         print (Word8Array.substring buffer 0 (if col = 0 then pos else pos+1)))
+      else if col = 60 then write i 0 (pos+1)
+      else (Word8Array.update buffer pos (base i); write (i+1) (col+1) (pos+1))
+  in write 0 0 0 end;
+
+print ">ONE Homo sapiens alu\n";
+emit (2*n) (fn i => Word8.fromChar (String.sub alu (i mod String.size alu)));
+print ">TWO IUB ambiguity codes\n";
+emit (3*n) (random "acgtBDHKMNRSVWY" [37792,54588,71384,109176,111975,114774,117574,120373,123172,125972,128771,131570,134370,137169,139968]);
+print ">THREE Homo sapiens frequency\n";
+emit (5*n) (random "acgt" [42404,70117,97767,139968]);

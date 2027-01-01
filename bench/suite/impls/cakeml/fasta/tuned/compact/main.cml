@@ -1,0 +1,18 @@
+val n = case CommandLine.arguments () of [] => 1000 | s::_ => Option.valOf (Int.fromString s);
+val alu = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA";
+val s = Ref 42;
+fun random a l i =
+  (s := (!s*3877+29573) mod 139968;
+   String.sub a (List.length (List.takeUntil (fn b => !s<b) l)));
+fun emit k f =
+  let fun go i l =
+    if i=k then (if l=[] then () else print (String.implode (List.rev l) ^ "\n"))
+    else if List.length l=60 then (print (String.implode (List.rev l) ^ "\n"); go i [])
+    else go (i+1) (f i::l)
+  in go 0 [] end;
+print ">ONE Homo sapiens alu\n";
+emit (2*n) (fn i => String.sub alu (i mod String.size alu));
+print ">TWO IUB ambiguity codes\n";
+emit (3*n) (random "acgtBDHKMNRSVWY" [37792,54588,71384,109176,111975,114774,117574,120373,123172,125972,128771,131570,134370,137169,139968]);
+print ">THREE Homo sapiens frequency\n";
+emit (5*n) (random "acgt" [42404,70117,97767,139968]);

@@ -1,0 +1,44 @@
+val input = TextIO.inputAll (TextIO.openStdIn ());
+val size = String.size input;
+val at = String.sub input;
+fun newline c = c = #"\n" orelse c = #"\r";
+fun headerEnd i =
+  if i = size then i
+  else if at i = #"\r" andalso i+1 < size andalso at (i+1) = #"\n" then i+2
+  else if newline (at i) then i+1 else headerEnd (i+1);
+val bases = "ABCDGHKMNRSTUVWYabcdghkmnrstuvwy";
+val pairs = "TVGHCDMKNYSAABWRTVGHCDMKNYSAABWR";
+fun complement c =
+  case String.findi (fn x => x = c) 0 bases of
+    None => c
+  | Some i => String.sub pairs i;
+
+val sequence = Word8Array.array size (Word8.fromInt 0);
+val line = Word8Array.array 61 (Word8.fromInt 10);
+fun flush count =
+  if count = 0 then () else
+  let
+    val width = min count 60
+    fun fill i =
+      if i = width then Word8Array.update line i (Word8.fromInt 10)
+      else (Word8Array.update line i (Word8Array.sub sequence (count-i-1)); fill (i+1))
+  in
+    fill 0;
+    print (Word8Array.substring line 0 (width+1));
+    flush (count-width)
+  end;
+
+fun read i count start =
+  if i = size then flush count else
+  let val c = at i in
+    if start andalso c = #">" then
+      let val stop = headerEnd i in
+        flush count;
+        print (String.substring input i (stop-i));
+        read stop 0 True
+      end
+    else if newline c then read (i+1) count True
+    else (Word8Array.update sequence count (Word8.fromChar (complement c));
+          read (i+1) (count+1) False)
+  end;
+read 0 0 True;

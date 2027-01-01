@@ -1,0 +1,7 @@
+entry = "main.cml"
+sources = ["main.cml"]
+tracks = ["tuned"]
+variant = "compact"
+profiles = ["opt"]
+badges = []
+is_verified_source = false

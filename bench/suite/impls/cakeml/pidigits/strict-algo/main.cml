@@ -1,0 +1,25 @@
+val n = case CommandLine.arguments () of [] => 30 | s::_ => Option.valOf (Int.fromString s);
+
+fun emit i digit =
+  (print_int digit;
+   if i mod 10 = 0 orelse i = n then
+     print (String.substring "          " 0 ((10 - i mod 10) mod 10) ^
+            "\t:" ^ Int.toString i ^ "\n")
+   else ());
+
+fun spigot k i acc den num =
+  if i >= n then () else
+  let
+    val factor = 2*k + 1
+    val a = (acc + 2*num) * factor
+    val d = den * factor
+    val b = num * k
+  in
+    if b > a then spigot (k+1) i a d b else
+    let val digit = (3*b + a) div d in
+      if digit <> (4*b + a) div d then spigot (k+1) i a d b
+      else (emit (i+1) digit;
+            spigot (k+1) (i+1) ((a - d*digit)*10) d (b*10))
+    end
+  end;
+spigot 1 0 0 1 1;

@@ -1,0 +1,41 @@
+val n = case CommandLine.arguments () of [] => 200 | s::_ => Option.valOf (Int.fromString s);
+val add = Double.+;
+val sub = Double.-;
+val mul = Double.*;
+val divide = Double./;
+val real = Double.fromInt;
+val zero = real 0;
+val one = real 1;
+fun sq x = mul x x;
+
+val scale = divide (real 2) (real n);
+val width = (n+7) div 8;
+val row = Word8Array.array width (Word8.fromInt 0);
+val limit = real 4;
+val offset = divide (real 3) (real 2);
+fun pixel cr ci =
+  let
+    fun orbit k x y =
+      if k = 0 then 1 else
+      let val xx = sq x
+          val yy = sq y
+      in if Double.> (add xx yy) limit then 0
+         else orbit (k-1) (add (sub xx yy) cr) (add (mul (add x x) y) ci)
+      end
+  in orbit 50 cr ci end;
+
+fun render y =
+  if y = n then () else
+  let
+    val ci = sub (mul (real y) scale) one
+    fun pixels x bits =
+      if x = width * 8 then print (Word8Array.substring row 0 width) else
+      let val bit = if x >= n then 0 else pixel (sub (mul (real x) scale) offset) ci
+          val byte = 2*bits + bit
+      in if x mod 8 = 7 then
+           (Word8Array.update row (x div 8) (Word8.fromInt byte); pixels (x+1) 0)
+         else pixels (x+1) byte
+      end
+  in pixels 0 0; render (y+1) end;
+print ("P4\n" ^ Int.toString n ^ " " ^ Int.toString n ^ "\n");
+render 0;

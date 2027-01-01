@@ -1,0 +1,33 @@
+val n = case CommandLine.arguments () of [] => 1000 | s::_ => Option.valOf (Int.fromString s);
+val alu = "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA";
+
+val seed = Ref 42;
+(* Integer cutoffs are ceil(cumulative probability * 139968). *)
+fun random alphabet limits i =
+  let
+    val next = (!seed * 3877 + 29573) mod 139968
+    fun choose bounds j =
+      case bounds of
+        [] => raise Bind
+      | bound::rest => if next < bound then String.sub alphabet j else choose rest (j+1)
+  in seed := next; choose limits 0 end;
+
+fun emit length base =
+  let
+    val line = Word8Array.array 61 (Word8.fromInt 10)
+    fun write start i =
+      if start = length then ()
+      else if i = 60 orelse start+i = length then
+        (Word8Array.update line i (Word8.fromInt 10);
+         print (Word8Array.substring line 0 (i+1));
+         write (start+i) 0)
+      else (Word8Array.update line i (Word8.fromChar (base (start+i)));
+            write start (i+1))
+  in write 0 0 end;
+
+print ">ONE Homo sapiens alu\n";
+emit (2*n) (fn i => String.sub alu (i mod String.size alu));
+print ">TWO IUB ambiguity codes\n";
+emit (3*n) (random "acgtBDHKMNRSVWY" [37792,54588,71384,109176,111975,114774,117574,120373,123172,125972,128771,131570,134370,137169,139968]);
+print ">THREE Homo sapiens frequency\n";
+emit (5*n) (random "acgt" [42404,70117,97767,139968]);
