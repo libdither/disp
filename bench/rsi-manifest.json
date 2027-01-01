@@ -17,7 +17,7 @@
         "lib/wire/graph.disp",
         "lib/nat.opt.disp",
         "lib/data.disp",
-        "lib/cert.disp",
+        "lib/meta/cert.disp",
         "bench/proposals/frames.disp",
         "bench/proposals/reverse.disp",
         "bench/proposals/duplicate.disp"
@@ -46,16 +46,16 @@
       ],
       "modules": [
         "lib/std.disp",
-        "lib/domain.test.disp",
-        "lib/verdict.disp",
+        "lib/tests/domain.test.disp",
+        "lib/meta/verdict.disp",
         "lib/eq.disp",
-        "lib/guarded.disp",
+        "lib/meta/guarded.disp",
         "lib/x86/verify_laws.disp",
         "lib/wire/word_laws.disp",
         "lib/wire/bit_expr.disp",
         "lib/wire/bit_laws.disp",
         "lib/wire/bit_cong.disp",
-        "lib/transport.disp",
+        "lib/hott/transport.disp",
         "lib/traits/algebra.disp",
         "lib/frontend/binding_filter.opt.disp"
       ]
@@ -69,10 +69,10 @@
         "gpu_vulkan_gb10"
       ],
       "modules": [
-        "lib/cubical.disp",
+        "lib/hott/cubical.disp",
         "lib/gpu/proofs.disp",
-        "lib/worlds.disp",
-        "lib/resources.disp",
+        "lib/hott/worlds.disp",
+        "lib/meta/resources.disp",
         "lib/presheaf/glue_core.disp"
       ]
     }

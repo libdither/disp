@@ -2581,10 +2581,10 @@
       "dst": "69d035df10abc43f89a2de95ccb26118cb944c06018964a2b19c73cdf12814d5",
       "codecId": null,
       "statusTag": "anchor",
-      "note": "rust-eager native tree reducer simulates lib/machine.disp",
+      "note": "rust-eager native tree reducer simulates lib/meta/machine.disp",
       "statusDetail": {
         "trustAxis": "execution",
-        "note": "rust-eager native tree reducer simulates lib/machine.disp"
+        "note": "rust-eager native tree reducer simulates lib/meta/machine.disp"
       },
       "metrics": null,
       "sound": true,
