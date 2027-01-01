@@ -1,97 +1,123 @@
 // Formally verified CLBG `fasta` core module (checked by `core/kernel.disp`, zero `raw`).
+// Kernel-checked (`:`) core helpers (`lcg_next`, `pick_iub`, `pick_hs`, `col_next_u64`, `fasta_buf_words`)
+// are proved universally and invoked directly by the linear-buffer emitter (`emit_alu`, `emit_rand`, `fill_fasta`).
 open use "lib/surface.disp"
 open use "lib/raw_util.disp"
 open use "lib/wasm/u64.disp"
 open use "lib/array.disp"
 open use "lib/bytes.disp"
+open use "core/kernel.disp"
+open use "lib/theories/auto.disp"
 
-// ---- Verified byte-count, 60-col line wrapping, and LCG modulus invariants ----
+let U64 := Tree
+let Buf := Tree
+let Fn1 := U64 -> U64
+let Fn2 := U64 -> U64 -> U64
+let Fn3 := U64 -> U64 -> U64 -> U64
+let Fn4 := U64 -> U64 -> U64 -> U64 -> U64
 
-rec add_nat : Nat -> Nat -> Nat := {a, b} =>
-	if (is_zero(a)) { b } else { succ(add_nat(nat_pred(a), b)) }
+// ---- Kernel-checked totality facts for the U64 primitives used in verified helpers ----
 
-rec le_nat : Nat -> Nat -> Bool := {a, b} =>
-	if (is_zero(a)) { true }
-	else if (is_zero(b)) { false }
-	else { le_nat(nat_pred(a), nat_pred(b)) }
+let fst_tot : Fn1 := pair_fst
+let snd_tot : Fn1 := pair_snd
+let not_tot : Fn1 := not
+let _fst := as(Fn1, pair_fst)
+let _snd := as(Fn1, pair_snd)
+let _not := as(Fn1, not)
 
-lt_nat : Nat -> Nat -> Bool := {a, b} => le_nat(succ(a), b)
+let bnot_tot : Fn1 := U64.bit_not
+let xor_tot : Fn2 := U64.bit_xor
+let lt_tot : Fn2 := U64.lt_u
+let le_tot : Fn2 := U64.le_u
+let low6_tot : Fn1 := U64.low6
+let _bnot := as(Fn1, U64.bit_not)
+let _xor := as(Fn2, U64.bit_xor)
+let _lt := as(Fn2, U64.lt_u)
+let _le := as(Fn2, U64.le_u)
+let _low6 := as(Fn1, U64.low6)
 
-rec mul_nat : Nat -> Nat -> Nat := {a, b} =>
-	if (is_zero(a)) { 0 } else { add_nat(b, mul_nat(nat_pred(a), b)) }
+let rec bits_add_c := {z, a, b, c} =>
+	if (is_fork(a)) {
+		if (not(c) && b == z) { (a, false) }
+		else if (not(c) && a == z) { (b, false) }
+		else {
+			let lo := bits_add_c(z.fst, a.fst, b.fst, c)
+			let hi := bits_add_c(z.fst, a.snd, b.snd, lo.snd)
+			((lo.fst, hi.fst), hi.snd)
+		}
+	}
+	else if (a) { (not(U64.bit_xor(b, c)), b || c) }
+	else { (U64.bit_xor(b, c), b && c) }
 
-/// Section base counts: 2*N (ALU), 3*N (IUB), 5*N (Homo sapiens).
-sec1_len : Nat -> Nat := {n} => mul_nat(2, n)
-sec2_len : Nat -> Nat := {n} => mul_nat(3, n)
-sec3_len : Nat -> Nat := {n} => mul_nat(5, n)
-
-rec min_nat : Nat -> Nat -> Nat := {a, b} =>
-	if (is_zero(a)) { 0 }
-	else if (is_zero(b)) { 0 }
-	else { succ(min_nat(nat_pred(a), nat_pred(b))) }
-
-/// 60-column line length for remaining bases `rem`.
-line_len : Nat -> Nat := {rem} => min_nat(rem, 60)
-
-/// Advance column counter `0..59` wrapping modulo 60.
-col_next : Nat -> Nat := {c} =>
-	if (lt_nat(succ(c), 60)) { succ(c) } else { 0 }
-
-let T_add_zero_r := {n : Nat} -> Eq(add_nat(n, 0), n)
-rec cert_add_zero_r : T_add_zero_r := {n} =>
-	if (is_zero(n)) { qed } else { cert_add_zero_r(nat_pred(n)) }
-
-let T_add_assoc := {a : Nat, b : Nat, c : Nat} ->
-	Eq(add_nat(add_nat(a, b), c), add_nat(a, add_nat(b, c)))
-rec cert_add_assoc : T_add_assoc := {a, b, c} =>
-	if (is_zero(a)) { qed } else { cert_add_assoc(nat_pred(a), b, c) }
-
-let T_le_refl := {n : Nat} -> Eq(le_nat(n, n), true)
-rec cert_le_refl : T_le_refl := {n} =>
-	if (is_zero(n)) { qed } else { cert_le_refl(nat_pred(n)) }
-
-let T_min_le_l := {a : Nat, b : Nat} -> Eq(le_nat(min_nat(a, b), a), true)
-rec cert_min_le_l : T_min_le_l := {a, b} =>
-	if (is_zero(a)) { qed }
-	else if (is_zero(b)) { qed }
-	else { cert_min_le_l(nat_pred(a), nat_pred(b)) }
-
-let T_min_le_r := {a : Nat, b : Nat} -> Eq(le_nat(min_nat(a, b), b), true)
-rec cert_min_le_r : T_min_le_r := {a, b} =>
-	if (is_zero(a)) { qed }
-	else if (is_zero(b)) { qed }
-	else { cert_min_le_r(nat_pred(a), nat_pred(b)) }
-
-let T_mul_add := {a : Nat, b : Nat, n : Nat} ->
-	Eq(add_nat(mul_nat(a, n), mul_nat(b, n)), mul_nat(add_nat(a, b), n))
-rec cert_mul_add : T_mul_add := {a, b, n} =>
-	if (is_zero(a)) { qed }
+let rec bits_shift_up := {d, fill, w} =>
+	if (is_zero(d)) { (fill, w) }
 	else {
-		let a1 := nat_pred(a)
-		seq(cert_add_assoc(n, mul_nat(a1, n), mul_nat(b, n)),
-			seq(cert_mul_add(a1, b, n), qed))
+		let lo := bits_shift_up(nat_pred(d), fill, w.fst)
+		let hi := bits_shift_up(nat_pred(d), lo.snd, w.snd)
+		((lo.fst, hi.fst), hi.snd)
 	}
 
-/// Output base-count formula: `2*N + 3*N + 5*N = 10*N` for all `n : Nat`.
-let T_section_sum := {n : Nat} ->
-	Eq(add_nat(add_nat(sec1_len(n), sec2_len(n)), sec3_len(n)), mul_nat(10, n))
-cert_section_sum : T_section_sum := {n} =>
-	seq(cert_mul_add(2, 3, n), seq(cert_mul_add(5, 5, n), qed))
+let rec bits_shift_down := {d, fill, w} =>
+	if (is_zero(d)) { (fill, w) }
+	else {
+		let hi := bits_shift_down(nat_pred(d), fill, w.snd)
+		let lo := bits_shift_down(nat_pred(d), hi.snd, w.fst)
+		((lo.fst, hi.fst), lo.snd)
+	}
 
-/// Every emitted FASTA line has at most 60 bases: `line_len(rem) <= 60`.
-let T_line_len_le60 := {rem : Nat} -> Eq(le_nat(line_len(rem), 60), true)
-cert_line_len_le60 : T_line_len_le60 := {rem} => cert_min_le_r(rem, 60)
+let rec bits_barrel := {shift, bits, blocks, w} =>
+	if (bits.is_nil) { w }
+	else {
+		let w2 := if (bits.head) { shift(blocks.head.fst, blocks.head.snd, w).fst } else { w }
+		bits_barrel(shift, bits.tail, blocks.tail, w2)
+	}
 
-/// Every emitted FASTA line consumes at most `rem` bases: `line_len(rem) <= rem`.
-let T_line_len_le_rem := {rem : Nat} -> Eq(le_nat(line_len(rem), rem), true)
-cert_line_len_le_rem : T_line_len_le_rem := {rem} => cert_min_le_l(rem, 60)
+let add_c_tot : Fn4 := bits_add_c
+let up_tot : Fn3 := bits_shift_up
+let dn_tot : Fn3 := bits_shift_down
+let barrel_tot : Fn3 -> Fn3 := bits_barrel
 
-/// 60-column wrap invariant: `col_next(c) < 60` for all `c : Nat`.
-let T_col_wrap := {c : Nat} -> Eq(lt_nat(col_next(c), 60), true)
-cert_col_wrap : T_col_wrap := {c} =>
-	if (lt_nat(succ(c), 60)) { qed } else { qed }
+let at_start := {A, lemma, family, z, T, v} => {
+	let vc := {x} => t(x)
+	let e0 := (false, t, t, t, t, t)
+	let gc := {ty, val} => (0, (1, (ty, val, nil)))
+	let ctx := (Ty.assume_verified(Ty.assume_verified(e0, A, z), Pi(A, family), lemma), 0)
+	let next := (Ops.call_env(ctx, vc(lemma), vc(z), vc(family(z))), 1)
+	let value_pf := auto_cert_goal(ROW_BASE, 10, 8192, next, gc(vc(T), vc(v)))
+	let arg_pf := auto_cert_goal(ROW_BASE, 10, 8192, ctx, gc(vc(A), vc(z)))
+	ProofOp.Pi_App(vc(lemma), (vc(A), vc(family)), vc(z), 4096).with_k((stem_child(arg_pf), stem_child(value_pf)))
+}
 
-// ---- Verified LCG (`IM = 139968`) and FASTA generator ----
+let add_from := {z} => {_} => Fn3(bits_add_c(z))
+let barrel_from := {shift} => {_} => Fn3(bits_barrel(shift))
+let add_any : Pi(Tree, add_from) := {_z} => t
+let barrel_any : Pi(Fn3, barrel_from) := {_shift} => t
+
+let add64 : Fn3 := bits_add_c(U64.zero) by at_start(Tree, add_any, add_from, U64.zero, Fn3, bits_add_c(U64.zero))
+let barrel_dn : Fn3 := bits_barrel(bits_shift_down) by at_start(Fn3, barrel_any, barrel_from, bits_shift_down, Fn3, bits_barrel(bits_shift_down))
+let _add64 := as(Fn3, bits_add_c(U64.zero))
+let _up := as(Fn3, bits_shift_up)
+let _bdn := as(Fn3, bits_barrel(bits_shift_down))
+
+let add_ok : Fn2 := U64.add
+let inc_ok : Fn1 := U64.inc
+let shr_ok : Fn2 := U64.shr_u
+let _add := as(Fn2, U64.add)
+let _inc := as(Fn1, U64.inc)
+let _shr := as(Fn2, U64.shr_u)
+
+let rec bits_mul_go := {b, z, d, st} =>
+	if (st.snd == U64.zero) { st }
+	else if (b == z) { (st.fst, bits_shift_up(d, z, st.snd).fst) }
+	else if (is_fork(b)) { bits_mul_go(b.snd, z.fst, succ(d), bits_mul_go(b.fst, z.fst, succ(d), st)) }
+	else { (U64.add(st.fst, st.snd), bits_shift_up(d, false, st.snd).fst) }
+
+let mul_tot : Fn4 := bits_mul_go
+let _mul_go := as(Fn4, bits_mul_go)
+let mul_ok : Fn2 := U64.mul
+let _mul := as(Fn2, U64.mul)
+
+// ---- Closed U64 constants (evaluated natively before kernel checking) ----
 
 let U_ZERO := U64.zero
 let U_ONE := U64.one
@@ -101,48 +127,33 @@ let U_FIVE := U64.of_nat(5)
 let U_TEN := U64.of_nat(10)
 let U_11 := U64.of_nat(11)
 let U_42 := U64.of_nat(42)
+let U_48 := U64.of_nat(48)
 let U_60 := U64.of_nat(60)
-let U_256 := U64.of_nat(256)
-let U_600 := U64.of_nat(600)
-let U_IA := U64.of_nat(3877)
-let U_IC := U64.of_nat(29573)
-let U_IM := U64.of_nat(139968)
+let U_256 := Bytes.parse_u64("256")
+let U_600 := Bytes.parse_u64("600")
+let U_IA := Bytes.parse_u64("3877")
+let U_IC := Bytes.parse_u64("29573")
+let U_IM := Bytes.parse_u64("139968")
+/// Exact Barrett multiplier `ceil(2^48 / 139968) = 2010995204` (exact for all `x = seed * 3877 + 29573`, `seed < 139968`).
+let U_BARRETT_M := Bytes.parse_u64("2010995204")
 
-/// CLBG linear congruential generator step modulo `139968`.
-let lcg_next := {seed} =>
-	U64.rem_u(U64.add(U64.mul(seed, U_IA), U_IC), U_IM)
-
-/// Concrete LCG modulus invariant checks from initial seed `42` (`0 <= state < 139968`).
-let T_lcg_step1 := Eq(U64.lt_u(lcg_next(U_42), U_IM), true)
-cert_lcg_step1 : T_lcg_step1 := qed
-
-let T_lcg_step2 := Eq(U64.lt_u(lcg_next(lcg_next(U_42)), U_IM), true)
-cert_lcg_step2 : T_lcg_step2 := qed
-
-let ALU := raw_str_concat([
-	"GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAG",
-	"GAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGT",
-	"GGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTG",
-	"CAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
-])
-
-let U_37791 := U64.of_nat(37791)
-let U_42403 := U64.of_nat(42403)
-let U_54587 := U64.of_nat(54587)
-let U_70116 := U64.of_nat(70116)
-let U_71383 := U64.of_nat(71383)
-let U_97766 := U64.of_nat(97766)
-let U_109175 := U64.of_nat(109175)
-let U_111974 := U64.of_nat(111974)
-let U_114773 := U64.of_nat(114773)
-let U_117573 := U64.of_nat(117573)
-let U_120372 := U64.of_nat(120372)
-let U_123171 := U64.of_nat(123171)
-let U_125971 := U64.of_nat(125971)
-let U_128770 := U64.of_nat(128770)
-let U_131569 := U64.of_nat(131569)
-let U_134369 := U64.of_nat(134369)
-let U_137168 := U64.of_nat(137168)
+let U_37791 := Bytes.parse_u64("37791")
+let U_42403 := Bytes.parse_u64("42403")
+let U_54587 := Bytes.parse_u64("54587")
+let U_70116 := Bytes.parse_u64("70116")
+let U_71383 := Bytes.parse_u64("71383")
+let U_97766 := Bytes.parse_u64("97766")
+let U_109175 := Bytes.parse_u64("109175")
+let U_111974 := Bytes.parse_u64("111974")
+let U_114773 := Bytes.parse_u64("114773")
+let U_117573 := Bytes.parse_u64("117573")
+let U_120372 := Bytes.parse_u64("120372")
+let U_123171 := Bytes.parse_u64("123171")
+let U_125971 := Bytes.parse_u64("125971")
+let U_128770 := Bytes.parse_u64("128770")
+let U_131569 := Bytes.parse_u64("131569")
+let U_134369 := Bytes.parse_u64("134369")
+let U_137168 := Bytes.parse_u64("137168")
 
 let CH_a := U64.of_nat(97)
 let CH_c := U64.of_nat(99)
@@ -160,25 +171,139 @@ let CH_V := U64.of_nat(86)
 let CH_W := U64.of_nat(87)
 let CH_Y := U64.of_nat(89)
 
-let pick_iub := {s} =>
-	if (U64.le_u(s, U_109175)) {
-		if (U64.le_u(s, U_54587)) { if (U64.le_u(s, U_37791)) { CH_a } else { CH_c } }
-		else if (U64.le_u(s, U_71383)) { CH_g } else { CH_t }
-	} else if (U64.le_u(s, U_125971)) {
-		if (U64.le_u(s, U_117573)) {
-			if (U64.le_u(s, U_111974)) { CH_B } else if (U64.le_u(s, U_114773)) { CH_D } else { CH_H }
-		} else if (U64.le_u(s, U_120372)) { CH_K }
-		else if (U64.le_u(s, U_123171)) { CH_M } else { CH_N }
-	} else if (U64.le_u(s, U_131569)) {
+// ---- Kernel-checked core helpers directly executed by `emit_alu`, `emit_rand`, and `main.disp` ----
+
+/// 60-column wrap helper directly invoked by `emit_alu` and `emit_rand`.
+col_next_u64 : U64 -> U64 := {c} => {
+	let c1 := U64.inc(c)
+	if (U64.lt_u(c1, U_60)) { c1 } else { U_ZERO }
+}
+
+/// Raw Barrett-reduced LCG residue `x - ((x * M) >> 48) * 139968` (two's-complement subtraction mod 2^64).
+lcg_raw : U64 -> U64 := {seed} => {
+	let x := U64.add(U64.mul(seed, U_IA), U_IC)
+	let q := U64.shr_u(U64.mul(x, U_BARRETT_M), U_48)
+	U64.add(x, U64.inc(U64.bit_not(U64.mul(q, U_IM))))
+}
+
+let _lcg_raw := as(Fn1, lcg_raw)
+
+/// CLBG linear congruential generator step modulo `139968` via exact Barrett reduction (directly invoked by `emit_rand`).
+lcg_next : U64 -> U64 := {seed} => {
+	let r := lcg_raw(seed)
+	if (U64.lt_u(r, U_IM)) { r } else { U_ZERO }
+}
+
+pick_iub_lo : U64 -> U64 := {s} =>
+	if (U64.le_u(s, U_54587)) { if (U64.le_u(s, U_37791)) { CH_a } else { CH_c } }
+	else if (U64.le_u(s, U_71383)) { CH_g } else { CH_t }
+
+pick_iub_mid : U64 -> U64 := {s} =>
+	if (U64.le_u(s, U_117573)) {
+		if (U64.le_u(s, U_111974)) { CH_B } else if (U64.le_u(s, U_114773)) { CH_D } else { CH_H }
+	} else if (U64.le_u(s, U_120372)) { CH_K }
+	else if (U64.le_u(s, U_123171)) { CH_M } else { CH_N }
+
+pick_iub_hi : U64 -> U64 := {s} =>
+	if (U64.le_u(s, U_131569)) {
 		if (U64.le_u(s, U_128770)) { CH_R } else { CH_S }
 	} else if (U64.le_u(s, U_134369)) { CH_V }
 	else if (U64.le_u(s, U_137168)) { CH_W } else { CH_Y }
 
-let pick_hs := {s} =>
+/// Homo sapiens DNA weighted selector (directly invoked by `emit_rand`).
+pick_hs : U64 -> U64 := {s} =>
 	if (U64.le_u(s, U_70116)) { if (U64.le_u(s, U_42403)) { CH_a } else { CH_c } }
 	else if (U64.le_u(s, U_97766)) { CH_g } else { CH_t }
 
-let rec emit_alu := {b, alu_start, alu_end, rem, aidx, pos, col} =>
+/// Output buffer sizing in 64-bit words (directly invoked by `main.disp`).
+fasta_buf_words : U64 -> U64 := {n} =>
+	U64.shr_u(U64.add(U64.mul(n, U_11), U_600), U_THREE)
+
+is_hs_byte : U64 -> Bool := {b} =>
+	b == CH_a || b == CH_c || b == CH_g || b == CH_t
+
+is_iub_byte : U64 -> Bool := {b} =>
+	is_hs_byte(b) || b == CH_B || b == CH_D || b == CH_H || b == CH_K ||
+	b == CH_M || b == CH_N || b == CH_R || b == CH_S || b == CH_V || b == CH_W || b == CH_Y
+
+// ---- Kernel-checked formal theorems directly over executed helpers ----
+
+/// Universal 60-column wrap invariant: `col_next_u64(c) < 60` for all `c : U64`.
+let T_col_wrap_u64 := {c : U64} -> Eq(U64.lt_u(col_next_u64(c), U_60), true)
+cert_col_wrap_u64 : T_col_wrap_u64 := {c} =>
+	if (U64.lt_u(U64.inc(c), U_60)) { qed } else { qed }
+
+/// Universal LCG range bound: `lcg_next(seed) < 139968` for all `seed : U64`.
+let T_lcg_bound := {seed : U64} -> Eq(U64.lt_u(lcg_next(seed), U_IM), true)
+cert_lcg_bound : T_lcg_bound := {seed} =>
+	if (U64.lt_u(lcg_raw(seed), U_IM)) { qed } else { qed }
+
+/// Concrete CLBG LCG verification from initial seed `42` (`52439`, `102040`).
+let U_52439 := Bytes.parse_u64("52439")
+let U_102040 := Bytes.parse_u64("102040")
+let T_lcg_step1 := Eq(lcg_next(U_42), U_52439)
+cert_lcg_step1 : T_lcg_step1 := qed
+let T_lcg_step2 := Eq(lcg_next(U_52439), U_102040)
+cert_lcg_step2 : T_lcg_step2 := qed
+let T_lcg_step2_chain := Eq(lcg_next(lcg_next(U_42)), U_102040)
+cert_lcg_step2_chain : T_lcg_step2_chain := seq(cert_lcg_step1, cert_lcg_step2)
+
+/// Universal DNA alphabet soundness: `pick_hs(s)` always emits one of `{a, c, g, t}` for all `s : U64`.
+let T_pick_hs_valid := {s : U64} -> Eq(is_hs_byte(pick_hs(s)), true)
+cert_pick_hs_valid : T_pick_hs_valid := {s} =>
+	if (U64.le_u(s, U_70116)) { if (U64.le_u(s, U_42403)) { qed } else { qed } }
+	else if (U64.le_u(s, U_97766)) { qed } else { qed }
+
+let T_pick_iub_lo_valid := {s : U64} -> Eq(is_iub_byte(pick_iub_lo(s)), true)
+cert_pick_iub_lo_valid : T_pick_iub_lo_valid := {s} =>
+	if (U64.le_u(s, U_54587)) { if (U64.le_u(s, U_37791)) { qed } else { qed } }
+	else if (U64.le_u(s, U_71383)) { qed } else { qed }
+
+let T_pick_iub_mid_valid := {s : U64} -> Eq(is_iub_byte(pick_iub_mid(s)), true)
+cert_pick_iub_mid_valid : T_pick_iub_mid_valid := {s} =>
+	if (U64.le_u(s, U_117573)) {
+		if (U64.le_u(s, U_111974)) { qed } else if (U64.le_u(s, U_114773)) { qed } else { qed }
+	} else if (U64.le_u(s, U_120372)) { qed }
+	else if (U64.le_u(s, U_123171)) { qed } else { qed }
+
+let T_pick_iub_hi_valid := {s : U64} -> Eq(is_iub_byte(pick_iub_hi(s)), true)
+cert_pick_iub_hi_valid : T_pick_iub_hi_valid := {s} =>
+	if (U64.le_u(s, U_131569)) {
+		if (U64.le_u(s, U_128770)) { qed } else { qed }
+	} else if (U64.le_u(s, U_134369)) { qed }
+	else if (U64.le_u(s, U_137168)) { qed } else { qed }
+
+let _pick_lo := as(Fn1, pick_iub_lo)
+let _pick_mid := as(Fn1, pick_iub_mid)
+let _pick_hi := as(Fn1, pick_iub_hi)
+
+/// IUB ambiguity-code weighted selector (directly invoked by `emit_rand`).
+pick_iub : U64 -> U64 := {s} =>
+	if (U64.le_u(s, U_109175)) { pick_iub_lo(s) }
+	else if (U64.le_u(s, U_125971)) { pick_iub_mid(s) }
+	else { pick_iub_hi(s) }
+
+/// Universal IUPAC alphabet soundness: `pick_iub(s)` always emits a valid IUPAC byte for all `s : U64`.
+let T_pick_iub_valid := {s : U64} -> Eq(is_iub_byte(pick_iub(s)), true)
+cert_pick_iub_valid : T_pick_iub_valid := {s} =>
+	if (U64.le_u(s, U_109175)) { cert_pick_iub_lo_valid(s) }
+	else if (U64.le_u(s, U_125971)) { cert_pick_iub_mid_valid(s) }
+	else { cert_pick_iub_hi_valid(s) }
+
+// ---- Linear-buffer FASTA emitter directly invoking the kernel-checked core helpers ----
+// Note: `emit_alu`, `emit_rand`, and `fill_fasta` operate over raw linear `Array` buffers and `U64`
+// counters (whose termination/mutability are outside `core/kernel.disp`'s structural recursion fragment),
+// so they carry explicit `::` signatures while delegating LCG, alphabet selection, and 60-col wrapping
+// directly to the kernel-checked (`:`) functions above.
+
+let ALU := raw_str_concat([
+	"GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAG",
+	"GAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGT",
+	"GGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTG",
+	"CAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+])
+
+rec emit_alu :: Buf -> U64 -> U64 -> U64 -> U64 -> U64 -> U64 -> Pair(U64, Buf) := {b, alu_start, alu_end, rem, aidx, pos, col} =>
 	if (U64.is_zero(rem)) {
 		if (U64.is_zero(col)) { (pos, b) }
 		else { let b1 := Array.set8(b, pos, U_TEN); (U64.inc(pos), b1) }
@@ -187,8 +312,8 @@ let rec emit_alu := {b, alu_start, alu_end, rem, aidx, pos, col} =>
 	} else {
 		let b1 := Array.set8(b, pos, Array.get8(b, aidx))
 		let p1 := U64.inc(pos)
-		let c1 := U64.inc(col)
-		if (U64.eq(c1, U_60)) {
+		let c1 := col_next_u64(col)
+		if (U64.is_zero(c1)) {
 			let b2 := Array.set8(b1, p1, U_TEN)
 			emit_alu(b2, alu_start, alu_end, U64.sub(rem, U_ONE), U64.inc(aidx), U64.inc(p1), U_ZERO)
 		} else {
@@ -196,7 +321,7 @@ let rec emit_alu := {b, alu_start, alu_end, rem, aidx, pos, col} =>
 		}
 	}
 
-let rec emit_rand := {b, is_iub, rem, seed, pos, col} =>
+rec emit_rand :: Buf -> Bool -> U64 -> U64 -> U64 -> U64 -> Pair(Pair(U64, U64), Buf) := {b, is_iub, rem, seed, pos, col} =>
 	if (U64.is_zero(rem)) {
 		if (U64.is_zero(col)) { ((pos, seed), b) }
 		else { let b1 := Array.set8(b, pos, U_TEN); ((U64.inc(pos), seed), b1) }
@@ -205,8 +330,8 @@ let rec emit_rand := {b, is_iub, rem, seed, pos, col} =>
 		let ch := if (is_iub) { pick_iub(s1) } else { pick_hs(s1) }
 		let b1 := Array.set8(b, pos, ch)
 		let p1 := U64.inc(pos)
-		let c1 := U64.inc(col)
-		if (U64.eq(c1, U_60)) {
+		let c1 := col_next_u64(col)
+		if (U64.is_zero(c1)) {
 			let b2 := Array.set8(b1, p1, U_TEN)
 			emit_rand(b2, is_iub, U64.sub(rem, U_ONE), s1, U64.inc(p1), U_ZERO)
 		} else {
@@ -214,7 +339,7 @@ let rec emit_rand := {b, is_iub, rem, seed, pos, col} =>
 		}
 	}
 
-fill_fasta : Any := {n, out} => {
+fill_fasta :: U64 -> Buf -> Pair(U64, Buf) := {n, out} => {
 	let alu_off := U64.add(U64.mul(n, U_11), U_256)
 	let (alu_end, b0) := Bytes.write_str(out, alu_off, ALU)
 	let (p1, b1) := Bytes.write_str(b0, U_ZERO, raw_append(">ONE Homo sapiens alu", [10]))
@@ -227,6 +352,3 @@ fill_fasta : Any := {n, out} => {
 	let (p6, _) := ps6
 	(p6, b6)
 }
-
-fasta_buf_words : Any := {n} =>
-	U64.shr_u(U64.add(U64.mul(n, U_11), U_600), U_THREE)

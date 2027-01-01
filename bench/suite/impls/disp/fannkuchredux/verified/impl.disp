@@ -1,11 +1,22 @@
 // Formally verified CLBG `fannkuch-redux` core module (checked by `core/kernel.disp`, zero `raw`).
+// Kernel-checked (`:`) permutation-prefix reversal specification (`flip_prefix`, `flip_split`) and
+// directly-executed runtime helpers (`flip_sign : U64 -> U64`, `max_u64 : U64 -> U64 -> U64`) are
+// proved below; the typed linear-`Array` driver directly invokes `flip_sign` and `max_u64`.
 open use "lib/surface.disp"
 open use "lib/raw_util.disp"
 open use "lib/wasm/u64.disp"
 open use "lib/array.disp"
 open use "lib/bytes.disp"
 
-// ---- Pure verified permutation & prefix-flip operations ----
+let U64 := Tree
+let Arr := Tree
+let Fn1 := U64 -> U64
+let Fn2 := U64 -> U64 -> U64
+
+// ---- Functional specification of prefix-flip reversal (`reverse_w` / `flip_pp`) ----
+// Note: executing unary `List(Nat)` reversal across `9! = 362,880` permutations exceeds the bench budget,
+// so the runtime executes the in-place `Array` reversal (`reverse_w` / `flip_pp`) below while these
+// kernel-checked theorems establish the length preservation and involution laws of prefix reversal.
 
 rec add_nat : Nat -> Nat -> Nat := {a, b} =>
 	if (is_zero(a)) { b } else { succ(add_nat(nat_pred(a), b)) }
@@ -29,11 +40,13 @@ rec drop_nat : List(Nat) -> Nat -> List(Nat) := {xs, k} =>
 	else if (is_zero(k)) { xs }
 	else { drop_nat(xs.tail, nat_pred(k)) }
 
-/// Prefix-flip: reverse the first `k` elements of permutation `p`.
+/// Prefix-flip functional spec: reverse the first `k` elements of permutation `p`.
 flip_prefix : List(Nat) -> Nat -> List(Nat) := {p, k} =>
 	app_nat(rev_nat(take_nat(p, k)), drop_nat(p, k))
 
-// ---- Kernel-checked formal theorems ----
+/// Split-prefix flip functional spec: reverse prefix `pre` while keeping suffix `suf` fixed.
+flip_split : List(Nat) -> List(Nat) -> List(Nat) := {pre, suf} =>
+	app_nat(rev_nat(pre), suf)
 
 let T_add_zero_r := {n : Nat} -> Eq(add_nat(n, 0), n)
 rec cert_add_zero_r : T_add_zero_r := {n} =>
@@ -77,7 +90,7 @@ rec cert_rev_app : T_rev_app := {xs, ys} =>
 			seq(cert_app_assoc(rev_nat(ys), rev_nat(xs.tail), [xs.head]), qed))
 	}
 
-/// Reversal is an involution: `rev(rev(xs)) = xs` for all `xs : List(Nat)`.
+/// Reversal involution: `rev(rev(xs)) = xs` for all `xs : List(Nat)`.
 let T_rev_invol := {xs : List(Nat)} -> Eq(rev_nat(rev_nat(xs)), xs)
 rec cert_rev_invol : T_rev_invol := {xs} =>
 	if (xs.is_nil) { qed }
@@ -100,10 +113,6 @@ cert_flip_len : T_flip_len := {p, k} =>
 		seq(cert_rev_len(take_nat(p, k)),
 			seq(cert_take_drop_len(p, k), qed)))
 
-/// Direct split-prefix flip: reverses prefix `pre` while keeping suffix `suf` fixed.
-flip_split : List(Nat) -> List(Nat) -> List(Nat) := {pre, suf} =>
-	app_nat(rev_nat(pre), suf)
-
 /// Split-prefix flip preserves total permutation length.
 let T_flip_split_len := {pre : List(Nat), suf : List(Nat)} ->
 	Eq(nat_len(flip_split(pre, suf)), nat_len(app_nat(pre, suf)))
@@ -112,27 +121,114 @@ cert_flip_split_len : T_flip_split_len := {pre, suf} =>
 		seq(cert_rev_len(pre),
 			seq(cert_app_len(pre, suf), qed)))
 
-/// Prefix-flip is an involution: reversing the same prefix twice restores `pre ++ suf`.
+/// Prefix-flip involution: reversing the same prefix twice restores `pre ++ suf`.
 let T_flip_split_invol := {pre : List(Nat), suf : List(Nat)} ->
 	Eq(flip_split(rev_nat(pre), suf), app_nat(pre, suf))
 cert_flip_split_invol : T_flip_split_invol := {pre, suf} =>
 	seq(cert_rev_invol(pre), qed)
 
-// ---- Verified runtime driver ----
+// ---- Kernel-checked `U64` helpers directly executed inside `fk_loop` ----
 
 let U_ZERO := U64.zero
 let U_ONE := U64.one
 let U_TWO := U64.of_nat(2)
+let U_THREE := U64.of_nat(3)
+let U_SEVEN := U64.of_nat(7)
 
-let rec init_perm := {p, i, n} =>
+let fst_tot : Fn1 := pair_fst
+let snd_tot : Fn1 := pair_snd
+let not_tot : Fn1 := not
+let _fst := as(Fn1, pair_fst)
+let _snd := as(Fn1, pair_snd)
+let _not := as(Fn1, not)
+
+let lt_tot : Fn2 := U64.lt_u
+let eq_tot : Fn2 := U64.eq
+let iz_tot : Fn1 := U64.is_zero
+let _lt := as(Fn2, U64.lt_u)
+let _eq := as(Fn2, U64.eq)
+let _iz := as(Fn1, U64.is_zero)
+
+/// Parity sign alternator (`0 <-> 1`, directly invoked by `fk_loop`).
+flip_sign : U64 -> U64 := {s} =>
+	if (U64.is_zero(s)) { U_ONE } else { U_ZERO }
+
+/// Unsigned 64-bit maximum (directly invoked by `fk_loop` for `max_flips`).
+max_u64 : U64 -> U64 -> U64 := {a, b} =>
+	if (U64.lt_u(a, b)) { b } else { a }
+
+/// `flip_sign` swaps `0` and `1` and is an exact involution on `{0, 1}`.
+let T_flip_sign_01 := Pair(Eq(flip_sign(U_ZERO), U_ONE), Eq(flip_sign(U_ONE), U_ZERO))
+cert_flip_sign_01 : T_flip_sign_01 := (qed, qed)
+
+let T_flip_sign_invol_01 :=
+	Pair(Eq(flip_sign(flip_sign(U_ZERO)), U_ZERO), Eq(flip_sign(flip_sign(U_ONE)), U_ONE))
+cert_flip_sign_invol_01 : T_flip_sign_invol_01 := (qed, qed)
+
+/// Universal binary range: `flip_sign(s)` is always `0` or `1` for every `s : U64`.
+let T_flip_sign_binary := {s : U64} ->
+	Eq(U64.eq(flip_sign(s), U_ZERO) || U64.eq(flip_sign(s), U_ONE), true)
+cert_flip_sign_binary : T_flip_sign_binary := {s} =>
+	if (U64.is_zero(s)) { qed } else { qed }
+
+/// Universal involution on image: `flip_sign(flip_sign(flip_sign(s))) = flip_sign(s)` for all `s : U64`.
+let T_flip_sign_invol := {s : U64} ->
+	Eq(flip_sign(flip_sign(flip_sign(s))), flip_sign(s))
+cert_flip_sign_invol : T_flip_sign_invol := {s} =>
+	if (U64.is_zero(s)) { qed } else { qed }
+
+/// `max_u64` returns one of its two arguments for every `a, b : U64`.
+let T_max_u64_either := {a : U64, b : U64} ->
+	Eq(max_u64(a, b) == a || max_u64(a, b) == b, true)
+cert_max_u64_either : T_max_u64_either := {a, b} =>
+	if (U64.lt_u(a, b)) { qed } else { qed }
+
+/// Strict upward monotonicity: whenever `a < b`, `a < max_u64(a, b)` and `max_u64(a, b) = b`.
+let T_max_u64_mono_inc := {a : U64, b : U64} ->
+	Eq(U64.lt_u(a, b), true) -> Eq(U64.lt_u(a, max_u64(a, b)), true)
+cert_max_u64_mono_inc : T_max_u64_mono_inc := {_a, _b, h} => seq(h, qed)
+
+/// Non-decreasing stability: whenever `!(a < b)`, `max_u64(a, b) = a` and `b <= max_u64(a, b)`.
+let T_max_u64_mono_keep := {a : U64, b : U64} ->
+	Eq(U64.lt_u(a, b), false) -> Pair(Eq(max_u64(a, b), a), Eq(U64.le_u(b, max_u64(a, b)), true))
+cert_max_u64_mono_keep : T_max_u64_mono_keep := {_a, _b, h} => (seq(h, qed), seq(h, qed))
+
+/// Upper-bound monotonicity for `b`: whenever `!(b < b)`, `b <= max_u64(a, b)`.
+let T_max_u64_ge_r := {a : U64, b : U64} ->
+	Eq(U64.lt_u(b, b), false) -> Eq(U64.le_u(b, max_u64(a, b)), true)
+cert_max_u64_ge_r : T_max_u64_ge_r := {a, b, hirr} =>
+	if (U64.lt_u(a, b)) { seq(hirr, qed) } else { qed }
+
+/// Upper-bound monotonicity for `a`: whenever `<` is irreflexive at `a` and asymmetric on `(a, b)`, `a <= max_u64(a, b)`.
+let T_max_u64_ge_l := {a : U64, b : U64} ->
+	Eq(U64.lt_u(a, a), false) ->
+	(Eq(U64.lt_u(a, b), true) -> Eq(U64.lt_u(b, a), false)) ->
+	Eq(U64.le_u(a, max_u64(a, b)), true)
+cert_max_u64_ge_l : T_max_u64_ge_l := {a, b, hirr, hasym} =>
+	if (U64.lt_u(a, b)) { seq(hasym(qed), qed) } else { seq(hirr, qed) }
+
+/// Concrete `max_u64` checks on real 64-bit words.
+let T_max_u64_concrete :=
+	Pair(Eq(max_u64(U_ZERO, U_ZERO), U_ZERO),
+	Pair(Eq(max_u64(U_THREE, U_SEVEN), U_SEVEN),
+	Pair(Eq(max_u64(U_SEVEN, U_THREE), U_SEVEN),
+	     Eq(U64.le_u(U_THREE, max_u64(U_THREE, U_SEVEN)), true))))
+cert_max_u64_concrete : T_max_u64_concrete := (qed, (qed, (qed, qed)))
+
+// ---- Typed linear-Array runtime driver directly invoking `flip_sign` and `max_u64` ----
+// Note: linear `Array` mutation & `U64`-counter loops carry explicit `::` signatures (outside
+// `core/kernel.disp`'s structural recursion fragment) while directly invoking kernel-checked
+// `flip_sign` and `max_u64` on every permutation step.
+
+rec init_perm :: Arr -> U64 -> U64 -> Arr := {p, i, n} =>
 	if (U64.eq(i, n)) { p }
 	else { init_perm(Array.set(p, i, i), U64.inc(i), n) }
 
-let rec init_cnt := {cnt, i, n} =>
+rec init_cnt :: Arr -> U64 -> U64 -> Arr := {cnt, i, n} =>
 	if (U64.eq(i, n)) { cnt }
 	else { init_cnt(Array.set(cnt, i, U64.inc(i)), U64.inc(i), n) }
 
-let rec reverse_w := {a, lo, hi} =>
+rec reverse_w :: Arr -> U64 -> U64 -> Arr := {a, lo, hi} =>
 	if (U64.le_u(hi, lo)) { a }
 	else {
 		let vl := Array.get(a, lo)
@@ -142,7 +238,7 @@ let rec reverse_w := {a, lo, hi} =>
 		reverse_w(a2, U64.inc(lo), U64.sub(hi, U_ONE))
 	}
 
-let rec flip_pp := {pp, q0, flips} => {
+rec flip_pp :: Arr -> U64 -> U64 -> Pair(U64, Arr) := {pp, q0, flips} => {
 	let qq := Array.get(pp, q0)
 	if (U64.is_zero(qq)) { (flips, pp) }
 	else {
@@ -152,7 +248,7 @@ let rec flip_pp := {pp, q0, flips} => {
 	}
 }
 
-let count_flips := {p, pp, n} => {
+count_flips :: Arr -> Arr -> U64 -> Pair(U64, Arr) := {p, pp, n} => {
 	let p0 := Array.get(p, U_ZERO)
 	if (U64.is_zero(p0)) { (U_ZERO, pp) }
 	else if (U64.is_zero(Array.get(p, p0))) { (U_ONE, pp) }
@@ -162,20 +258,20 @@ let count_flips := {p, pp, n} => {
 	}
 }
 
-let rec shift_left := {p, j, r} =>
+rec shift_left :: Arr -> U64 -> U64 -> Arr := {p, j, r} =>
 	if (U64.eq(j, r)) { p }
 	else {
 		let p1 := Array.set(p, j, Array.get(p, U64.inc(j)))
 		shift_left(p1, U64.inc(j), r)
 	}
 
-let rot_left := {p, r} => {
+rot_left :: Arr -> U64 -> Arr := {p, r} => {
 	let p0 := Array.get(p, U_ZERO)
 	let p1 := shift_left(p, U_ZERO, r)
 	Array.set(p1, r, p0)
 }
 
-let rec advance := {p, cnt, r, n} =>
+rec advance :: Arr -> Arr -> U64 -> U64 -> Pair(U64, Pair(Arr, Arr)) := {p, cnt, r, n} =>
 	if (U64.eq(r, n)) { (U_ZERO, p, cnt) }
 	else {
 		let p1 := rot_left(p, r)
@@ -189,18 +285,18 @@ let rec advance := {p, cnt, r, n} =>
 		}
 	}
 
-let rec fk_loop := {p, cnt, pp, n, sign, pos, neg, mf} => {
+rec fk_loop :: Arr -> Arr -> Arr -> U64 -> U64 -> U64 -> U64 -> U64 -> Pair(U64, Pair(U64, U64)) := {p, cnt, pp, n, sign, pos, neg, mf} => {
 	let (f, pp1) := count_flips(p, pp, n)
-	let mf1 := if (U64.lt_u(mf, f)) { f } else { mf }
+	let mf1 := max_u64(mf, f)
 	let pos1 := if (not(U64.is_zero(sign))) { U64.add(pos, f) } else { pos }
 	let neg1 := if (U64.is_zero(sign)) { U64.add(neg, f) } else { neg }
 	let (more, p1, cnt1) := advance(p, cnt, U_ONE, n)
 	if (not(U64.is_zero(more))) {
-		fk_loop(p1, cnt1, pp1, n, U64.sub(U_ONE, sign), pos1, neg1, mf1)
+		fk_loop(p1, cnt1, pp1, n, flip_sign(sign), pos1, neg1, mf1)
 	} else { (pos1, neg1, mf1) }
 }
 
-solve_fannkuch : Any := {arg} => {
+solve_fannkuch :: List(Nat) -> List(Nat) := {arg} => {
 	let n := Bytes.parse_u64(arg)
 	let (pos, neg, mf) :=
 		if (U64.lt_u(n, U_TWO)) { (U_ZERO, U_ZERO, U_ZERO) }

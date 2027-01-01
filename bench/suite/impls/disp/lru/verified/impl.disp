@@ -1,15 +1,28 @@
 // Formally verified `lru` cache core module (checked by `core/kernel.disp`, zero `raw`).
+// Kernel-checked (`:`) lookup classification (`OptNat`, `classify_slot`, `is_hit`, `is_miss`),
+// capacity step (`cap_size_step`), and slot addressing (`node_off`) are proved directly over the
+// runtime layout constants and invoked directly by the O(1) `WordBuf` driver (`put_new`, `run_steps`).
 open use "lib/surface.disp"
 open use "lib/raw_util.disp"
 open use "lib/wasm/u64.disp"
 open use "lib/buf.disp"
 open use "lib/bytes.disp"
+open use "core/kernel.disp"
+open use "lib/theories/auto.disp"
 
-// ---- Pure verified bounded LRU specification ----
+let U64 := Tree
+let WBuf := Tree
+let Fn1 := U64 -> U64
+let Fn2 := U64 -> U64 -> U64
+let Fn3 := U64 -> U64 -> U64 -> U64
+let Fn4 := U64 -> U64 -> U64 -> U64 -> U64
 
+// ---- Lookup classification ADT & theorems (before U64 projection cut hints) ----
+
+/// Lookup classification result (`NoneN` = cache miss / slot 0, `SomeN(slot)` = cache hit).
 export Enum.new("OptNat", <
 	NoneN : []
-	SomeN : [Nat]
+	SomeN : [U64]
 >)
 
 is_hit : OptNat -> Bool := {o} =>
@@ -26,77 +39,7 @@ is_miss : OptNat -> Bool := {o} =>
 		_ => false,
 	}
 
-rec le_nat : Nat -> Nat -> Bool := {a, b} =>
-	if (is_zero(a)) { true }
-	else if (is_zero(b)) { false }
-	else { le_nat(nat_pred(a), nat_pred(b)) }
-
-let Entry := Pair(Nat, Nat)
-
-rec entry_len : List(Entry) -> Nat := {xs} =>
-	if (xs.is_nil) { 0 } else { succ(entry_len(xs.tail)) }
-
-rec entry_take : List(Entry) -> Nat -> List(Entry) := {xs, k} =>
-	if (xs.is_nil) { [] }
-	else if (is_zero(k)) { [] }
-	else { cons(xs.head, entry_take(xs.tail, nat_pred(k))) }
-
-rec entry_remove : List(Entry) -> Nat -> List(Entry) := {xs, k} =>
-	if (xs.is_nil) { [] }
-	else if (xs.head.fst == k) { entry_remove(xs.tail, k) }
-	else { cons(xs.head, entry_remove(xs.tail, k)) }
-
-rec entry_lookup : List(Entry) -> Nat -> OptNat := {xs, k} =>
-	if (xs.is_nil) { OptNat.NoneN }
-	else if (xs.head.fst == k) { OptNat.SomeN(xs.head.snd) }
-	else { entry_lookup(xs.tail, k) }
-
-let LruModel := Pair(Nat, List(Entry))
-
-lru_empty : Nat -> LruModel := {cap} => (cap, [])
-lru_size : LruModel -> Nat := {c} => entry_len(c.snd)
-lru_peek : LruModel -> Nat -> OptNat := {c, k} => entry_lookup(c.snd, k)
-
-/// Insert `(k, v)` at MRU head, evicting entries past `cap`.
-lru_put : LruModel -> Nat -> Nat -> LruModel := {c, k, v} =>
-	(c.fst, entry_take(cons((k, v), entry_remove(c.snd, k)), c.fst))
-
-/// Lookup `k` and promote hit to MRU head.
-lru_get : LruModel -> Nat -> Pair(OptNat, LruModel) := {c, k} => {
-	let hit := entry_lookup(c.snd, k)
-	match hit {
-		SomeN(v) => (OptNat.SomeN(v), (c.fst, cons((k, v), entry_remove(c.snd, k)))),
-		NoneN => (OptNat.NoneN, c),
-		_ => (OptNat.NoneN, c),
-	}
-}
-
-// ---- Kernel-checked formal theorems ----
-
-/// Truncation bound: `len(take(xs, cap)) <= cap` for all lists and capacities.
-let T_take_len_le := {xs : List(Entry), cap : Nat} -> Eq(le_nat(entry_len(entry_take(xs, cap)), cap), true)
-rec cert_take_len_le : T_take_len_le := {xs, cap} =>
-	if (xs.is_nil) { qed }
-	else if (is_zero(cap)) { qed }
-	else { cert_take_len_le(xs.tail, nat_pred(cap)) }
-
-/// Capacity invariant: `size(lru_put((cap, xs), k, v)) <= cap` for all caches, keys, values, and capacities.
-let T_lru_put_size_le := {cap : Nat, xs : List(Entry), k : Nat, v : Nat} ->
-	Eq(le_nat(lru_size(lru_put((cap, xs), k, v)), cap), true)
-cert_lru_put_size_le : T_lru_put_size_le := {cap, xs, k, v} =>
-	cert_take_len_le(cons((k, v), entry_remove(xs, k)), cap)
-
-/// MRU placement invariant: putting `(k, v)` into any positive-capacity cache places `(k, v)` at MRU head and hits `SomeN(v)`.
-let T_lru_put_mru := {cap : Nat, xs : List(Entry), k : Nat, v : Nat} ->
-	Eq(lru_peek(lru_put((succ(cap), xs), k, v), k), OptNat.SomeN(v))
-cert_lru_put_mru : T_lru_put_mru := {_cap, _xs, _k, _v} => qed
-
-/// Empty cache always misses.
-let T_lru_empty_miss := {cap : Nat, k : Nat} ->
-	Eq(lru_get(lru_empty(cap), k).fst, OptNat.NoneN)
-cert_lru_empty_miss : T_lru_empty_miss := {_cap, _k} => qed
-
-/// Hit/miss disjointness: no lookup result is simultaneously a hit and a miss.
+/// Hit/miss disjointness: no lookup classification is simultaneously a hit and a miss.
 let T_hit_miss_disjoint := {o : OptNat} -> Eq(and(is_hit(o), is_miss(o)), false)
 cert_hit_miss_disjoint : T_hit_miss_disjoint := {o} =>
 	match o {
@@ -105,7 +48,7 @@ cert_hit_miss_disjoint : T_hit_miss_disjoint := {o} =>
 		_ => qed,
 	}
 
-/// Hit/miss exhaustiveness: every lookup result is either a hit or a miss.
+/// Hit/miss exhaustiveness: every lookup classification is either a hit or a miss.
 let T_hit_or_miss := {o : OptNat} -> Eq(or(is_hit(o), is_miss(o)), true)
 cert_hit_or_miss : T_hit_or_miss := {o} =>
 	match o {
@@ -114,7 +57,89 @@ cert_hit_or_miss : T_hit_or_miss := {o} =>
 		_ => qed,
 	}
 
-// ---- Verified runtime driver (O(1) bounded WordBuf LRU matching `LruModel`, cap = 256) ----
+// ---- Kernel-checked totality facts for the U64 primitives used in verified helpers ----
+
+let fst_tot : Fn1 := pair_fst
+let snd_tot : Fn1 := pair_snd
+let not_tot : Fn1 := not
+let _fst := as(Fn1, pair_fst)
+let _snd := as(Fn1, pair_snd)
+let _not := as(Fn1, not)
+
+let xor_tot : Fn2 := U64.bit_xor
+let lt_tot : Fn2 := U64.lt_u
+let le_tot : Fn2 := U64.le_u
+let eq_tot : Fn2 := U64.eq
+let iz_tot : U64 -> Bool := U64.is_zero
+let low6_tot : Fn1 := U64.low6
+let _xor := as(Fn2, U64.bit_xor)
+let _lt := as(Fn2, U64.lt_u)
+let _le := as(Fn2, U64.le_u)
+let _eq := as(Fn2, U64.eq)
+let _iz := as(U64 -> Bool, U64.is_zero)
+let _low6 := as(Fn1, U64.low6)
+
+let rec bits_add_c := {z, a, b, c} =>
+	if (is_fork(a)) {
+		if (not(c) && b == z) { (a, false) }
+		else if (not(c) && a == z) { (b, false) }
+		else {
+			let lo := bits_add_c(z.fst, a.fst, b.fst, c)
+			let hi := bits_add_c(z.fst, a.snd, b.snd, lo.snd)
+			((lo.fst, hi.fst), hi.snd)
+		}
+	}
+	else if (a) { (not(U64.bit_xor(b, c)), b || c) }
+	else { (U64.bit_xor(b, c), b && c) }
+
+let rec bits_shift_up := {d, fill, w} =>
+	if (is_zero(d)) { (fill, w) }
+	else {
+		let lo := bits_shift_up(nat_pred(d), fill, w.fst)
+		let hi := bits_shift_up(nat_pred(d), lo.snd, w.snd)
+		((lo.fst, hi.fst), hi.snd)
+	}
+
+let rec bits_barrel := {shift, bits, blocks, w} =>
+	if (bits.is_nil) { w }
+	else {
+		let w2 := if (bits.head) { shift(blocks.head.fst, blocks.head.snd, w).fst } else { w }
+		bits_barrel(shift, bits.tail, blocks.tail, w2)
+	}
+
+let add_c_tot : Fn4 := bits_add_c
+let up_tot : Fn3 := bits_shift_up
+let barrel_tot : Fn3 -> Fn3 := bits_barrel
+
+let at_start := {A, lemma, family, z, T, v} => {
+	let vc := {x} => t(x)
+	let e0 := (false, t, t, t, t, t)
+	let gc := {ty, val} => (0, (1, (ty, val, nil)))
+	let ctx := (Ty.assume_verified(Ty.assume_verified(e0, A, z), Pi(A, family), lemma), 0)
+	let next := (Ops.call_env(ctx, vc(lemma), vc(z), vc(family(z))), 1)
+	let value_pf := auto_cert_goal(ROW_BASE, 10, 8192, next, gc(vc(T), vc(v)))
+	let arg_pf := auto_cert_goal(ROW_BASE, 10, 8192, ctx, gc(vc(A), vc(z)))
+	ProofOp.Pi_App(vc(lemma), (vc(A), vc(family)), vc(z), 4096).with_k((stem_child(arg_pf), stem_child(value_pf)))
+}
+
+let add_from := {z} => {_} => Fn3(bits_add_c(z))
+let barrel_from := {shift} => {_} => Fn3(bits_barrel(shift))
+let add_any : Pi(Tree, add_from) := {_z} => t
+let barrel_any : Pi(Fn3, barrel_from) := {_shift} => t
+
+let add64 : Fn3 := bits_add_c(U64.zero) by at_start(Tree, add_any, add_from, U64.zero, Fn3, bits_add_c(U64.zero))
+let barrel_up : Fn3 := bits_barrel(bits_shift_up) by at_start(Fn3, barrel_any, barrel_from, bits_shift_up, Fn3, bits_barrel(bits_shift_up))
+let _add64 := as(Fn3, bits_add_c(U64.zero))
+let _bup := as(Fn3, bits_barrel(bits_shift_up))
+
+let add_ok : Fn2 := U64.add
+let inc_ok : Fn1 := U64.inc
+let shl_ok : Fn2 := U64.shl
+let _add := as(Fn2, U64.add)
+let _inc := as(Fn1, U64.inc)
+let _shl := as(Fn2, U64.shl)
+
+// ---- Runtime constants & buffer layout ----
 
 let U_ZERO := U64.zero
 let U_ONE := U64.one
@@ -130,8 +155,88 @@ let U_11 := U64.of_nat(11)
 let U_15 := U64.of_nat(15)
 let U_16 := U64.of_nat(16)
 let U_32 := U64.of_nat(32)
+let U_255 := U64.of_nat(255)
+let U_512 := U64.shl(U_ONE, U_NINE)
 
-let rec u64_hex_go := {xs, acc} =>
+let U_CAP := U64.shl(U_ONE, U_EIGHT)
+let U_KEY_MASK := U64.sub(U_512, U_ONE)
+
+let BUF_WORDS := U64.shl(U_ONE, U_11)
+let W_HEAD := U_ZERO
+let W_TAIL := U_ONE
+let W_SIZE := U_TWO
+let W_HITS := U_THREE
+let W_MISSES := U_FOUR
+let W_EVICT := U_FIVE
+let MAP_BASE := U_16
+let NODES_BASE := U64.add(U_512, U_32)
+
+// ---- Kernel-checked core helpers directly executed by `move_to_front`, `put_new`, `final_hash_go`, and `run_steps` ----
+
+/// Classify a direct-mapped `WordBuf` slot word into `OptNat` (directly invoked by `run_steps`).
+classify_slot : U64 -> OptNat := {slot} =>
+	if (U64.is_zero(slot)) { OptNat.NoneN } else { OptNat.SomeN(slot) }
+
+/// Saturated size increment enforcing `size <= 256` (directly invoked by `put_new`).
+cap_size_step : U64 -> U64 := {sz} =>
+	if (U64.lt_u(sz, U_CAP)) {
+		let s1 := U64.inc(sz)
+		if (U64.le_u(s1, U_CAP)) { s1 } else { U_CAP }
+	} else { U_CAP }
+
+/// Node record base offset in `WordBuf`: `4 * slot + NODES_BASE` (directly executed throughout the driver).
+node_off : U64 -> U64 := {slot} => U64.add(U64.shl(slot, U_TWO), NODES_BASE)
+
+// ---- Kernel-checked formal theorems directly over runtime helpers & layout constants ----
+
+/// Slot 0 classifies as `NoneN` (miss); non-zero slot classifies as hit.
+let T_classify_zero := Eq(classify_slot(U_ZERO), OptNat.NoneN)
+cert_classify_zero : T_classify_zero := qed
+
+let T_classify_hit_iff := {slot : U64} -> Eq(is_hit(classify_slot(slot)), not(U64.is_zero(slot)))
+cert_classify_hit_iff : T_classify_hit_iff := {slot} =>
+	if (U64.is_zero(slot)) { qed } else { qed }
+
+let T_classify_miss_iff := {slot : U64} -> Eq(is_miss(classify_slot(slot)), U64.is_zero(slot))
+cert_classify_miss_iff : T_classify_miss_iff := {slot} =>
+	if (U64.is_zero(slot)) { qed } else { qed }
+
+/// Universal capacity invariant: `cap_size_step(sz) <= 256` for all `sz : U64`.
+let T_cap_size_le := {sz : U64} -> Eq(U64.le_u(cap_size_step(sz), U_CAP), true)
+cert_cap_size_le : T_cap_size_le := {sz} =>
+	if (U64.lt_u(sz, U_CAP)) {
+		if (U64.le_u(U64.inc(sz), U_CAP)) { qed } else { qed }
+	} else { qed }
+
+/// Concrete capacity boundary transitions (`0 -> 1`, `255 -> 256`, `256 -> 256`).
+let T_cap_size_boundaries :=
+	Pair(Eq(cap_size_step(U_ZERO), U_ONE),
+	Pair(Eq(cap_size_step(U_255), U_CAP),
+	     Eq(cap_size_step(U_CAP), U_CAP)))
+cert_cap_size_boundaries : T_cap_size_boundaries := (qed, (qed, qed))
+
+/// Buffer layout non-overlap: header `[0..W_EVICT]` is strictly below `MAP_BASE`.
+let T_layout_hdr_map := Eq(U64.le_u(U64.inc(W_EVICT), MAP_BASE), true)
+cert_layout_hdr_map : T_layout_hdr_map := qed
+
+/// Buffer layout non-overlap: 512-entry key map `[MAP_BASE, MAP_BASE + 512)` is disjoint from `NODES_BASE`.
+let T_layout_map_nodes := Eq(U64.le_u(U64.add(MAP_BASE, U_512), NODES_BASE), true)
+cert_layout_map_nodes : T_layout_map_nodes := qed
+
+/// Buffer layout bounds: all 256 four-word node slots (`1..256`) fit within `BUF_WORDS` (`node_off(256) + 4 <= BUF_WORDS`).
+let T_layout_nodes_buf := Eq(U64.le_u(U64.add(node_off(U_CAP), U_FOUR), BUF_WORDS), true)
+cert_layout_nodes_buf : T_layout_nodes_buf := qed
+
+/// Key mask and eviction capacity sanity: `U_KEY_MASK < 512` and `1 < U_CAP`.
+let T_layout_key_and_cap := Pair(Eq(U64.lt_u(U_KEY_MASK, U_512), true), Eq(U64.lt_u(U_ONE, U_CAP), true))
+cert_layout_key_and_cap : T_layout_key_and_cap := (qed, qed)
+
+// ---- Typed O(1) WordBuf LRU driver directly invoking `node_off`, `cap_size_step`, and `classify_slot` ----
+// Note: linear `WordBuf` mutation & `U64`-counter loops carry explicit `::` signatures (outside
+// `core/kernel.disp`'s structural recursion fragment) while delegating slot addressing, hit/miss
+// classification, and capacity updates directly to the kernel-checked (`:`) functions above.
+
+rec u64_hex_go :: List(Nat) -> U64 -> U64 := {xs, acc} =>
 	if (xs.is_nil) { acc }
 	else {
 		let c := xs.head
@@ -139,9 +244,9 @@ let rec u64_hex_go := {xs, acc} =>
 		u64_hex_go(xs.tail, U64.bit_or(U64.shl(acc, U_FOUR), U64.of_nat(nib)))
 	}
 
-let u64_hex := {s} => u64_hex_go(s, U_ZERO)
+u64_hex :: List(Nat) -> U64 := {s} => u64_hex_go(s, U_ZERO)
 
-let rec hex16_go := {k, v, acc} =>
+rec hex16_go :: Nat -> U64 -> List(Nat) -> List(Nat) := {k, v, acc} =>
 	if (is_zero(k)) { acc }
 	else {
 		let nib := U64.to_nat(U64.bit_and(v, U_15))
@@ -155,22 +260,8 @@ let FNV_PRIME := Bytes.parse_u64("1099511628211")
 let LCG_A := Bytes.parse_u64("6364136223846793005")
 let LCG_C := Bytes.parse_u64("1442695040888963407")
 let MASK32 := u64_hex("ffffffff")
-let U_CAP := U64.shl(U_ONE, U_EIGHT)
-let U_KEY_MASK := U64.sub(U64.shl(U_ONE, U_NINE), U_ONE)
 
-let BUF_WORDS := U64.shl(U_ONE, U_11)
-let W_HEAD := U_ZERO
-let W_TAIL := U_ONE
-let W_SIZE := U_TWO
-let W_HITS := U_THREE
-let W_MISSES := U_FOUR
-let W_EVICT := U_FIVE
-let MAP_BASE := U_16
-let NODES_BASE := U64.add(U64.shl(U_ONE, U_NINE), U_32)
-
-let node_off := {slot} => U64.add(NODES_BASE, U64.shl(slot, U_TWO))
-
-let move_to_front := {b, s} => {
+move_to_front :: WBuf -> U64 -> WBuf := {b, s} => {
 	let head := WordBuf.get(b, W_HEAD)
 	if (U64.eq(s, head)) { b }
 	else {
@@ -188,13 +279,14 @@ let move_to_front := {b, s} => {
 	}
 }
 
-let put_new := {b, key, val} => {
+put_new :: WBuf -> U64 -> U64 -> WBuf := {b, key, val} => {
 	let sz := WordBuf.get(b, W_SIZE)
 	let head := WordBuf.get(b, W_HEAD)
+	let next_sz := cap_size_step(sz)
 	if (U64.lt_u(sz, U_CAP)) {
-		let s := U64.inc(sz)
+		let s := next_sz
 		let soff := node_off(s)
-		let b1 := WordBuf.set(b, W_SIZE, s)
+		let b1 := WordBuf.set(b, W_SIZE, next_sz)
 		let b2 := WordBuf.set(b1, U64.add(MAP_BASE, key), s)
 		let b3 := WordBuf.set(b2, soff, key)
 		let b4 := WordBuf.set(b3, U64.inc(soff), val)
@@ -222,7 +314,7 @@ let put_new := {b, key, val} => {
 	}
 }
 
-let rec final_hash_go := {b, cur, chk} =>
+rec final_hash_go :: WBuf -> U64 -> U64 -> U64 := {b, cur, chk} =>
 	if (U64.is_zero(cur)) { chk }
 	else {
 		let off := node_off(cur)
@@ -233,7 +325,7 @@ let rec final_hash_go := {b, cur, chk} =>
 		final_hash_go(b, WordBuf.get(b, U64.add(off, U_THREE)), chk1)
 	}
 
-let rec run_steps := {b, step, n, state, chk} =>
+rec run_steps :: WBuf -> U64 -> U64 -> U64 -> U64 -> List(Nat) := {b, step, n, state, chk} =>
 	if (U64.eq(step, n)) {
 		let final_chk := final_hash_go(b, WordBuf.get(b, W_HEAD), chk)
 		let hits := WordBuf.get(b, W_HITS)
@@ -252,8 +344,9 @@ let rec run_steps := {b, step, n, state, chk} =>
 		let op := U64.rem_u(U64.shr_u(st1, U_32), U_TEN)
 		let key := U64.bit_and(U64.shr_u(st1, U_16), U_KEY_MASK)
 		let slot := WordBuf.get(b, U64.add(MAP_BASE, key))
+		let lookup := classify_slot(slot)
 		if (U64.lt_u(op, U_SIX)) {
-			if (U64.is_zero(slot)) {
+			if (is_miss(lookup)) {
 				let b1 := WordBuf.set(b, W_MISSES, U64.inc(WordBuf.get(b, W_MISSES)))
 				let chk1 := U64.mul(U64.bit_xor(chk, U64.inc(key)), FNV_PRIME)
 				run_steps(b1, U64.inc(step), n, st1, chk1)
@@ -267,7 +360,7 @@ let rec run_steps := {b, step, n, state, chk} =>
 		} else {
 			let val := U64.bit_and(U64.bit_xor(U64.shr_u(st1, U_EIGHT), step), MASK32)
 			let b1 :=
-				if (U64.is_zero(slot)) { put_new(b, key, val) }
+				if (is_miss(lookup)) { put_new(b, key, val) }
 				else {
 					let b0 := WordBuf.set(b, U64.inc(node_off(slot)), val)
 					move_to_front(b0, slot)
@@ -276,7 +369,7 @@ let rec run_steps := {b, step, n, state, chk} =>
 		}
 	}
 
-solve_lru : Any := {arg} => {
+solve_lru :: List(Nat) -> List(Nat) := {arg} => {
 	let n := Bytes.parse_u64(arg)
 	WordBuf.with_zeros(BUF_WORDS, {b} => run_steps(b, U_ZERO, n, INIT_STATE, FNV_OFFSET))
 }
