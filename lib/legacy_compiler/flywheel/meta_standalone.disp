@@ -32,7 +32,6 @@ raw open use raw "recursive.disp"
 raw open use raw "derive/cli.disp"
 raw open use raw "../../search/trial.disp"
 
-raw let eff_bind := IO.bind
 
 // ---- 1. Runtime CLI Flag Parser (`IO.args`) & Multi-File `.disp` Target Loader ----
 

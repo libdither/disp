@@ -22,7 +22,6 @@ raw open use raw "selector.disp"
 raw open use raw "expose.disp"
 raw open use raw "sites.disp"
 
-raw let eff_bind := IO.bind
 raw let ns := {start, end} => Cost.show(Cost.elapsed(start, end))
 
 raw let load := {dir, rows, spec} => {

@@ -22,7 +22,6 @@ raw open use raw "sites.disp"
 raw open use raw "compose.disp"
 raw open use raw "../../../frontend/bracket.disp"
 
-raw let eff_bind := IO.bind
 raw let checked := {r} => if (r.fst == "Ok") { IO.pure(r.snd) } else { Archive.fail(r.snd) }
 
 raw let rec inputs := {n, bytes, rev} =>

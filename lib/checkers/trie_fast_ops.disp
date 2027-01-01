@@ -14,7 +14,7 @@ open use "trie_memo_checker.disp"
 
 raw let Min := use raw "../../core/min_kernel.disp"
 
-let elab_settings := cons(("seed_depth", 8), elab_settings)
+let elab_settings := { ...elab_settings, seed_depth := 8 }
 
 let Log := List(Tree)
 let FlatEnv := Pair(Bool, Log)
@@ -82,7 +82,7 @@ min_resolve_head : Log -> Tree -> Tree := Min.resolve_head
 
 /// If newest-entry tagged lookup hits `t(T)`, then tagged pair membership for `(k, T)` is `true`.
 rec lookup_hit_has_pair : {xs : Log, tag : Tree, k : Tree, T : Tree} ->
-	Eq(min_lookup_tagged(xs, tag, k), t(T)) -> Eq(min_has_pair(xs, tag, k, T), true) :=
+	min_lookup_tagged(xs, tag, k) = t(T) -> min_has_pair(xs, tag, k, T) = true :=
 	{xs} => if (xs.is_nil) {
 		{_tag, _k, _T, h} => seq(h, qed)
 	} else {
@@ -98,7 +98,7 @@ rec lookup_hit_has_pair : {xs : Log, tag : Tree, k : Tree, T : Tree} ->
 
 /// If newest-entry tagged lookup misses (`t`), then tagged pair membership for `(k, T)` is `false`.
 rec lookup_miss_has_pair : {xs : Log, tag : Tree, k : Tree, T : Tree} ->
-	Eq(min_lookup_tagged(xs, tag, k), t) -> Eq(min_has_pair(xs, tag, k, T), false) :=
+	min_lookup_tagged(xs, tag, k) = t -> min_has_pair(xs, tag, k, T) = false :=
 	{xs} => if (xs.is_nil) {
 		{_tag, _k, _T, _h} => qed
 	} else {
@@ -113,8 +113,8 @@ rec lookup_miss_has_pair : {xs : Log, tag : Tree, k : Tree, T : Tree} ->
 
 /// If `u` has no `LSubst` entry anywhere in `xs`, `Min.resolve_head(xs, v_sym(u))` returns `v_sym(u)`.
 rec lookup_miss_resolve_head : {xs : Log, u : Tree} ->
-	Eq(min_lookup_tagged(xs, MIN_TAG_SUBST, u), t) ->
-	Eq(min_resolve_head(xs, (2, u)), (2, u)) :=
+	min_lookup_tagged(xs, MIN_TAG_SUBST, u) = t ->
+	min_resolve_head(xs, (2, u)) = (2, u) :=
 	{xs} => if (xs.is_nil) {
 		{_u, _h} => qed
 	} else {
@@ -147,9 +147,9 @@ trie_env_has_typed : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> Tri
 	{k, T, te} => trie_has_typed_go(te, d, hash, k, T)
 
 let has_typed_step : {xs : Log, k : Tree, T : Tree, hit : Tree} ->
-	Eq(min_lookup_tagged(xs, MIN_TAG_TYPED, k), hit) ->
-	Eq(min_has_pair(xs, MIN_TAG_TYPED, k, T),
-		if (hit == t(T)) { true } else if (is_leaf(hit)) { false } else { min_has_pair(xs, MIN_TAG_TYPED, k, T) }) :=
+	min_lookup_tagged(xs, MIN_TAG_TYPED, k) = hit ->
+	min_has_pair(xs, MIN_TAG_TYPED, k, T) =
+		(if (hit == t(T)) { true } else if (is_leaf(hit)) { false } else { min_has_pair(xs, MIN_TAG_TYPED, k, T) }) :=
 	{xs, k, T, hit, h_eq} =>
 		if (hit == t(T)) { lookup_hit_has_pair(xs, MIN_TAG_TYPED, k, T, h_eq) }
 		else if (is_leaf(hit)) { lookup_miss_has_pair(xs, MIN_TAG_TYPED, k, T, h_eq) }
@@ -182,8 +182,8 @@ trie_env_resolve_head : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> TrieEnv 
 	{v, te} => trie_resolve_head_go(te, d, hash, v)
 
 let resolve_head_non_sym : {xs : Log, v : Tree} ->
-	Eq(if let Fork(tag, _u) = v { tag == 2 } else { false }, false) ->
-	Eq(min_resolve_head(xs, v), v) :=
+	(if let Fork(tag, _u) = v { tag == 2 } else { false }) = false ->
+	min_resolve_head(xs, v) = v :=
 	{xs, v, h} => if (xs.is_nil) { qed } else {
 		match v {
 			Leaf => qed,
@@ -193,8 +193,8 @@ let resolve_head_non_sym : {xs : Log, v : Tree} ->
 	}
 
 let resolve_head_sym_step : {xs : Log, u : Tree, hit : Tree} ->
-	Eq(min_lookup_tagged(xs, MIN_TAG_SUBST, u), hit) ->
-	Eq(min_resolve_head(xs, (2, u)), if (is_leaf(hit)) { (2, u) } else { min_resolve_head(xs, (2, u)) }) :=
+	min_lookup_tagged(xs, MIN_TAG_SUBST, u) = hit ->
+	min_resolve_head(xs, (2, u)) = (if (is_leaf(hit)) { (2, u) } else { min_resolve_head(xs, (2, u)) }) :=
 	{xs, u, hit, h_eq} =>
 		if (is_leaf(hit)) { lookup_miss_resolve_head(xs, u, h_eq) } else { qed }
 

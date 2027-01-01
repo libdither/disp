@@ -63,7 +63,7 @@ cell_bin_dbl1 : ReprCell(Nat, BinNat, Nat, BinNat, bin_equiv, bin_equiv, dbl1_sp
 	ReprCell.of_comm(Nat, BinNat, Nat, BinNat, bin_equiv, bin_equiv, dbl1_spec, bin_dbl1,
 		{n} => {
 			let (_, _, retr, sect) := bin_equiv
-			seq(retr(n), seq(sect(bin_dbl1(bin_of_nat(n))), qed))
+			seq([retr(n), sect(bin_dbl1(bin_of_nat(n)))], qed)
 		})
 
 /// `ReprCell` for O(1) `bin_dbl2` (`2n + 2`) across `bin_equiv`.
@@ -71,7 +71,7 @@ cell_bin_dbl2 : ReprCell(Nat, BinNat, Nat, BinNat, bin_equiv, bin_equiv, dbl2_sp
 	ReprCell.of_comm(Nat, BinNat, Nat, BinNat, bin_equiv, bin_equiv, dbl2_spec, bin_dbl2,
 		{n} => {
 			let (_, _, retr, sect) := bin_equiv
-			seq(retr(n), seq(sect(bin_dbl2(bin_of_nat(n))), qed))
+			seq([retr(n), sect(bin_dbl2(bin_of_nat(n)))], qed)
 		})
 
 /// Fused 2-stage `4n + 5` (`dbl1(dbl2(n))`) `View` via `ReprCell.paste` (zero intermediate unary round-trip!).

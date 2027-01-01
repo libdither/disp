@@ -17,7 +17,6 @@ raw open use raw "../frontend/loader.disp"
 raw open use raw "../legacy_compiler/flywheel/core_extract.disp"
 raw open use raw "../legacy_compiler/flywheel/certified_extract.disp"
 
-raw let eff_bind := IO.bind
 
 raw let e2e_fail := {msg} => {
 	_ <- IO.eprint(raw_append("a64_e2e FAIL: ", msg))

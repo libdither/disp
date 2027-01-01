@@ -8,7 +8,6 @@ raw open use raw "../../io.disp"
 raw open use raw "../../search/trial.disp"
 raw open use raw "archive.disp"
 
-raw let eff_bind := IO.bind
 raw let w := U64.of_nat
 raw let base_va := U64.shl(U64.one, w(22))
 raw let digits := "0123456789abcdef"

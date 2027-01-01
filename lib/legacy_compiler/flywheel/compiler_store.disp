@@ -10,7 +10,6 @@ raw open use raw "elf_audit.disp"
 raw open use raw "policy.disp"
 raw open use raw "evidence.disp"
 
-raw let eff_bind := IO.bind
 raw let abi := "disp-linux-x86_64-v2"
 
 raw let trial_valid := {dir, id, parent, hash, flags} =>

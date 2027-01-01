@@ -25,7 +25,6 @@ raw open use raw "../lib/legacy_compiler/fo_x86.disp"
 raw open use raw "../lib/legacy_compiler/flywheel/core_extract.disp"
 raw open use raw "../lib/legacy_compiler/flywheel/certified_extract.disp"
 
-raw let eff_bind := IO.bind
 raw let source := raw_str_concat(["raw open use raw ", [34], "lib/compiler/entries.disp", [34], [10]])
 
 raw let extract := {art, nm} => {

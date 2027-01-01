@@ -13,14 +13,14 @@ open use "../base.disp"
 open use "../eq.disp"
 
 // Function transport opens both equivalences (3 Sigmas each) plus F(A), F(B).
-let elab_settings := cons(pair("seed_depth", 10), elab_settings)
+let elab_settings := { ...elab_settings, seed_depth := 10 }
 
 /// Real `Type_0` carrier paired with its observational equality relation
 RelType : Type_1 := Sigma(Type_0, {A} => A -> A -> Type_0)
 
 impl RelType {
 	/// Discrete `RelType` from any `Type_0` (uses intensional `Eq`)
-	eq : Type_0 -> RelType := {A} => pair(A, {x, y} => Eq(x, y))
+	eq : Type_0 -> RelType := {A} => pair(A, {x, y} => x = y)
 
 	/// Componentwise observational pair / record `RelType`
 	pair : RelType -> RelType -> RelType := {A, B} =>

@@ -22,7 +22,6 @@ open use raw "../../frontend/parse.disp"
 open use raw "extract.disp"
 open use raw "tactics.disp"
 
-raw let eff_bind := IO.bind
 
 raw fw_nat_str := {n} => raw_nat_to_str(n)
 

@@ -9,7 +9,7 @@ open use "../surface.disp"
 open use "../base.disp"
 open use "../eq.disp"
 
-let elab_settings := cons(("seed_depth", 12), elab_settings)
+let elab_settings := { ...elab_settings, seed_depth := 12 }
 
 impl Gpd {
 	/// Flat 5-law groupoid predicate on unpacked operations (`id_l`, `id_r`, `inv_l`, `inv_r`, `assoc`)
@@ -21,14 +21,14 @@ impl Gpd {
 		Pair(
 			{k : Bool, dir : Bool} ->
 				if (k) {
-					if (dir) { {x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(x, y, x, p, inv_g(x, y, p)), id_g(x)) }
-					else { {x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(y, x, y, inv_g(x, y, p), p), id_g(y)) }
+					if (dir) { {x : Ob, y : Ob, p : Hom(x, y)} -> comp_g(x, y, x, p, inv_g(x, y, p)) = id_g(x) }
+					else { {x : Ob, y : Ob, p : Hom(x, y)} -> comp_g(y, x, y, inv_g(x, y, p), p) = id_g(y) }
 				} else {
-					if (dir) { {x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(x, y, y, p, id_g(y)), p) }
-					else { {x : Ob, y : Ob, p : Hom(x, y)} -> Eq(comp_g(x, x, y, id_g(x), p), p) }
+					if (dir) { {x : Ob, y : Ob, p : Hom(x, y)} -> comp_g(x, y, y, p, id_g(y)) = p }
+					else { {x : Ob, y : Ob, p : Hom(x, y)} -> comp_g(x, x, y, id_g(x), p) = p }
 				},
 			{w : Ob, x : Ob, y : Ob, z : Ob, p : Hom(w, x), q : Hom(x, y), r : Hom(y, z)} ->
-				Eq(comp_g(w, y, z, comp_g(w, x, y, p, q), r), comp_g(w, x, z, p, comp_g(x, y, z, q, r))))
+				comp_g(w, y, z, comp_g(w, x, y, p, q), r) = comp_g(w, x, z, p, comp_g(x, y, z, q, r)))
 
 	// ---- Groupoid functors & laws ----
 
@@ -43,10 +43,10 @@ impl Gpd {
 		idB : {x : ObB} -> HomB(x, x), compB : {x : ObB, y : ObB, z : ObB} -> HomB(x, y) -> HomB(y, z) -> HomB(x, z)} ->
 		Gpd.Fun(ObA, HomA, ObB, HomB) -> Type_0 :=> {F} =>
 		Pair(
-			{x : ObA} -> Eq(F.snd(x, x, idA(x)), idB(F.fst(x))),
+			{x : ObA} -> F.snd(x, x, idA(x)) = idB(F.fst(x)),
 			{x : ObA, y : ObA, z : ObA, p : HomA(x, y), q : HomA(y, z)} ->
-				Eq(F.snd(x, z, compA(x, y, z, p, q)),
-					compB(F.fst(x), F.fst(y), F.fst(z), F.snd(x, y, p), F.snd(y, z, q)))
+				F.snd(x, z, compA(x, y, z, p, q)) =
+					compB(F.fst(x), F.fst(y), F.fst(z), F.snd(x, y, p), F.snd(y, z, q))
 		)
 
 	id_fun : {Ob : Type_0, Hom : Ob -> Ob -> Type_0} -> Gpd.Fun(Ob, Hom, Ob, Hom) :=>
@@ -78,9 +78,8 @@ impl Gpd {
 		Gpd.FunLawful(ObA, HomA, idA, compA, ObC, HomC, idC, compC,
 			Gpd.comp_fun(ObA, HomA, ObB, HomB, ObC, HomC, G, F)) :=> {lg, lf} =>
 		(
-			{x} => seq(lf.fst(x), seq(lg.fst(F.fst(x)), qed)),
-			{x, y, z, p, q} => seq(lf.snd(x, y, z, p, q),
-				seq(lg.snd(F.fst(x), F.fst(y), F.fst(z), F.snd(x, y, p), F.snd(y, z, q)), qed)))
+			{x} => seq([lf.fst(x), lg.fst(F.fst(x))], qed),
+			{x, y, z, p, q} => seq([lf.snd(x, y, z, p, q), lg.snd(F.fst(x), F.fst(y), F.fst(z), F.snd(x, y, p), F.snd(y, z, q))], qed))
 
 	/// Uniqueness of right inverse in any lawful groupoid
 	inv_unique : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
@@ -88,12 +87,9 @@ impl Gpd {
 		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
 		Gpd.Laws(Ob, Hom, id_g, inv_g, comp_g) ->
 		{x : Ob, y : Ob, p : Hom(x, y), q : Hom(y, x)} ->
-		Eq(comp_g(x, y, x, p, q), id_g(x)) -> Eq(q, inv_g(x, y, p)) :=> {L, x, y, p, q, epq} => {
+		comp_g(x, y, x, p, q) = id_g(x) -> q = inv_g(x, y, p) :=> {L, x, y, p, q, epq} => {
 		let invp := inv_g(x, y, p)
-		seq(L.fst(false, false, y, x, q),
-		seq(L.fst(true, false, x, y, p),
-		seq(L.snd(y, x, y, x, invp, p, q),
-		seq(epq, seq(L.fst(false, true, y, x, invp), qed)))))
+		seq([L.fst(false, false, y, x, q), L.fst(true, false, x, y, p), L.snd(y, x, y, x, invp, p, q), epq, L.fst(false, true, y, x, invp)], qed)
 	}
 
 	/// Every lawful functor between lawful groupoids automatically preserves inverses
@@ -107,23 +103,23 @@ impl Gpd {
 		Gpd.Laws(ObA, HomA, idA, invA, compA) -> Gpd.Laws(ObB, HomB, idB, invB, compB) ->
 		Gpd.FunLawful(ObA, HomA, idA, compA, ObB, HomB, idB, compB, F) ->
 		{x : ObA, y : ObA, p : HomA(x, y)} ->
-		Eq(F.snd(y, x, invA(x, y, p)), invB(F.fst(x), F.fst(y), F.snd(x, y, p))) :=> {la, lb, lf, x, y, p} =>
+		F.snd(y, x, invA(x, y, p)) = invB(F.fst(x), F.fst(y), F.snd(x, y, p)) :=> {la, lb, lf, x, y, p} =>
 		Gpd.inv_unique(ObB, HomB, idB, invB, compB, lb,
 			F.fst(x), F.fst(y), F.snd(x, y, p), F.snd(y, x, invA(x, y, p)),
-			seq(lf.snd(x, y, x, p, invA(x, y, p)), seq(la.fst(true, true, x, y, p), seq(lf.fst(x), qed))))
+			seq([lf.snd(x, y, x, p, invA(x, y, p)), la.fst(true, true, x, y, p), lf.fst(x)], qed))
 
 	// ---- Discrete & product 1-groupoids ----
 
 	/// Every discrete groupoid `(A, Eq)` is automatically lawful
 	disc_lawful : {A : Type_0} ->
-		Gpd.Laws(A, {x, y} => Eq(x, y), {_x} => qed, {_x, _y, _p} => qed, {_x, _y, _z, _p, _q} => qed) :=>
+		Gpd.Laws(A, {x, y} => x = y, {_x} => qed, {_x, _y, _p} => qed, {_x, _y, _z, _p, _q} => qed) :=>
 		(
 			{k, dir} =>
 				if (k) { if (dir) { {_x, _y, _p} => qed } else { {_x, _y, _p} => qed } }
 				else { if (dir) { {_x, _y, _p} => qed } else { {_x, _y, _p} => qed } },
 			{_w, _x, _y, _z, _p, _q, _r} => qed)
 
-	pair_eta : {A : Type_0, B : Type_0, p : Pair(A, B)} -> Eq((p.fst, p.snd), p) :=
+	pair_eta : {A : Type_0, B : Type_0, p : Pair(A, B)} -> (p.fst, p.snd) = p :=
 		{_A, _B, p} => { let (_a, _b) := p; qed }
 
 	/// Product of two lawful 1-groupoids is lawful
@@ -143,21 +139,20 @@ impl Gpd {
 		(
 			{k, dir} =>
 				if (k) {
-					if (dir) { {x, y, p} => seq(la.fst(true, true, x.fst, y.fst, p.fst), seq(lb.fst(true, true, x.snd, y.snd, p.snd), qed)) }
-					else { {x, y, p} => seq(la.fst(true, false, x.fst, y.fst, p.fst), seq(lb.fst(true, false, x.snd, y.snd, p.snd), qed)) }
+					if (dir) { {x, y, p} => seq([la.fst(true, true, x.fst, y.fst, p.fst), lb.fst(true, true, x.snd, y.snd, p.snd)], qed) }
+					else { {x, y, p} => seq([la.fst(true, false, x.fst, y.fst, p.fst), lb.fst(true, false, x.snd, y.snd, p.snd)], qed) }
 				} else {
-					if (dir) { {x, y, p} => seq(la.fst(false, true, x.fst, y.fst, p.fst), seq(lb.fst(false, true, x.snd, y.snd, p.snd), seq(Gpd.pair_eta(HomA(x.fst, y.fst), HomB(x.snd, y.snd), p), qed))) }
-					else { {x, y, p} => seq(la.fst(false, false, x.fst, y.fst, p.fst), seq(lb.fst(false, false, x.snd, y.snd, p.snd), seq(Gpd.pair_eta(HomA(x.fst, y.fst), HomB(x.snd, y.snd), p), qed))) }
+					if (dir) { {x, y, p} => seq([la.fst(false, true, x.fst, y.fst, p.fst), lb.fst(false, true, x.snd, y.snd, p.snd), Gpd.pair_eta(HomA(x.fst, y.fst), HomB(x.snd, y.snd), p)], qed) }
+					else { {x, y, p} => seq([la.fst(false, false, x.fst, y.fst, p.fst), lb.fst(false, false, x.snd, y.snd, p.snd), Gpd.pair_eta(HomA(x.fst, y.fst), HomB(x.snd, y.snd), p)], qed) }
 				},
-			{w, x, y, z, p, q, r} => seq(la.snd(w.fst, x.fst, y.fst, z.fst, p.fst, q.fst, r.fst),
-				seq(lb.snd(w.snd, x.snd, y.snd, z.snd, p.snd, q.snd, r.snd), qed)))
+			{w, x, y, z, p, q, r} => seq([la.snd(w.fst, x.fst, y.fst, z.fst, p.fst, q.fst, r.fst), lb.snd(w.snd, x.snd, y.snd, z.snd, p.snd, q.snd, r.snd)], qed))
 
 	// ---- Standalone polymorphic pointwise groupoid laws for `Equiv` over `Type_0` ----
 
 	EquivEq : {A : Type_0, B : Type_0} -> Equiv(A, B) -> Equiv(A, B) -> Type_0 :=> {e1, e2} => {
 		let (f1, g1, _, _) := e1
 		let (f2, g2, _, _) := e2
-		Pair({a : A} -> Eq(f1(a), f2(a)), {b : B} -> Eq(g1(b), g2(b)))
+		Pair({a : A} -> f1(a) = f2(a), {b : B} -> g1(b) = g2(b))
 	}
 
 	equiv_comp : {A : Type_0, B : Type_0, C : Type_0} -> Equiv(A, B) -> Equiv(B, C) -> Equiv(A, C) :=> {e1, e2} => {
@@ -166,8 +161,8 @@ impl Gpd {
 		(
 			{a} => f2(f1(a)),
 			{c} => g1(g2(c)),
-			{a} => seq(li2(f1(a)), seq(li1(a), qed)),
-			{c} => seq(ri1(g2(c)), seq(ri2(c), qed))
+			{a} => seq([li2(f1(a)), li1(a)], qed),
+			{c} => seq([ri1(g2(c)), ri2(c)], qed)
 		)
 	}
 
@@ -198,8 +193,6 @@ impl Gpd {
 	coe_set : {A : Type_0, B : Type_0} -> Equiv(A, B) -> A -> B :=> {e, a} => e.fst(a)
 
 	/// Boolean coercion distinguishes `bool_not_equiv` from `equiv_refl(Bool)` (non-trivial set automorphism)
-	ua_not_ne_refl : Eq(
-		Gpd.coe_set(Bool, Bool, bool_not_equiv, true),
-		Gpd.coe_set(Bool, Bool, equiv_refl(Bool), true)
-	) -> Empty := {_e} => qed
+	ua_not_ne_refl : Gpd.coe_set(Bool, Bool, bool_not_equiv, true) =
+		Gpd.coe_set(Bool, Bool, equiv_refl(Bool), true) -> Empty := {_e} => qed
 }

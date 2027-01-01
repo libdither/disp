@@ -14,7 +14,7 @@ open use "../surface.disp"
 open use "../base.disp"
 
 // Day convolution opens both presheaves and the nested tensor witness.
-let elab_settings := cons(("seed_depth", 12), elab_settings)
+let elab_settings := { ...elab_settings, seed_depth := 12 }
 
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }
 
@@ -36,31 +36,31 @@ impl Cat {
 		let (Hom, ops) := rest
 		let (id_m, comp_m) := ops
 		Record {
-			id_l : {x : Obj, y : Obj, f : Hom(x, y)} -> Eq(comp_m(x, y, y, id_m(y), f), f)
-			id_r : {x : Obj, y : Obj, f : Hom(x, y)} -> Eq(comp_m(x, x, y, f, id_m(x)), f)
+			id_l : {x : Obj, y : Obj, f : Hom(x, y)} -> comp_m(x, y, y, id_m(y), f) = f
+			id_r : {x : Obj, y : Obj, f : Hom(x, y)} -> comp_m(x, x, y, f, id_m(x)) = f
 			assoc : {w : Obj, x : Obj, y : Obj, z : Obj, h : Hom(y, z), g : Hom(x, y), f : Hom(w, x)} ->
-				Eq(comp_m(w, y, z, h, comp_m(w, x, y, g, f)), comp_m(w, x, z, comp_m(x, y, z, h, g), f))
+				comp_m(w, y, z, h, comp_m(w, x, y, g, f)) = comp_m(w, x, z, comp_m(x, y, z, h, g), f)
 		}
 	}
 
 	/// Build a thin preorder category from any decidable `le : A -> A -> Bool`
 	poset : {A : Type_0, le : A -> A -> Bool} ->
-		({x : A} -> Eq(le(x, x), true)) ->
-		({x : A, y : A, z : A} -> Eq(le(x, y), true) -> Eq(le(y, z), true) -> Eq(le(x, z), true)) ->
+		({x : A} -> le(x, x) = true) ->
+		({x : A, y : A, z : A} -> le(x, y) = true -> le(y, z) = true -> le(x, z) = true) ->
 		Cat :=>
 		{refl_le, trans_le} =>
-			(A, {x, y} => Eq(le(x, y), true), refl_le, {x, y, z, g, f} => trans_le(x, y, z, f, g))
+			(A, {x, y} => le(x, y) = true, refl_le, {x, y, z, g, f} => trans_le(x, y, z, f, g))
 
 	/// Every thin preorder category is automatically lawful (all `Eq` proofs are `qed`)
 	poset_lawful : {A : Type_0, le : A -> A -> Bool,
-		r : {x : A} -> Eq(le(x, x), true),
-		tr : {x : A, y : A, z : A} -> Eq(le(x, y), true) -> Eq(le(y, z), true) -> Eq(le(x, z), true)} ->
+		r : {x : A} -> le(x, x) = true,
+		tr : {x : A, y : A, z : A} -> le(x, y) = true -> le(y, z) = true -> le(x, z) = true} ->
 		Cat.IsLawful(Cat.poset(A, le, r, tr)) :=>
 		({_x, _y, _f} => qed, {_x, _y, _f} => qed, {_w, _x, _y, _z, _h, _g, _f} => qed)
 
 	/// Discrete category on any `Type_0` (`Hom(x, y) := Eq(x, y)`)
 	discrete : Type_0 -> Cat := {A} =>
-		(A, {x, y} => Eq(x, y), {_x} => qed, {_x, _y, _z, _g, _f} => qed)
+		(A, {x, y} => x = y, {_x} => qed, {_x, _y, _z, _g, _f} => qed)
 
 	/// Every discrete category is automatically lawful
 	discrete_lawful : {A : Type_0} -> Cat.IsLawful(Cat.discrete(A)) :=>
@@ -109,9 +109,9 @@ impl PSh {
 		{id_m, comp_m, X} => {
 			let (F, restr) := X
 			Pair(
-				{x : Obj, v : F(x)} -> Eq(restr(x, x, id_m(x), v), v),
+				{x : Obj, v : F(x)} -> restr(x, x, id_m(x), v) = v,
 				{x : Obj, y : Obj, z : Obj, f : Hom(x, y), g : Hom(y, z), v : F(z)} ->
-					Eq(restr(x, y, f, restr(y, z, g, v)), restr(x, z, comp_m(x, y, z, g, f), v))
+					restr(x, y, f, restr(y, z, g, v)) = restr(x, z, comp_m(x, y, z, g, f), v)
 			)
 		}
 
@@ -121,7 +121,7 @@ impl PSh {
 		{X, Y} =>
 			Sigma({c : Obj} -> X.fst(c) -> Y.fst(c), {alpha} =>
 				{x : Obj, y : Obj, f : Hom(x, y), v : X.fst(y)} ->
-					Eq(alpha(x, X.snd(x, y, f, v)), Y.snd(x, y, f, alpha(y, v))))
+					alpha(x, X.snd(x, y, f, v)) = Y.snd(x, y, f, alpha(y, v)))
 
 	/// Identity natural transformation
 	id_hom : {Obj : Type_0, Hom : Obj -> Obj -> Type_0, X : PSh(Obj, Hom)} ->

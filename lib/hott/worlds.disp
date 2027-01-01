@@ -13,7 +13,7 @@ open use "../eq.disp"
 HSet : Type_1 :=
 	Sigma(Type_0, {A} =>
 		Sigma(A -> A -> Bool, {eq} =>
-			Pair({x : A} -> Eq(eq(x, x), true), {x : A, y : A} -> Eq(eq(x, y), true) -> Eq(x, y))))
+			Pair({x : A} -> eq(x, x) = true, {x : A, y : A} -> eq(x, y) = true -> x = y)))
 
 impl HSet {
 	unit : HSet :=
@@ -48,7 +48,7 @@ let rec list_mem : Tree -> Tree -> Bool := {xs, x} =>
 /// and a proof that list membership decides `P` (`list_mem(xs, x) == P(x)` for every `x : Tree`).
 FinType : Type_0 :=
 	Sigma(Tree -> Bool, {P} =>
-		Sigma(List(Tree), {xs} => {x : Tree} -> Eq(list_mem(xs, x), P(x))))
+		Sigma(List(Tree), {xs} => {x : Tree} -> list_mem(xs, x) = P(x)))
 
 impl FinType {
 	let list_all : (Tree -> Bool) -> List(Tree) -> Bool :=

@@ -2,7 +2,7 @@
 // proving `SameClaim` and `RefinesType` for any certified checker `M` (including Layer 1 `core/min_kernel.disp`).
 // lint-allow-file(no-tree-type, max-params)
 open use "../surface.disp"
-let elab_settings := cons(("seed_depth", 10), elab_settings)
+let elab_settings := { ...elab_settings, seed_depth := 10 }
 open use "../../core/primitives.disp"
 open use "../../core/sym_machine.disp"
 open use "../../core/kernel.disp"
@@ -91,23 +91,23 @@ D_prod_with : Tree -> (Tree -> Tree -> Tree -> Tree -> Tree) -> (Tree -> Tree ->
 
 /// `D_no_stepgoal` preserves `(Cert.ty, Cert.val, root row)` and transitive row policy.
 d_no_stepgoal_same_claim : {c : Tree} ->
-	Eq(cert_header_ok(c), true) -> Eq(same_claim_check(c, D_no_stepgoal(c)), true) :=
+	cert_header_ok(c) = true -> same_claim_check(c, D_no_stepgoal(c)) = true :=
 	{c, h} => if (is_cert_node(c)) { seq(h, t) } else { seq(h, t) }
 
 /// `D_no_memo_with` preserves `(Cert.ty, Cert.val, root row)` and transitive row policy for any rewriter.
 d_no_memo_same_claim : {init_env : Tree,
 	step_pf : Tree -> Tree -> Tree -> Tree -> Tree,
 	import_ty : Tree -> Tree -> Tree -> Tree, c : Tree} ->
-	Eq(cert_header_ok(c), true) ->
-	Eq(same_claim_check(c, D_no_memo_with(init_env, step_pf, import_ty, c)), true) :=
+	cert_header_ok(c) = true ->
+	same_claim_check(c, D_no_memo_with(init_env, step_pf, import_ty, c)) = true :=
 	{init_env, step_pf, import_ty, c, h} => if (is_cert_node(c)) { seq(h, t) } else { seq(h, t) }
 
 /// `D_prod_with` preserves `(Cert.ty, Cert.val, root row)` and transitive row policy for any rewriter.
 d_prod_same_claim : {init_env : Tree,
 	step_pf : Tree -> Tree -> Tree -> Tree -> Tree,
 	import_ty : Tree -> Tree -> Tree -> Tree, c : Tree} ->
-	Eq(cert_header_ok(c), true) ->
-	Eq(same_claim_check(c, D_prod_with(init_env, step_pf, import_ty, c)), true) :=
+	cert_header_ok(c) = true ->
+	same_claim_check(c, D_prod_with(init_env, step_pf, import_ty, c)) = true :=
 	{init_env, step_pf, import_ty, c, h} => if (is_cert_node(c)) { seq(h, t) } else { seq(h, t) }
 
 // ---- Universal RefinesType proofs (for any total certified checker `M : Tree -> Tree`) ----

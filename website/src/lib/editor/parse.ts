@@ -455,7 +455,7 @@ const postfix = (ts: Tok[], start: Expr, from: Pos): Res<Expr> => {
         result = attachSpan({ tag: "app", f: result, x: argE.v }, extendSpan(result, ts, argE.pos))
         q = argE.pos
         while (ts[q].t === "nl") q++
-        if (ts[q].t === "punct" && (ts[q] as any).v === ",") { q++; continue }
+        if (ts[q].t === "punct" && (ts[q] as any).v === ",") { q++; while (ts[q].t === "nl") q++; continue }
         if (ts[q].t === "punct" && (ts[q] as any).v === ")") { q++; break }
         return err("',' or ')' in call arguments", q)
       }

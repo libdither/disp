@@ -633,7 +633,7 @@ raw mutual {
 		}
 }
 
-/// True when a desugared type is an unshadowed function telescope ending in `Eq(a, b)` or `SimSquare(...)`.
+/// True when a desugared type is an unshadowed function telescope ending in `Eq(a, b)`, `a = b`, or `SimSquare(...)`.
 raw let rec is_opaque_eq_ty := {ty, saw_pi} =>
 	if (not(is_fork(ty))) { false }
 	else {
@@ -643,6 +643,7 @@ raw let rec is_opaque_eq_ty := {ty, saw_pi} =>
 			if (pnm == "Eq" || pnm == "SimSquare") { false }
 			else { is_opaque_eq_ty(dc.snd, true) }
 		} else if (tag == "Arrow") { is_opaque_eq_ty(pay.snd, true) }
+		else if (tag == "BinOp") { saw_pi && pay.fst == "=" }
 		else if (tag == "App") {
 			let (fn_e, arg_e) := pay
 			if (is_fork(fn_e) && (fn_e.fst == "Var" || fn_e.fst == "Sugar") && fn_e.snd == "Implicit" &&

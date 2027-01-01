@@ -6,7 +6,6 @@ raw open use raw "../raw_util.disp"
 raw open use raw "../io.disp"
 raw open use raw "../frontend/state.disp"
 
-raw let eff_bind := IO.bind
 
 raw let rec natural := {v, left} =>
 	if (is_leaf(v)) { true }

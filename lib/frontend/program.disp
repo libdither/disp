@@ -9,7 +9,6 @@ raw open use raw "../search/trial.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "loader.disp"
 
-raw let eff_bind := IO.bind
 raw let die := {message} => {
 	_ <- IO.eprint(raw_append("disp: ", message))
 	IO.exit(1)

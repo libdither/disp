@@ -27,7 +27,6 @@ raw open use raw "generation.disp"
 raw open use raw "meta_economics.disp"
 raw open use raw "meta_spec.disp"
 
-raw let eff_bind := IO.bind
 
 // ---- 1. Outer Config & Eval Records (`Record.new`) + Universal & Held-Out Soundness Gates ----
 

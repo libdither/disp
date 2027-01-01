@@ -13,7 +13,6 @@ raw open use raw "tactics.disp"
 raw open use raw "meta_driver.disp"
 raw open use raw "policy.disp"
 
-raw let eff_bind := IO.bind
 
 raw let pass := {code, base} =>
 	if (code == 66) { t(base) }

@@ -10,7 +10,6 @@ raw open use raw "../io.disp"
 raw open use raw "export_index.disp"
 raw let state := use raw "state.disp"
 raw let surface := use raw "../surface.disp"
-raw let eff_bind := IO.bind
 
 raw let exports := {r} => zip(r.fst, r.snd)
 

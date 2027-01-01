@@ -44,7 +44,7 @@ rec extract_tagged : Log -> Tree -> Log := {xs, tag} =>
 
 /// Bridge Layer 1 `Min.env_lookup_tagged` to `HashMap`'s `lookup_row` on `extract_tagged`.
 rec min_lookup_eq_assoc : {xs : Log, tag : Tree, k : Tree} ->
-	Eq(min_lookup_tagged(xs, tag, k), lookup_row(extract_tagged(xs, tag), k)) :=
+	min_lookup_tagged(xs, tag, k) = lookup_row(extract_tagged(xs, tag), k) :=
 	{xs, tag, k} =>
 		if (xs.is_nil) { qed }
 		else {
@@ -121,10 +121,10 @@ R_trie_env : {d : Nat, hash : Tree -> List(Bool)} -> FlatEnv -> TrieEnv -> Type_
 	{f, te} => {
 		let (fp, flog) := f
 		let (tp, tst, tty, tlog) := te
-		Pair(Eq(fp, tp),
+		Pair(fp = tp,
 		Pair(HashMapRel(trie_hash_get(d, hash), extract_tagged(flog, MIN_TAG_SUBST), tst),
 		Pair(HashMapRel(trie_hash_get(d, hash), extract_tagged(flog, MIN_TAG_TYPED), tty),
-			Eq(flog, tlog))))
+			flog = tlog)))
 	}
 
 /// Empty store invariant witness via `trie_hash_empty_ok`.
@@ -214,7 +214,7 @@ trie_lookup_typed_cell : {d : Nat, hash : Tree -> List(Bool), k : Tree} ->
 		trie_env_lookup_typed(d, hash, k)) :=>
 	{f, _te, rel} => {
 		let (_r_p, _r_st, r_ty, _r_log) := rel
-		seq(min_lookup_eq_assoc(f.snd, MIN_TAG_TYPED, k), seq(r_ty(k), qed))
+		seq([min_lookup_eq_assoc(f.snd, MIN_TAG_TYPED, k), r_ty(k)], qed)
 	}
 
 /// Observation `RelCell`: `Subst` hash-trie lookup agrees with Layer 1 `Min.env_lookup_tagged`.
@@ -224,7 +224,7 @@ trie_lookup_subst_cell : {d : Nat, hash : Tree -> List(Bool), u : Tree} ->
 		trie_env_lookup_subst(d, hash, u)) :=>
 	{f, _te, rel} => {
 		let (_r_p, r_st, _r_ty, _r_log) := rel
-		seq(min_lookup_eq_assoc(f.snd, MIN_TAG_SUBST, u), seq(r_st(u), qed))
+		seq([min_lookup_eq_assoc(f.snd, MIN_TAG_SUBST, u), r_st(u)], qed)
 	}
 
 /// Verified `ReprView` replacing linear `Min.env_lookup_tagged(_, 8, k)` with depth-`d` `TrieMap` lookup.
@@ -352,7 +352,7 @@ memo_check_step_cell : {M : Tree -> Bool, slot : Tree -> Tree} ->
 /// Inductive batch cell composing `MemoCell.step_list` across every certificate in `cs`.
 rec memo_batch_check_cell : {cs : List(Tree), M : Tree -> Bool, slot : Tree -> Tree,
 	u : Unit, tbl : CertCache, inv : cert_inv(M, slot, u, tbl)} ->
-	Eq(batch_check_spec(cs, M), memo_batch_check_go(cs, M, slot, tbl)) :=
+	batch_check_spec(cs, M) = memo_batch_check_go(cs, M, slot, tbl) :=
 	{cs} => if (cs.is_nil) {
 		{_M, _slot, _u, _tbl, _inv} => qed
 	} else {
@@ -367,27 +367,27 @@ rec memo_batch_check_cell : {cs : List(Tree), M : Tree -> Bool, slot : Tree -> T
 
 /// Exact batch equivalence: slot-bucketed memoization agrees with uncached `batch_check_spec` on every list.
 memo_batch_check_correct : {M : Tree -> Bool, slot : Tree -> Tree, cs : List(Tree)} ->
-	Eq(batch_check_spec(cs, M), memo_batch_check(M, slot, cs)) :=>
+	batch_check_spec(cs, M) = memo_batch_check(M, slot, cs) :=>
 	memo_batch_check_cell(cs, M, slot, unit, [], bucket_cache_empty(Bool, slot, M))
 
 /// Exact batch conjunction equivalence via `memo_batch_check_correct`.
 memo_check_all_correct : {M : Tree -> Bool, slot : Tree -> Tree, cs : List(Tree)} ->
-	Eq(all_true(batch_check_spec(cs, M)), memo_check_all(M, slot, cs)) :=>
+	all_true(batch_check_spec(cs, M)) = memo_check_all(M, slot, cs) :=>
 	seq(memo_batch_check_correct(M, slot, cs), qed)
 
 /// Single-certificate equivalence via `MemoCell.observe_one`.
 memo_single_check_eq : {M : Tree -> Bool, slot : Tree -> Tree, c : Tree} ->
-	Eq(M(c), memo_check_step(M, slot, c, []).fst) :=>
+	M(c) = memo_check_step(M, slot, c, []).fst :=>
 	MemoCell.observe_one(Tree, Bool, CertCache, cert_inv(M, slot),
 		M, memo_check_step(M, slot), memo_check_step_cell(M, slot),
 		[], bucket_cache_empty(Bool, slot, M), c)
 
 /// Soundness transfer: if `memo_check_all` accepts `cons(c, cs)`, then the underlying checker `M` accepts `c`.
 memo_check_all_sound_head : {M : Tree -> Bool, slot : Tree -> Tree, c : Tree, cs : List(Tree)} ->
-	Eq(memo_check_all(M, slot, cons(c, cs)), true) -> Eq(M(c), true) :=>
+	memo_check_all(M, slot, cons(c, cs)) = true -> M(c) = true :=>
 	{h} => {
 		let eq_all := memo_check_all_correct(M, slot, cons(c, cs))
-		if (M(c)) { qed } else { seq(eq_all, seq(h, qed)) }
+		if (M(c)) { qed } else { seq([eq_all, h], qed) }
 	}
 
 /// Verified `ReprView` exposing slot-bucketed memoized batch checking for any certified checker `M`.

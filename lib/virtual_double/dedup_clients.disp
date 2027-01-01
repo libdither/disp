@@ -39,7 +39,7 @@ raw dedup_meta_fast : Rows -> Rows := {xs} =>
 	else { dedup_meta_spec(xs) }
 
 /// 2-line marginal proof via `DedupCell.cutoff` + `dedup_bucketed_correct`.
-rec dedup_meta_correct : {xs : Rows} -> Eq(dedup_meta_fast(xs), dedup_meta_spec(xs)) :=>
+rec dedup_meta_correct : {xs : Rows} -> dedup_meta_fast(xs) = dedup_meta_spec(xs) :=>
 	DedupCell.cutoff({ys} => wide(ys, 15), dedup_bucketed(pair_fst, shape_slot), dedup_meta_spec,
 		{ys} => dedup_bucketed_correct(pair_fst, shape_slot, ys), xs)
 
@@ -68,7 +68,7 @@ raw dedup_bindings_spec : Rows -> Rows := {xs} => dedup_by(pair_fst, xs)
 raw dedup_bindings_fast : Rows -> Rows := {xs} => dedup_bindings_loop(xs, [], [])
 
 /// 2-line marginal proof via `DedupCell.bucketed`.
-rec dedup_bindings_correct : {xs : Rows} -> Eq(dedup_bindings_fast(xs), dedup_bindings_spec(xs)) :=>
+rec dedup_bindings_correct : {xs : Rows} -> dedup_bindings_fast(xs) = dedup_bindings_spec(xs) :=>
 	DedupCell.bucketed(xs, pair_fst, last_byte, dedup_bindings_loop,
 		{_idx, _acc} => qed, {_x, _xs, _idx, _acc} => qed)
 
@@ -90,7 +90,7 @@ raw dedup_keys_spec : Rows -> Rows := {xs} => dedup_by({x} => x, xs)
 raw dedup_keys_tbl : Rows -> Rows := {xs} => dedup_tbl_loop(xs, [], [])
 
 /// 5-line marginal proof for a custom set representation via `DedupCell.observe`.
-rec dedup_keys_tbl_correct : {xs : Rows} -> Eq(dedup_keys_tbl(xs), dedup_keys_spec(xs)) :=>
+rec dedup_keys_tbl_correct : {xs : Rows} -> dedup_keys_tbl(xs) = dedup_keys_spec(xs) :=>
 	DedupCell.observe(xs, {x} => x, Rows, SetCell(Rows, tbl_has),
 		dedup_tbl_loop, tbl_has, tbl_put, [], {_k} => qed,
 		{_tbl, _acc} => qed, {_x, _xs, _tbl, _acc} => qed,

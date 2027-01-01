@@ -11,7 +11,6 @@ raw open use raw "evidence.disp"
 raw open use raw "../../search/trial.disp"
 raw open use raw "../../wasm/u64.disp"
 
-raw let eff_bind := IO.bind
 
 raw impl Archive {
 	fail := {message} => {

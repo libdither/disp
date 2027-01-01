@@ -27,7 +27,7 @@ open use "checker_refinement.disp"
 raw let Min := use raw "../../core/min_kernel.disp"
 raw let Prim := use raw "../../core/primitives.disp"
 
-let elab_settings := cons(("seed_depth", 8), elab_settings)
+let elab_settings := { ...elab_settings, seed_depth := 8 }
 
 let Log := List(Tree)
 let FlatEnv := Pair(Bool, Log)
@@ -101,10 +101,10 @@ trie_typed_handler : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> HandlerOf(T
 
 let kong2_trans : {f : Tree -> Tree -> Bool, g : Tree -> Tree -> Bool,
 	a1 : Tree, a2 : Tree, b1 : Tree, b2 : Tree} ->
-	Eq(a1, a2) -> Eq(b1, b2) ->
-	({x : Tree, y : Tree} -> Eq(g(x, y), f(x, y))) ->
-	Eq(g(a1, b1), f(a2, b2)) :=
-	{_f, _g, _a1, a2, _b1, b2, ea, eb, cell} => seq(ea, seq(eb, cell(a2, b2)))
+	a1 = a2 -> b1 = b2 ->
+	({x : Tree, y : Tree} -> g(x, y) = f(x, y)) ->
+	g(a1, b1) = f(a2, b2) :=
+	{_f, _g, _a1, a2, _b1, b2, ea, eb, cell} => seq([ea, eb], cell(a2, b2))
 
 let trie_leaf_step_cell_go : {d : Nat, hash : Tree -> List(Bool), op : Tree,
 	rc : {v : Tree} -> RelCell(FlatEnv, TrieEnv, Tree, Tree, R_trie_env(d, hash), Eq,
@@ -171,8 +171,8 @@ let rec trie_cert_walk_for_runner : {c : Tree, d : Nat, hash : Tree -> List(Bool
 	r2 : Tree -> Tree -> Tree -> Tree -> TrieEnv -> Bool,
 	r_cell : {row : Tree, ty : Tree, val : Tree, pf : Tree} ->
 		RelCell(FlatEnv, TrieEnv, Bool, Bool, R_trie_env(d, hash), Eq, r1(row, ty, val, pf), r2(row, ty, val, pf))} ->
-	Eq(cert_walk_go(c, FlatEnv, min_flat_empty, flat_e_import, r1, true, ROW_INTENSIONAL, min_flat_empty).fst,
-		cert_walk_go(c, TrieEnv, trie_env_empty(d), trie_e_import(d, hash), r2, true, ROW_INTENSIONAL, trie_env_empty(d)).fst) :=>
+	cert_walk_go(c, FlatEnv, min_flat_empty, flat_e_import, r1, true, ROW_INTENSIONAL, min_flat_empty).fst =
+		cert_walk_go(c, TrieEnv, trie_env_empty(d), trie_e_import(d, hash), r2, true, ROW_INTENSIONAL, trie_env_empty(d)).fst :=>
 	cert_walk_top_cell(c, FlatEnv, TrieEnv, R_trie_env(d, hash),
 		min_flat_empty, trie_env_empty(d), trie_env_empty_rel(d, hash),
 		flat_e_import, trie_e_import(d, hash), trie_e_import_cell(d, hash),
@@ -180,8 +180,8 @@ let rec trie_cert_walk_for_runner : {c : Tree, d : Nat, hash : Tree -> List(Bool
 
 /// End-to-end `cert_walk` equality for `TrieEnv` fast-path handler via `engine_run_pf_cell_go` + `cert_walk_top_cell`.
 trie_cert_walk_eq : {d : Nat, hash : Tree -> List(Bool), c : Tree} ->
-	Eq(cert_walk_go(c, FlatEnv, min_flat_empty, flat_e_import, flat_run_pf, true, ROW_INTENSIONAL, min_flat_empty).fst,
-		cert_walk_go(c, TrieEnv, trie_env_empty(d), trie_e_import(d, hash), trie_run_pf(d, hash), true, ROW_INTENSIONAL, trie_env_empty(d)).fst) :=>
+	cert_walk_go(c, FlatEnv, min_flat_empty, flat_e_import, flat_run_pf, true, ROW_INTENSIONAL, min_flat_empty).fst =
+		cert_walk_go(c, TrieEnv, trie_env_empty(d), trie_e_import(d, hash), trie_run_pf(d, hash), true, ROW_INTENSIONAL, trie_env_empty(d)).fst :=>
 	trie_cert_walk_for_runner(c, d, hash, flat_run_pf, trie_run_pf(d, hash), trie_run_pf_cell(d, hash))
 
 let trie_env_ty : Type_0 := TrieEnv

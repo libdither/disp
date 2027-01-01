@@ -26,7 +26,7 @@ let rev_dl_rel : {xs : List(Nat)} -> DiffRel(Nat, rev_spec(xs), rev_dl_go(xs)) :
 		{x} => DiffRel.snoc(Nat, x))
 
 /// 6-line marginal proof via `FoldCell.difflist_r` + `DiffRel.snoc` + `DiffRel.exit`.
-rev_fast_correct : {xs : List(Nat)} -> Eq(rev_spec(xs), rev_fast(xs)) :=>
+rev_fast_correct : {xs : List(Nat)} -> rev_spec(xs) = rev_fast(xs) :=>
 	DiffRel.exit(Nat, rev_spec(xs), rev_dl_go(xs), rev_dl_rel(xs))
 
 // ---- Client 2 (`FoldCell.difflist_l` + `DiffRel`): O(n^2) left-nested flatten -> O(n) DiffList ----
@@ -60,13 +60,13 @@ let flatten_step_cell : FoldCell.step_l(List(Nat), List(Nat), List(Nat) -> List(
 		DiffRel.concat(Nat, acc, d, rel, ys, {u} => append_list(ys, u), DiffRel.of_list(Nat, ys), tl)
 
 let flatten_eq : {xss : List(List(Nat)), b : List(Nat), d : List(Nat) -> List(Nat), rel : DiffRel(Nat, b, d)} ->
-	Eq(flatten_spec_go(xss, b), flatten_dl_go(xss, d)([])) :=
+	flatten_spec_go(xss, b) = flatten_dl_go(xss, d)([]) :=
 	FoldCell.difflist_l(List(Nat), Nat, app_nat, flatten_step, flatten_spec_go, flatten_dl_go,
 		{_b} => qed, {_ys, _rest, _b} => qed,
 		{_d} => qed, {_ys, _rest, _d} => qed, flatten_step_cell)
 
 /// 7-line marginal proof via `FoldCell.difflist_l` + `DiffRel.concat`.
-flatten_fast_correct : {xss : List(List(Nat))} -> Eq(flatten_spec(xss), flatten_fast(xss)) :=>
+flatten_fast_correct : {xss : List(List(Nat))} -> flatten_spec(xss) = flatten_fast(xss) :=>
 	flatten_eq(xss, [], dl_id, {_tl} => qed)
 
 // ---- Client 3 (`MapCell.fuse_map`): single-pass fused map-map ----
@@ -83,7 +83,7 @@ raw rec scale_inc_fast : {xs : List(Nat)} -> List(Nat) :=>
 	triage([], {_} => [], {h, tl} => cons(inc(Nat.dbl(h)), scale_inc_fast(tl)), xs)
 
 /// 1-line marginal proof via `MapCell.fuse_map`.
-scale_inc_correct : {xs : List(Nat)} -> Eq(scale_inc_spec(xs), scale_inc_fast(xs)) :=
+scale_inc_correct : {xs : List(Nat)} -> scale_inc_spec(xs) = scale_inc_fast(xs) :=
 	MapCell.fuse_map(Nat, Nat, Nat, Nat.dbl, inc, scale_inc_fast, qed, {_x, _ys} => qed)
 
 // ---- Client 4 (`MapCell.fuse_map_filter`): single-pass fused map-filter ----
@@ -97,7 +97,7 @@ raw rec inc_pos_fast : {xs : List(Nat)} -> List(Nat) :=>
 	triage([], {_} => [], {h, tl} => if (pos(h)) { cons(inc(h), inc_pos_fast(tl)) } else { inc_pos_fast(tl) }, xs)
 
 /// 1-line marginal proof via `MapCell.fuse_map_filter`.
-inc_pos_correct : {xs : List(Nat)} -> Eq(inc_pos_spec(xs), inc_pos_fast(xs)) :=
+inc_pos_correct : {xs : List(Nat)} -> inc_pos_spec(xs) = inc_pos_fast(xs) :=
 	MapCell.fuse_map_filter(Nat, Nat, pos, inc, inc_pos_fast, qed, {_x, _ys} => qed)
 
 // ---- Client 5 (`MapCell.fuse_fold_filter_map_eq`): 3-stage pipeline deforested into 1 pass ----
@@ -116,10 +116,10 @@ raw rec sum_pos_dbl_go : {xs : List(Nat), acc : Nat} -> Nat :=>
 raw sum_pos_dbl_fast : {xs : List(Nat)} -> Nat :=> sum_pos_dbl_go(xs, 0)
 
 let sum_pos_dbl_eq : {xs : List(Nat), c : Nat} ->
-	Eq(foldl(map_list(filter_list(xs, pos), Nat.dbl), c, Nat.add), sum_pos_dbl_go(xs, c)) :=
+	foldl(map_list(filter_list(xs, pos), Nat.dbl), c, Nat.add) = sum_pos_dbl_go(xs, c) :=
 	MapCell.fuse_fold_filter_map_eq(Nat, Nat, Nat, pos, Nat.dbl, Nat.add, sum_pos_dbl_go,
 		{_c} => qed, {x, _ys, _c} => if (pos(x)) { qed } else { qed })
 
 /// 3-line marginal proof via `MapCell.fuse_fold_filter_map_eq`.
-sum_pos_dbl_correct : {xs : List(Nat)} -> Eq(sum_pos_dbl_spec(xs), sum_pos_dbl_fast(xs)) :=>
+sum_pos_dbl_correct : {xs : List(Nat)} -> sum_pos_dbl_spec(xs) = sum_pos_dbl_fast(xs) :=>
 	sum_pos_dbl_eq(xs, 0)

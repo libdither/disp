@@ -13,7 +13,6 @@ raw open use raw "../data/parser.disp"
 raw open use raw "../frontend/parse.disp"
 raw open use raw "trial.disp"
 
-raw let eff_bind := IO.bind
 raw let nl := [10]
 raw let tab := [9]
 raw let quote := [34]

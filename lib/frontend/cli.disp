@@ -54,7 +54,6 @@ raw open use raw "frontend.disp"
 raw open use raw "state.disp"
 raw open use raw "view_cache.disp"
 
-raw let eff_bind := IO.bind
 
 // ---- 1. Pure-Disp Nat, String & POSIX Path Helpers ----
 

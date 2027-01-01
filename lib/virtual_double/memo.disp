@@ -10,11 +10,11 @@ open use "optimization.disp"
 MemoSound : {K : Type_0, V : Type_0, M : Type_0, spec : K -> V, get : M -> K -> List(V)} ->
 	Unit -> M -> Type_0 :=>
 	{_u, tbl} => {k : K} ->
-		if (get(tbl, k).is_nil) { Unit } else { Eq(get(tbl, k).head, spec(k)) }
+		if (get(tbl, k).is_nil) { Unit } else { get(tbl, k).head = spec(k) }
 
 /// Relate a pure output `v : V` to a memoized output `(v', tbl')` carrying private cache `tbl' : M`.
 MemoOut : {V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0} -> V -> Pair(V, M) -> Type_0 :=>
-	{v, out} => Pair(Eq(v, out.fst), Inv(unit, out.snd))
+	{v, out} => Pair(v = out.fst, Inv(unit, out.snd))
 
 /// A memoized stateful step `step : K -> M -> Pair(V, M)` simulates `spec : K -> V` under `Inv`.
 MemoCell : {K : Type_0, V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
@@ -168,7 +168,7 @@ MemoCell.observe_one : {K : Type_0, V : Type_0, M : Type_0, Inv : Unit -> M -> T
 	spec : K -> V, step : K -> M -> Pair(V, M),
 	cell : MemoCell(K, V, M, Inv, spec, step),
 	init : M, init_ok : Inv(unit, init), k : K} ->
-	Eq(spec(k), step(k, init).fst) :=>
+	spec(k) = step(k, init).fst :=>
 	ObserveCell(Unit, M, V, Pair(V, M), V,
 		Inv, MemoOut(V, M, Inv), {_u} => spec(k), step(k), cell(k),
 		{_u} => init, {_u} => init_ok,
@@ -178,10 +178,10 @@ MemoCell.observe_one : {K : Type_0, V : Type_0, M : Type_0, Inv : Unit -> M -> T
 MemoCell.table_project : {K : Type_0, V : Type_0, M : Type_0,
 	spec : K -> V, get : M -> K -> List(V),
 	tbl : M, sound : MemoSound(K, V, M, spec, get, unit, tbl), k : K} ->
-	Eq(spec(k), {
+	spec(k) = {
 		let hit := get(tbl, k)
 		if (hit.is_nil) { spec(k) } else { hit.head }
-	}) :=>
+	} :=>
 	if (get(tbl, k).is_nil) { qed } else { seq(sound(k), qed) }
 
 // ---- 2. Batch memoization over query lists (`MemoCell.map`) ----
@@ -189,10 +189,10 @@ MemoCell.table_project : {K : Type_0, V : Type_0, M : Type_0,
 /// Rewrite both endpoints of an `Eq`-targeted `RelCell` along pointwise equalities.
 MemoCell.rew_eq : {A : Type_0, B : Type_0, O : Type_0, R : A -> B -> Type_0,
 	f1 : A -> O, f2 : A -> O, g1 : B -> O, g2 : B -> O,
-	ef : {a : A} -> Eq(f1(a), f2(a)), eg : {b : B} -> Eq(g1(b), g2(b)),
+	ef : {a : A} -> f1(a) = f2(a), eg : {b : B} -> g1(b) = g2(b),
 	cell : RelCell(A, B, O, O, R, Eq, f2, g2)} ->
 	RelCell(A, B, O, O, R, Eq, f1, g1) :=>
-	{a, b, r} => seq(ef(a), seq(eg(b), seq(cell(a, b, r), qed)))
+	{a, b, r} => seq([ef(a), eg(b), cell(a, b, r)], qed)
 
 /// Paste one memoized head step above a tail batch cell via `RelPaste`.
 MemoCell.cons_cell : {V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
@@ -208,7 +208,7 @@ MemoCell.cons_cell : {V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
 		{_u} => v0, st0,
 		{v} => cons(v, vs_s), {st} => cons(st.fst, vs_f(st.snd)),
 		head_cell,
-		{_v, st, rel} => seq(rel.fst, seq(tail_cell(unit, st.snd, rel.snd), qed)))
+		{_v, st, rel} => seq([rel.fst, tail_cell(unit, st.snd, rel.snd)], qed))
 
 /// Specialize `MemoCell.cons_cell` to a keyed `MemoCell` step at element `x`.
 MemoCell.step_list : {K : Type_0, V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
@@ -226,18 +226,18 @@ MemoCell.map : {K : Type_0, V : Type_0, M : Type_0, Inv : Unit -> M -> Type_0,
 	spec : K -> V, step : K -> M -> Pair(V, M),
 	cell : MemoCell(K, V, M, Inv, spec, step),
 	run_spec : List(K) -> List(V), run_fast : List(K) -> M -> List(V),
-	s_nil : Eq(run_spec([]), []),
-	s_cons : {k : K, ks : List(K)} -> Eq(run_spec(cons(k, ks)), cons(spec(k), run_spec(ks))),
-	f_nil : {tbl : M} -> Eq(run_fast([], tbl), []),
+	s_nil : run_spec([]) = [],
+	s_cons : {k : K, ks : List(K)} -> run_spec(cons(k, ks)) = cons(spec(k), run_spec(ks)),
+	f_nil : {tbl : M} -> run_fast([], tbl) = [],
 	f_cons : {k : K, ks : List(K), tbl : M} ->
-		Eq(run_fast(cons(k, ks), tbl), cons(step(k, tbl).fst, run_fast(ks, step(k, tbl).snd))),
+		run_fast(cons(k, ks), tbl) = cons(step(k, tbl).fst, run_fast(ks, step(k, tbl).snd)),
 	ks : List(K)} ->
 	RelCell(Unit, M, List(V), List(V), Inv, Eq, {_u} => run_spec(ks), run_fast(ks)) :=
 	{K, V, M, Inv, spec, step, cell, run_spec, run_fast, s_nil, s_cons, f_nil, f_cons} => {
 		let rec go : {ks : List(K)} ->
 			RelCell(Unit, M, List(V), List(V), Inv, Eq, {_u} => run_spec(ks), run_fast(ks)) :=
 			{ks} => if (ks.is_nil) {
-				{_u, tbl, _inv} => seq(s_nil, seq(f_nil(tbl), qed))
+				{_u, tbl, _inv} => seq([s_nil, f_nil(tbl)], qed)
 			} else {
 				let x := ks.head
 				let tl := ks.tail

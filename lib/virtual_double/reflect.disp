@@ -14,8 +14,8 @@ open use "optimization.disp"
 /// whenever `valid(c1, c2) == true`, `c1` and `c2` behave identically on every encoded input `enter(x)`.
 ReflectSpec : {A : Type_0, C : Type_0, I : Type_0, O : Type_0,
 	enter : A -> I, run : C -> I -> O, valid : C -> C -> Bool} -> Type_0 :=>
-	{c1 : C, c2 : C} -> Eq(valid(c1, c2), true) ->
-		{x : A} -> Eq(run(c1, enter(x)), run(c2, enter(x)))
+	{c1 : C, c2 : C} -> valid(c1, c2) = true ->
+		{x : A} -> run(c1, enter(x)) = run(c2, enter(x))
 
 /// Guarded rollback pass: apply untrusted `pass` to `c`, keeping `pass(c)` only if `valid(c, pass(c))` holds.
 try_pass : {C : Type_0} -> (C -> C -> Bool) -> (C -> C) -> C -> C :=
@@ -78,7 +78,7 @@ pipeline_simsquare : T_pipeline_simsquare :=
 /// Semantic-equivalence relation on artifacts `C` induced by `(enter, run)`.
 SimRel : {A : Type_0, C : Type_0, I : Type_0, O : Type_0,
 	enter : A -> I, run : C -> I -> O} -> C -> C -> Type_0 :=>
-	{c1, c2} => {x : A} -> Eq(run(c1, enter(x)), run(c2, enter(x)))
+	{c1, c2} => {x : A} -> run(c1, enter(x)) = run(c2, enter(x))
 
 /// Lift any guarded pass `try_pass(valid, pass)` into a VDC vertical `RelCell` composable via `RelPaste`.
 try_pass_relcell : {A : Type_0, C : Type_0, I : Type_0, O : Type_0,
@@ -90,7 +90,7 @@ try_pass_relcell : {A : Type_0, C : Type_0, I : Type_0, O : Type_0,
 	{_A, _C, _I, _O, _enter, _run, valid, refl, pass, c1, c2, rel, x} => {
 		let c2_opt := pass(c2)
 		if (valid(c2, c2_opt)) {
-			seq(rel(x), seq(refl(c2, c2_opt, qed, x), qed))
+			seq([rel(x), refl(c2, c2_opt, qed, x)], qed)
 		} else {
 			rel(x)
 		}
@@ -100,7 +100,7 @@ try_pass_relcell : {A : Type_0, C : Type_0, I : Type_0, O : Type_0,
 /// with a reflected vertical compiler optimization pipeline into one standalone `SimSquare`
 /// using a `Cut` (`as`) boundary so `pipeline_simsquare` composes in O(1) without unfolding!
 vdc_end_to_end_compose : {A : Type_0, O : Type_0, C : Type_0, I : Type_0,
-	spec : A -> O, fast : A -> O, horiz_eq : {a : A} -> Eq(fast(a), spec(a)),
+	spec : A -> O, fast : A -> O, horiz_eq : {a : A} -> fast(a) = spec(a),
 	enter_c : A -> I, run_c : C -> I -> O, expect : A -> O -> O,
 	valid : C -> C -> Bool, refl : ReflectSpec(A, C, I, O, enter_c, run_c, valid),
 	ps : List(C -> C), c0 : C} ->
@@ -131,7 +131,7 @@ arith_op_eval : ArithOp -> Nat -> Nat := {e, x} =>
 		_ => 0,
 	}
 
-let T_nat_add_zero_r := {n : Nat} -> Eq(Nat.add(n, 0), n)
+let T_nat_add_zero_r := {n : Nat} -> Nat.add(n, 0) = n
 let rec pf_nat_add_zero_r := {n} => if (is_zero(n)) { qed } else { seq(pf_nat_add_zero_r(nat_pred(n)), qed) }
 
 /// Sound reflected local validator for algebraic `ArithOp` rewrites (`x+0 -> x`, `0+b -> b`, `a+0 -> a`).

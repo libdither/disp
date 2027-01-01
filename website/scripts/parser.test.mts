@@ -1049,4 +1049,9 @@ sum_spec : Nat -> Nat := f
     assert.ok((items[2] as any).proof)
   })
 
+  it("parses multiline call arguments containing infix equality", () => {
+    const e = parseExpr(`Pair(\n\ta = b,\n\tc = d\n)`)
+    assert.equal(e.tag, "app")
+  })
+
 })
