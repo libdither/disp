@@ -4,3 +4,14 @@ tracks = ["verified"]
 badges = []
 is_verified_source = true
 raw_disp_mode = false
+
+[negative_mutation]
+file = "impl.disp"
+# Check the existing positivity proof at the opposite type, after all its dependencies.
+find = """concat_lines([hex16(mtree_hash(root)), " ", nat_to_str(verified), [10]])
+}"""
+replace = """concat_lines([hex16(mtree_hash(root)), " ", nat_to_str(verified), [10]])
+}
+
+cert_verify_build_zero : {d : Nat, idx : U64} -> Eq(is_zero(verify_mtree(build_mtree(d, idx))), true) := cert_verify_build_pos"""
+timeout_s = 180

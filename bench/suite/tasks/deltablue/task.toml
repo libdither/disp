@@ -1,0 +1,19 @@
+id = "deltablue"
+name = "deltablue"
+category = "symbolic"
+domain = "D1"
+kind = "runtime"
+optional = true
+compare_mode = "exact"
+default_arg = "50"
+
+[workloads]
+smoke = { arg = "50", expected_sha256 = "2caa41bae4c33e6333f4829747613ae4a4bdef0627da7414976352a8439e01de" }
+bench = { arg = "16000", expected_sha256 = "f3d3a70167fd68643b2fc0fe1850fbfbd44177aa4cecd6007421d91e183376e1" }
+heavy = { arg = "30000", expected_sha256 = "301a3788a974ca095e6a5a1aaf3694cf64add483f41de538c7a4f7b8b0162187" }
+holdout = { arg = "257", expected_sha256 = "0296183cdc9a80ef5978afdaabae33c5a68dd56bb821ce9a23cd318eed53556d" }
+fuzz = { arg = "384", expected_sha256 = "afb4349cc909a7f8542e33e3d90b9388543a64815efba09c63ffc4e692dfa17f" }
+
+[scaling]
+args = ["3", "17", "50"]
+min_output_distinct = 3

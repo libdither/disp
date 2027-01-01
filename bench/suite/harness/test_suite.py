@@ -20,6 +20,7 @@ if __package__ in (None, ""):
     _HARNESS_DIR = Path(__file__).resolve().parent
     if str(_HARNESS_DIR) not in sys.path:
         sys.path.insert(0, str(_HARNESS_DIR))
+    import gate  # type: ignore[import-not-found]
     import aggregate  # type: ignore[import-not-found]
     import remote  # type: ignore[import-not-found]
     import runner  # type: ignore[import-not-found]
@@ -28,7 +29,7 @@ if __package__ in (None, ""):
     import swarm  # type: ignore[import-not-found]
     import verify  # type: ignore[import-not-found]
 else:
-    from . import aggregate, remote, runner, schema, stats, swarm, verify
+    from . import aggregate, gate, remote, runner, schema, stats, swarm, verify
 
 
 def _write_campaign(
@@ -119,6 +120,176 @@ def _make_trial(
         "host_load1": 0.2,
         "cpu_temp_c": 52.0,
     }
+
+
+class TestBenchmarkUpgrades(unittest.TestCase):
+    def test_optional_task_discovery(self) -> None:
+        tasks = schema.load_all_tasks()
+        languages = {"c", "rust", "go", "python", "node", "disp", "lean4"}
+        for name in ("deltablue", "verify_lcp"):
+            task = tasks[name]
+            self.assertTrue(task.optional)
+            self.assertEqual(task.domain, "D1")
+            self.assertEqual(task.compare_mode, "exact")
+            for workload in ("smoke", "bench", "heavy", "holdout", "fuzz"):
+                self.assertTrue(task.workloads[workload].expected_sha256)
+            impls = schema.discover_impls(tasks=[name])
+            self.assertEqual({i.lang for i in impls if i.track == "strict-algo"}, languages)
+            self.assertTrue(all(s.is_file() for i in impls for s in i.sources))
+            verified = [i for i in impls if i.track == "verified"]
+            self.assertEqual({i.lang for i in verified}, {"disp", "lean4"} if name == "verify_lcp" else set())
+            self.assertTrue(all(i.negative_mutation and i.is_verified_source for i in verified))
+
+    def test_seed_cli_and_legacy_environment(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            emitter = root / "emit.py"
+            for supported in (False, True):
+                emitter.write_text("# --seed" if supported else "")
+                with mock.patch.object(runner.subprocess, "run") as run:
+                    run.return_value = subprocess.CompletedProcess([], 0, "{}", "")
+                    runner._emit_scale_sources(emitter, 4, 2, root, "none", seed=17)
+                    cmd = run.call_args.args[0]
+                    self.assertEqual(run.call_args.kwargs["env"]["DISP_STRESS_SEED"], "17")
+                    self.assertEqual("--seed" in cmd, supported)
+                    if supported:
+                        self.assertEqual(cmd[-2:], ["--seed", "17"])
+
+    def test_seeded_sources_and_leaf_isolation(self) -> None:
+        langs = schema.load_all_langs()
+        for lid in ("c", "rust", "disp"):
+            for task in ("scale_funcs", "scale_generics", "scale_types"):
+                with self.subTest(lang=lid, task=task), tempfile.TemporaryDirectory() as td:
+                    emitter = langs[lid].emitter_for(task)
+                    root = Path(td)
+
+                    def emit(seed, edit="none"):
+                        runner._emit_scale_sources(emitter, 8, 4, root, edit, seed=seed)
+                        return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
+
+                    plain = emit(0)
+                    base = emit(1)
+                    self.assertNotEqual(plain, base)
+                    leaf = emit(1, "leaf")
+                    self.assertEqual(sum(base[k] != leaf[k] for k in base), 1)
+                    self.assertEqual(emit(1), base)
+                    self.assertNotEqual(emit(2), base)
+
+    def test_compile_round_shares_seed_with_prime_and_restores(self) -> None:
+        import io
+
+        lang = schema.load_all_langs()["c"]
+        backend = lang.backends["gcc"]
+        task = schema.load_all_tasks()["scale_funcs"]
+        cell = runner.ScaleCell("test", task, lang, backend, backend.profiles["dev"], "strict-algo", Path("gcc"))
+        args = runner.build_arg_parser().parse_args(["--blocks", "2", "--rounds", "2", "--workload", "smoke"])
+        args.aa_control = False
+        args.compile_rounds = 2
+        raw = io.StringIO()
+        seeds = {}
+
+        def emit(emitter, funcs, modules, out_dir, edit, seed):
+            seeds.setdefault(seed, []).append(edit)
+            src = out_dir / "main.c"
+            src.write_text(edit)
+            return {"entry": str(src), "sources": [str(src)]}
+
+        with tempfile.TemporaryDirectory() as td, \
+                mock.patch.object(runner, "_wait_quiet_between_blocks"), \
+                mock.patch.object(runner, "_invoke_measure", return_value={"exit_code": 0}), \
+                mock.patch.object(runner, "_make_trial_row", return_value={}), \
+                mock.patch.object(runner, "_emit_scale_sources", side_effect=emit):
+            runner._run_scale_funcs_task(
+                task, [cell], args=args, caps=mock.Mock(disp_bin=None, use_pmu=False),
+                measure_bin=Path("measure"), campaign_tmp=Path(td), rng=random.Random(42),
+                oracle=runner.OracleCache(), raw_fh=raw, manifest_cells={}, scale_sizes=[8],
+                compile_scenarios=["cold-build", "incr-unchanged", "incr-leaf", "incr-shared"],
+            )
+        self.assertEqual(len(seeds), 4)
+        for seed, edits in seeds.items():
+            self.assertGreater(seed, 0)
+            self.assertCountEqual(edits, ["none", "none", "leaf", "none", "shared"])
+
+    def test_tree_memory_and_fallback(self) -> None:
+        cid = "scale_funcs:c:gcc:opt:strict-algo"
+        rows = []
+        for rnd, peak in enumerate((0, None, 6144, 10240)):
+            row = _make_trial(cid, "scale_funcs", "c", "gcc", "opt", "strict-algo",
+                              kind="compile", phase="cold-build", scale_n=8, rnd=rnd)
+            row["cgroup_mem_peak_kib"] = peak
+            rows.append(row)
+        with tempfile.TemporaryDirectory() as td:
+            path = _write_campaign(Path(td), "host", "id", {"slug": "host"}, rows, {cid: {"verified": True}})
+            cell = stats.summarize_campaign(path, bootstrap_iters=10)["cells"][0]
+        self.assertEqual(cell["cgroup_peak_mb"], 8)
+        self.assertEqual(cell["peak_rss_mb"], 4)
+        _, series, _, _ = aggregate._build_suite_scale({
+            ("cold-build", 8, "c", "gcc", "opt"): cell,
+            ("cold-build", 16, "c", "gcc", "opt"): dict(cell, cgroup_peak_mb=0),
+        }, {})
+        self.assertEqual(series[0]["sizes"]["8"]["compileRssMb"], 8)
+        self.assertEqual(series[0]["sizes"]["16"]["compileRssMb"], 4)
+        self.assertEqual(series[0]["compileRssMb"], 6)
+
+    def test_paired_instruction_coverage(self) -> None:
+        comparison = {"ratio": 1.3, "pmu": {"instructions": 1000000}, "pmu_coverage": 0.9}
+        cell = {"median_ms": 13, "pmu_medians": {"instructions": 2000000, "pmu_min_coverage": 0.9},
+                "gcc_opt_comparison": comparison}
+        key = ("t", "rust", "rustc", "opt", "strict-algo")
+        meta = [{"lang": "rust", "backend": "rustc", "label": "Rust", "safetyTier": 2}]
+        runtime = {key: cell}
+        compile_cells = {key: {"cgroup_peak_mb": 17, "peak_rss_mb": 10}}
+        matrix, _ = aggregate._build_suite_matrix_and_pmu(["t"], meta, {}, runtime, compile_cells, {})
+        result = matrix[0]["cells"]["rustc"]
+        self.assertEqual(result["insM"], 2)
+        self.assertEqual(result["insRatio"], 2)
+        summary = aggregate._build_suite_pareto(["t"], meta, runtime, compile_cells)[0]
+        self.assertEqual(summary["insRatio"], 2)
+        self.assertEqual(summary["compileRssMb"], 17)
+        self.assertEqual(aggregate._resource_summary([{"insRatio": 2}, {"insRatio": 8}, {}]), {"insRatio": 4})
+        self.assertEqual(aggregate._instruction_metrics({}), {})
+        unpaired = dict(cell, gcc_opt_comparison=None)
+        self.assertEqual(aggregate._instruction_metrics(unpaired), {"insM": 2})
+        for bad in (None, 0, 0.89, math.nan):
+            comparison["pmu_coverage"] = bad
+            self.assertEqual(aggregate._instruction_metrics(cell), {"insM": 2})
+            comparison["pmu_coverage"] = 0.9
+            cell["pmu_medians"]["pmu_min_coverage"] = bad
+            self.assertEqual(aggregate._instruction_metrics(cell), {})
+            cell["pmu_medians"]["pmu_min_coverage"] = 0.9
+        for bad in (None, 0, math.inf, math.nan):
+            cell["pmu_medians"]["instructions"] = bad
+            self.assertEqual(aggregate._instruction_metrics(cell), {})
+
+    def test_negative_mutation_controls(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "proof"
+            src.write_text("valid")
+            manifest = root / "impl.toml"
+            manifest.write_text('entry = "proof"\n[negative_mutation]\nfile = "proof"\nfind = "valid"\nreplace = "broken"\n')
+            impl = schema.load_impl(root, "lean4", "t", "verified")
+            backend = schema.load_all_langs()["lean4"].backends["lean"]
+            profile = backend.profiles["verified"]
+            for rc in (1, 0, 124, 137):
+                profile.build_cmd = [sys.executable, "-c",
+                    "import os, sys; assert os.environ['DISP_MOD_CACHE'] == '0'; "
+                    f"sys.exit({rc} if open(sys.argv[1]).read() == 'broken' else 0)", "{src}"]
+                if rc == 1:
+                    self.assertEqual(gate._check_mutation(impl, backend, "1G")["exit_code"], 1)
+                else:
+                    with self.assertRaises(ValueError):
+                        gate._check_mutation(impl, backend, "1G")
+                self.assertEqual(src.read_text(), "valid")
+            profile.build_cmd = [sys.executable, "-c", "raise SystemExit(1)"]
+            with self.assertRaisesRegex(ValueError, "control build"):
+                gate._check_mutation(impl, backend, "1G")
+            original = manifest.read_text()
+            for invalid in (original.replace("broken", "valid"), original.replace("valid", "absent"),
+                            original.replace('file = "proof"', 'file = "../proof"')):
+                manifest.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    schema.load_impl(root, "lean4", "t", "verified")
 
 
 class TestSchema(unittest.TestCase):
@@ -651,6 +822,9 @@ class TestAggregate(unittest.TestCase):
         self.assertEqual(pmu_t1["timeRatio"], 2.0)
         self.assertEqual(pmu_t1["pmuCoverage"], 0.4)
         self.assertFalse(pmu_t1["pmuReliable"])
+        self.assertNotIn("insRatio", pmu_t1)
+        self.assertNotIn("insRatio", t1_row["cells"]["disp"])
+        self.assertEqual(t1_row["cells"]["disp"]["insM"], 2)
         # Partial-task Zig (1 of 2 tasks) must NOT be Pareto-optimal.
         zig_pt = next(p for p in out["pareto"] if p["id"] == "zig:opt")
         self.assertEqual(zig_pt["nTasks"], 1)
@@ -2125,8 +2299,6 @@ class TestMultiVariantAndCache(unittest.TestCase):
 
 class TestStage0SwarmInfra(unittest.TestCase):
     def test_all_langs_pass_manifest_and_assurance_gate(self) -> None:
-        import gate  # type: ignore[import-not-found]
-
         rep = gate.check_manifests(None, None)
         self.assertTrue(rep["passed"], rep["errors"])
         self.assertGreaterEqual(len(rep["checked_langs"]), 17)

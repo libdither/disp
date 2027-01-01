@@ -1,0 +1,13 @@
+entry = "main.disp"
+sources = ["main.disp", "impl.disp"]
+tracks = ["verified"]
+profiles = ["verified"]
+badges = []
+is_verified_source = true
+raw_disp_mode = false
+
+[negative_mutation]
+file = "impl.disp"
+find = "Eq(lcp_fits(k, a, b), lcp_fits(k, b, a))"
+replace = "Eq(lcp_fits(k, a, b), not(lcp_fits(k, b, a)))"
+timeout_s = 240

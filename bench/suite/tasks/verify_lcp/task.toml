@@ -1,0 +1,19 @@
+id = "verify_lcp"
+name = "verify-lcp"
+category = "strings"
+domain = "D1"
+kind = "runtime"
+optional = true
+compare_mode = "exact"
+default_arg = "256"
+
+[workloads]
+smoke = { arg = "256", expected_sha256 = "32ac51d891c3102f4e672275c273793ecfb1cb309d5bd7b4d0518611af249e19" }
+bench = { arg = "4096", expected_sha256 = "8160e4b1d99a9d3476a6beb4e0cf47a972a5af5d5119679e2941a8737945ec4f" }
+heavy = { arg = "20000", expected_sha256 = "6d6b1d3c75fa267c57b6afd4b488f78ae614e4a6e3ecf8e5899908f5ceeb400b" }
+holdout = { arg = "1025", expected_sha256 = "7d013f308667025694180fafb64b341a48061b283e8cc207e75dbd239693962c" }
+fuzz = { arg = "1536", expected_sha256 = "ea68ca7acc8cfc083d47453321c22bb7b2426f842f585a29ffd348e14ef656ff" }
+
+[scaling]
+args = ["3", "17", "256"]
+min_output_distinct = 3

@@ -1006,21 +1006,17 @@ class OracleCache:
 
 
 def _emit_scale_sources(
-    emitter: Path, funcs: int, modules: int, out_dir: Path, edit: str
+    emitter: Path, funcs: int, modules: int, out_dir: Path, edit: str, seed: int = 0
 ) -> dict[str, Any]:
+    cmd = [
+        sys.executable, str(emitter), "--funcs", str(funcs), "--modules", str(modules),
+        "--out-dir", str(out_dir), "--edit", edit,
+    ]
+    if "--seed" in emitter.read_text():
+        cmd.extend(["--seed", str(seed)])
     res = subprocess.run(
-        [
-            sys.executable,
-            str(emitter),
-            "--funcs",
-            str(funcs),
-            "--modules",
-            str(modules),
-            "--out-dir",
-            str(out_dir),
-            "--edit",
-            edit,
-        ],
+        cmd,
+        env={**os.environ, "DISP_STRESS_SEED": str(seed)},
         capture_output=True,
         text=True,
         timeout=60,
@@ -1996,6 +1992,9 @@ def _run_scale_funcs_task(
             for order_idx, (mode, scale_n, cell, is_twin) in enumerate(perm):
                 emitter = cell.lang.emitter_for(task.id)
                 assert emitter is not None
+                # Share the tree across phases, but never between sizes, trials or A/A twins.
+                trial = f"{args.seed}:{task.id}:{scale_n}:{block}:{rnd}:{int(is_twin)}"
+                stress_seed = int.from_bytes(hashlib.blake2s(trial.encode(), digest_size=4).digest(), "big") or 1
                 if mode != "incr":
                     phase = mode
                     t_dir = campaign_tmp / f"sf_{task.id}_{phase}_n{scale_n}_b{block}_r{rnd}_o{order_idx}"
@@ -2005,7 +2004,7 @@ def _run_scale_funcs_task(
                         work_dir.mkdir(parents=True, exist_ok=True)
                         bld_dir.mkdir(parents=True, exist_ok=True)
                         em = _emit_scale_sources(
-                            emitter, scale_n, n_modules, work_dir, "none"
+                            emitter, scale_n, n_modules, work_dir, "none", seed=stress_seed
                         )
                         entry = Path(em["entry"])
                         srcs = [Path(s) for s in em["sources"]]
@@ -2129,6 +2128,7 @@ def _run_scale_funcs_task(
                             meas=meas,
                             caps=caps,
                         )
+                        row["stress_seed"] = stress_seed
                         write_row(row)
                     finally:
                         shutil.rmtree(t_dir, ignore_errors=True)
@@ -2144,7 +2144,7 @@ def _run_scale_funcs_task(
                     bld_dir.mkdir(parents=True, exist_ok=True)
 
                     em0 = _emit_scale_sources(
-                        emitter, scale_n, n_modules, work_dir, "none"
+                        emitter, scale_n, n_modules, work_dir, "none", seed=stress_seed
                     )
                     entry = Path(em0["entry"])
                     srcs = [Path(s) for s in em0["sources"]]
@@ -2213,7 +2213,7 @@ def _run_scale_funcs_task(
                             return True
                         snap = _snapshot_file_state(srcs)
                         em_r = _emit_scale_sources(
-                            emitter, scale_n, n_modules, work_dir, "none"
+                            emitter, scale_n, n_modules, work_dir, "none", seed=stress_seed
                         )
                         entry = Path(em_r["entry"])
                         srcs = [Path(s) for s in em_r["sources"]]
@@ -2269,7 +2269,7 @@ def _run_scale_funcs_task(
                                 continue
                             snap = _snapshot_file_state(srcs)
                             em_e = _emit_scale_sources(
-                                emitter, scale_n, n_modules, work_dir, edit_mode
+                                emitter, scale_n, n_modules, work_dir, edit_mode, seed=stress_seed
                             )
                             entry = Path(em_e["entry"])
                             srcs = [Path(s) for s in em_e["sources"]]
@@ -2366,6 +2366,7 @@ def _run_scale_funcs_task(
                             meas=meas,
                             caps=caps,
                         )
+                        row["stress_seed"] = stress_seed
                         write_row(row)
                 finally:
                     shutil.rmtree(t_dir, ignore_errors=True)

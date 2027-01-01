@@ -1,0 +1,11 @@
+entry = "Main.lean"
+sources = ["Main.lean"]
+tracks = ["verified"]
+profiles = ["verified"]
+badges = []
+is_verified_source = true
+
+[negative_mutation]
+file = "Main.lean"
+find = "k ≤ n - j ∧ k ≤ n - i"
+replace = "k < n - j ∧ k ≤ n - i"

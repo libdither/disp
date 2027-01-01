@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+from stress_funcs_emitter import literal
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 LIB_PRELUDE = str(REPO_ROOT / "lib/prelude.disp")
@@ -43,16 +46,16 @@ def partition_funcs(num_funcs: int, num_modules: int) -> list[list[int]]:
     return buckets
 
 
-def emit_tag_and_step(i: int, edit: str, num_funcs: int, mk_ref: str, hex_ref: str) -> list[str]:
+def emit_tag_and_step(i: int, edit: str, num_funcs: int, mk_ref: str, hex_ref: str, seed: int) -> list[str]:
     extra = 1 if (edit == "leaf" and i == num_funcs - 1) else 0
     salt = (i * 0x9E3779B97F4A7C15 + 0xBF58476D1CE4E5B9 + extra) & U64_MASK
     return [
-        f'raw Tag_{i} := {{ tag_id := {hex_ref}("{i:x}"), salt := {hex_ref}("{salt:x}") }}',
+        f'raw Tag_{i} := {{ tag_id := {hex_ref}("{i:x}"), salt := {literal(salt, seed, hex_ref)} }}',
         f"raw step_{i} := {mk_ref}(Tag_{i})",
     ]
 
 
-def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) -> str:
+def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str, seed: int) -> str:
     step_c = "2545f4914f6cdd1d" if edit == "shared" else "94d049bb133111eb"
     lines = [
         f'raw open use raw "{LIB_PRELUDE}"',
@@ -103,7 +106,7 @@ def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) 
         "",
     ]
     for i in func_ids:
-        lines.extend(emit_tag_and_step(i, edit, num_funcs, "mk_step", "u64_hex"))
+        lines.extend(emit_tag_and_step(i, edit, num_funcs, "mk_step", "u64_hex", seed))
         lines.append("")
     if edit == "bad" and num_modules == 1:
         lines.append("raw bad_edit_trigger := mk_step(UndefinedTag_bad)")
@@ -111,7 +114,7 @@ def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) 
     return "\n".join(lines)
 
 
-def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: int, edit: str) -> str:
+def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: int, edit: str, seed: int) -> str:
     lines = [
         f'raw open use raw "{LIB_PRELUDE}"',
         f'raw open use raw "{LIB_LIST}"',
@@ -123,7 +126,7 @@ def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: i
         "",
     ]
     for i in func_ids:
-        lines.extend(emit_tag_and_step(i, edit, num_funcs, "m0.mk_step", "m0.u64_hex"))
+        lines.extend(emit_tag_and_step(i, edit, num_funcs, "m0.mk_step", "m0.u64_hex", seed))
         lines.append("")
     if not func_ids:
         lines.append(f"raw mod_{mod_idx}_marker := U64.one")
@@ -245,6 +248,7 @@ def main() -> None:
     parser.add_argument("--funcs", type=int, required=True, help="Number of generated tag types N")
     parser.add_argument("--modules", type=int, required=True, help="Number of modules M")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory")
+    parser.add_argument("--seed", type=int, default=os.getenv("DISP_STRESS_SEED", "0"))
     parser.add_argument("--edit", choices=("none", "leaf", "shared", "bad"), default="none")
     args = parser.parse_args()
 
@@ -260,9 +264,9 @@ def main() -> None:
     for m_idx in range(num_modules):
         path = out_dir / f"mod_{m_idx}.disp"
         if m_idx == 0:
-            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit)
+            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit, args.seed)
         else:
-            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit)
+            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit, args.seed)
         write_if_changed(path, content)
         sources.append(path)
         total_loc += sum(1 for ln in content.splitlines() if ln.strip())

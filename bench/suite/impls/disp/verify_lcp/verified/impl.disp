@@ -1,0 +1,173 @@
+open use "lib/surface.disp"
+open use "lib/wasm/u64.disp"
+open use "lib/buf.disp"
+open use "lib/bytes.disp"
+open use "core/kernel.disp"
+open use "lib/prover/auto.disp"
+
+let U64 := Tree
+let Buf := Tree
+let Fn1 := Tree -> Tree
+let Fn2 := Tree -> Tree -> Tree
+let fst_tot : Fn1 := pair_fst
+let snd_tot : Fn1 := pair_snd
+let _fst := as(Fn1, pair_fst)
+let _snd := as(Fn1, pair_snd)
+let not_tot : Fn1 := not
+let _not := as(Fn1, not)
+let lt_tot : Fn2 := U64.lt_u
+let _lt := as(Fn2, U64.lt_u)
+let le_tot : Fn2 := U64.le_u
+let _le := as(Fn2, U64.le_u)
+
+/// Both suffixes must have at least k remaining symbols.
+lcp_fits : U64 -> U64 -> U64 -> Bool := {k, a, b} =>
+	if (U64.le_u(k, a)) { if (U64.le_u(k, b)) { true } else { false } } else { false }
+
+let T_sym := {k : U64, a : U64, b : U64} -> Eq(lcp_fits(k, a, b), lcp_fits(k, b, a))
+cert_sym : T_sym := {k, a, b} =>
+	if (U64.le_u(k, a)) {
+		if (U64.le_u(k, b)) { qed } else { qed }
+	} else { if (U64.le_u(k, b)) { qed } else { qed } }
+
+let T_bounds := {k : U64, a : U64, b : U64} ->
+	Eq(lcp_fits(k, a, b), true) -> Pair(Eq(U64.le_u(k, a), true), Eq(U64.le_u(k, b), true))
+cert_bounds : T_bounds := {k, a, b, h} =>
+	if (U64.le_u(k, a)) {
+		if (U64.le_u(k, b)) { (qed, qed) } else { (qed, h) }
+	} else { if (U64.le_u(k, b)) { (h, qed) } else { (h, h) } }
+
+let z := U64.zero
+let one := U64.one
+let two := U64.of_nat(2)
+let four := U64.of_nat(4)
+let mult := Bytes.parse_u64("1664525")
+let increment := Bytes.parse_u64("1013904223")
+let hash_base := Bytes.parse_u64("257")
+let modulus := Bytes.parse_u64("1000000007")
+let mask := Bytes.parse_u64("4294967295")
+
+// The driver uses one linear buffer. The rank tables have n trailing sentinel words.
+let add := U64.add
+let sub := U64.sub
+let inc := U64.inc
+let get := WordBuf.get
+let put := WordBuf.set
+let dec := {i} => sub(i, one)
+let sa := {n} => inc(n)
+let tmp := {n} => add(sa(n), n)
+let ranks := {n} => add(tmp(n), n)
+let scratch := {n} => add(ranks(n), add(n, n))
+let counts := {n} => add(scratch(n), add(n, n))
+let at_idx := {b, base, i} => get(b, add(base, i))
+
+rec generate :: Buf -> U64 -> U64 -> U64 -> Buf := {b, n, i, state} =>
+	if (U64.eq(i, n)) { b } else {
+		let next := U64.bit_and(add(U64.mul(mult, state), increment), mask)
+		let c := inc(U64.shr_u(next, U64.of_nat(30)))
+		let b1 := put(b, i, c)
+		let b2 := put(b1, add(ranks(n), i), c)
+		generate(put(b2, add(sa(n), i), i), n, inc(i), next)
+	}
+
+rec clear_counts :: Buf -> U64 -> U64 -> Buf := {b, pos, end} =>
+	if (U64.eq(pos, end)) { b } else { clear_counts(put(b, pos, z), inc(pos), end) }
+
+rec histogram :: Buf -> U64 -> U64 -> U64 -> U64 -> Buf := {b, pos, end, key, base} =>
+	if (U64.eq(pos, end)) { b } else {
+		let slot := add(base, at_idx(b, key, get(b, pos)))
+		let v := inc(get(b, slot))
+		histogram(put(b, slot, v), inc(pos), end, key, base)
+	}
+
+rec prefix_sum :: Buf -> U64 -> U64 -> U64 -> Buf := {b, pos, end, acc} =>
+	if (U64.eq(pos, end)) { b } else {
+		let next := add(acc, get(b, pos))
+		prefix_sum(put(b, pos, acc), inc(pos), end, next)
+	}
+
+rec scatter :: Buf -> U64 -> U64 -> U64 -> U64 -> U64 -> Buf := {b, pos, end, key, base, dest} =>
+	if (U64.eq(pos, end)) { b } else {
+		let i := get(b, pos)
+		let slot := add(base, at_idx(b, key, i))
+		let k := get(b, slot)
+		let b1 := put(b, slot, inc(k))
+		scatter(put(b1, add(dest, k), i), inc(pos), end, key, base, dest)
+	}
+
+sort_by :: Buf -> U64 -> U64 -> U64 -> U64 -> U64 -> Buf := {b, n, src, dest, key, classes} => {
+	let base := counts(n)
+	let end := inc(add(base, classes))
+	let b1 := clear_counts(b, base, end)
+	let b2 := histogram(b1, src, add(src, n), key, base)
+	let b3 := prefix_sum(b2, base, end, z)
+	scatter(b3, src, add(src, n), key, base, dest)
+}
+
+rec assign_ranks :: Buf -> U64 -> U64 -> U64 -> U64 -> U64 -> U64 -> Buf :=
+	{b, n, rank, dest, span, r, group} =>
+	if (U64.eq(r, n)) { put(b, counts(n), group) } else {
+		let i := at_idx(b, sa(n), r)
+		let j := at_idx(b, sa(n), dec(r))
+		let tail_rank := add(rank, span)
+		let same := U64.eq(at_idx(b, rank, i), at_idx(b, rank, j)) &&
+			U64.eq(at_idx(b, tail_rank, i), at_idx(b, tail_rank, j))
+		let g := if (U64.is_zero(r) || not(same)) { inc(group) } else { group }
+		assign_ranks(put(b, add(dest, i), g), n, rank, dest, span, inc(r), g)
+	}
+
+rec doubling :: Buf -> U64 -> U64 -> U64 -> U64 -> U64 -> Buf := {b, n, rank, dest, span, classes} => {
+	let b1 := sort_by(b, n, sa(n), tmp(n), add(rank, span), classes)
+	let b2 := sort_by(b1, n, tmp(n), sa(n), rank, classes)
+	let b3 := assign_ranks(b2, n, rank, dest, span, z, z)
+	let groups := get(b3, counts(n))
+	if (U64.eq(groups, n)) { put(b3, counts(n), dest) }
+	else { doubling(b3, n, dest, rank, add(span, span), groups) }
+}
+
+rec extend_prefix :: Buf -> U64 -> U64 -> U64 -> U64 := {b, i, j, k} =>
+	if (U64.eq(at_idx(b, i, k), at_idx(b, j, k))) { extend_prefix(b, i, j, inc(k)) } else { k }
+
+rec kasai :: Buf -> U64 -> U64 -> U64 -> U64 -> Buf := {b, n, rank, i, k} =>
+	if (U64.eq(i, n)) { b } else {
+		let r := dec(at_idx(b, rank, i))
+		let len := if (U64.is_zero(r)) { z }
+			else { extend_prefix(b, i, at_idx(b, sa(n), dec(r)), k) }
+		let next := if (U64.is_zero(len)) { z } else { dec(len) }
+		kasai(put(b, add(tmp(n), r), len), n, rank, inc(i), next)
+	}
+
+let ordered := {b, rank, j, i} =>
+	if (U64.eq(get(b, j), get(b, i))) {
+		U64.lt_u(at_idx(b, rank, inc(j)), at_idx(b, rank, inc(i)))
+	} else { U64.lt_u(get(b, j), get(b, i)) }
+
+rec verify_rows :: Buf -> U64 -> U64 -> U64 -> U64 -> U64 -> U64 -> List(Nat) :=
+	{b, n, rank, r, h, total, longest} =>
+	if (U64.eq(r, n)) {
+		concat([Bytes.u64_to_str(h), " ", Bytes.u64_to_str(total), " ", Bytes.u64_to_str(longest), [10]])
+	} else {
+		let i := at_idx(b, sa(n), r)
+		let k := at_idx(b, tmp(n), r)
+		let ok := if (U64.is_zero(r)) { U64.is_zero(k) } else {
+			let j := at_idx(b, sa(n), dec(r))
+			ordered(b, rank, j, i) && lcp_fits(k, sub(n, j), sub(n, i)) &&
+				U64.lt_u(at_idx(b, j, k), at_idx(b, i, k))
+		}
+		if (ok && U64.eq(at_idx(b, rank, i), inc(r))) {
+			let h1 := U64.rem_u(add(U64.mul(h, hash_base), inc(i)), modulus)
+			let best := if (U64.lt_u(longest, k)) { k } else { longest }
+			verify_rows(b, n, rank, inc(r), h1, add(total, k), best)
+		} else { "invalid" }
+	}
+
+solve_lcp :: List(Nat) -> List(Nat) := {arg} => {
+	let n := Bytes.parse_u64(arg)
+	WordBuf.with_zeros(add(add(counts(n), n), U64.of_nat(5)), {b} => {
+		let b1 := generate(b, n, z, U64.of_nat(42))
+		let b2 := doubling(b1, n, ranks(n), scratch(n), one, four)
+		let rank := get(b2, counts(n))
+		let b3 := kasai(b2, n, rank, z, z)
+		verify_rows(b3, n, rank, z, z, z, z)
+	})
+}

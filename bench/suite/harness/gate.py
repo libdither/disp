@@ -2,7 +2,7 @@
 """One-command swarm worker acceptance gate for bench/suite/.
 
 Validates schema & assurance metadata, per-language shell.nix presence/eval,
-zero-trust verification Tiers 0-5 (including ASan+UBSan and single-file leaf-edit
+zero-trust verification Tiers 0-6 (including ASan+UBSan and single-file leaf-edit
 isolation), BENCH_ITERS JIT harness protocol, and strict git file ownership.
 """
 
@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -274,6 +275,75 @@ def check_ownership(base_ref: str, allow_prefixes: list[str]) -> dict[str, Any]:
     }
 
 
+def _check_mutation(impl: schema.ImplSpec, backend: schema.BackendSpec, mem_max: str) -> dict[str, Any]:
+    mutation = impl.negative_mutation
+    assert mutation is not None
+    profile = backend.profiles.get(mutation.profile)
+    if profile is None or not profile.build_cmd:
+        raise ValueError(f"missing {mutation.profile} build command")
+    disp_bin = schema.resolve_disp_binary() if impl.lang == "disp" else None
+    root = impl.root_dir.resolve()
+    template = profile.multi_build_cmd if len(impl.sources) > 1 and profile.multi_build_cmd else profile.build_cmd
+    # Require a successful control build in the same environment before crediting a rejection.
+    for mutate in (False, True):
+        with tempfile.TemporaryDirectory(prefix="bench_gate_proof_") as td:
+            wd = Path(td)
+            src = wd / "src"
+            shutil.copytree(root, src)
+            build = wd / "build"
+            build.mkdir()
+            if mutate:
+                target = src / mutation.file
+                original = target.read_text()
+                count = original.count(mutation.find)
+                if not count:
+                    raise ValueError("mutation text missing from staged source")
+                target.write_text(original.replace(mutation.find, mutation.replace))
+            cmd = schema.expand_template(
+                template, src=src / impl.entry.relative_to(root),
+                srcs=[src / s.relative_to(root) for s in impl.sources], src_dir=src,
+                out=build / "bench", build_dir=build, disp_bin=disp_bin,
+            )
+            env = verify._expand_env(
+                {**backend.cache_env, **profile.env, "DISP_MOD_CACHE": "0", "DISP_VIEW_CACHE": "0"},
+                build_dir=build, src_dir=src, disp_bin=disp_bin,
+            )
+            proc = verify.run_capped(cmd, cwd=wd, mem_max=mem_max, timeout_s=mutation.timeout_s, extra_env=env)
+            rc = proc.returncode
+            diagnostic = (proc.stdout + proc.stderr).decode(errors="replace").strip()[:500]
+            if not mutate and rc:
+                raise ValueError(f"control build exited {rc}: {diagnostic}")
+            if mutate:
+                if rc == 0:
+                    raise ValueError("checker accepted mutated proof")
+                if rc < 0 or rc >= 124:
+                    raise ValueError(f"abnormal checker exit {rc}: {diagnostic}")
+                return {"replacements": count, "exit_code": rc, "diagnostic": diagnostic}
+
+
+def tier6_negative_mutation(
+    langs: list[str] | None, backends: list[str] | None, tasks: list[str] | None,
+    tracks: list[str] | None, mem_max: str,
+) -> dict[str, Any]:
+    specs = schema.load_all_langs()
+    checked: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for impl in schema.discover_impls(langs=langs, tasks=tasks, tracks=tracks):
+        if impl.track != "verified" or not impl.negative_mutation:
+            continue
+        for bid, backend in specs[impl.lang].backends.items():
+            if (backends and bid not in backends) or (impl.backends and bid not in impl.backends):
+                continue
+            cid = schema.make_cell_id(impl.task, impl.lang, bid, impl.negative_mutation.profile, impl.track, impl.variant)
+            try:
+                result = _check_mutation(impl, backend, mem_max)
+                checked.append({"cell_id": cid, "passed": True, **result})
+            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                errors.append(f"{cid}: {exc}")
+                checked.append({"cell_id": cid, "passed": False, "error": str(exc)})
+    return {"passed": not errors, "checked": checked, "errors": errors}
+
+
 def run_gate(
     *,
     langs: list[str] | None = None,
@@ -289,6 +359,7 @@ def run_gate(
     timeout_s: int = 60,
     jobs: int = 2,
     skip_verify: bool = False,
+    skip_tier6: bool = False,
     check_nix: bool = False,
     base_ref: str | None = None,
     allow_prefixes: list[str] | None = None,
@@ -327,8 +398,13 @@ def run_gate(
             timeout_s=timeout_s,
         )
 
+    mutation_rep = (
+        {"passed": True, "skipped": True, "checked": [], "errors": []}
+        if skip_verify or skip_tier6
+        else tier6_negative_mutation(langs, backends, tasks, tracks, mem_max)
+    )
     all_passed = bool(
-        manifest_rep["passed"]
+        mutation_rep["passed"] and manifest_rep["passed"]
         and nix_rep["passed"]
         and own_rep["passed"]
         and ver_rep["all_passed"]
@@ -341,6 +417,7 @@ def run_gate(
         "ownership": own_rep,
         "verification": ver_rep,
         "jit_protocol": jit_rep,
+        "tier6_negative_mutation": mutation_rep,
     }
 
 
@@ -358,6 +435,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mem-max", default="2G")
     ap.add_argument("--timeout", type=int, default=60)
     ap.add_argument("-j", "--jobs", type=int, default=2)
+    ap.add_argument("--skip-tier6", action="store_true", help="Skip verified proof rejection checks")
     ap.add_argument("--skip-verify", action="store_true", help="Check manifests/nix/ownership only")
     ap.add_argument("--check-nix", action="store_true", help="Evaluate flake devShells for selected languages")
     ap.add_argument("--base-ref", default="origin/main", help="Git ref for ownership check (default: origin/main)")
@@ -380,6 +458,7 @@ def main(argv: list[str] | None = None) -> int:
         timeout_s=args.timeout,
         jobs=args.jobs,
         skip_verify=args.skip_verify,
+        skip_tier6=args.skip_tier6,
         check_nix=args.check_nix,
         base_ref=args.base_ref if args.allow_prefix else None,
         allow_prefixes=args.allow_prefix,
@@ -401,6 +480,11 @@ def main(argv: list[str] | None = None) -> int:
     if not rep["jit_protocol"].get("skipped"):
         print(f"jit_protocol: {'PASS' if rep['jit_protocol']['passed'] else 'FAIL'} ({len(rep['jit_protocol']['checked'])} checked)")
         for err in rep["jit_protocol"]["errors"][:8]:
+            print(f"  [FAIL] {err}")
+    mutations = rep["tier6_negative_mutation"]
+    if not mutations.get("skipped"):
+        print(f"tier6:        {'PASS' if mutations['passed'] else 'FAIL'} ({len(mutations['checked'])} checked)")
+        for err in mutations["errors"][:8]:
             print(f"  [FAIL] {err}")
     print(f"\nGATE: {'PASS' if rep['all_passed'] else 'FAIL'}")
 

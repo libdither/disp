@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+from stress_funcs_emitter import literal
 
 M64 = 0xFFFFFFFFFFFFFFFF
 STEP_C_NORMAL = 0x94D049BB133111EB
@@ -20,7 +23,7 @@ def write_if_changed(path: Path, content: str) -> None:
     path.write_text(content, encoding="utf-8")
 
 
-def emit_mod(m: int, lo: int, hi: int, n_funcs: int, edit: str, is_last: bool) -> str:
+def emit_mod(m: int, lo: int, hi: int, n_funcs: int, edit: str, is_last: bool, seed: int) -> str:
     lines: list[str] = []
     if m == 0:
         c = STEP_C_SHARED if edit == "shared" else STEP_C_NORMAL
@@ -48,7 +51,7 @@ def emit_mod(m: int, lo: int, hi: int, n_funcs: int, edit: str, is_last: bool) -
             f"pub struct Tag_{i};",
             f"impl Salt for Tag_{i} {{",
             "    fn salt() -> u64 {",
-            f"        0x{salt:016x}_u64",
+            f"        {literal(salt, seed, hex_format=True)}",
             "    }",
             "}",
             "",
@@ -108,6 +111,7 @@ def main() -> None:
     parser.add_argument("--funcs", type=int, required=True)
     parser.add_argument("--modules", type=int, default=4)
     parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=os.getenv("DISP_STRESS_SEED", "0"))
     parser.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
     args = parser.parse_args()
 
@@ -131,7 +135,7 @@ def main() -> None:
         lo = (m * n_funcs) // n_mods
         hi = ((m + 1) * n_funcs) // n_mods
         mod_path = out_dir / f"mod_{m}.rs"
-        content = emit_mod(m, lo, hi, n_funcs, args.edit, is_last=(m == n_mods - 1))
+        content = emit_mod(m, lo, hi, n_funcs, args.edit, is_last=(m == n_mods - 1), seed=args.seed)
         write_if_changed(mod_path, content)
         sources.append(str(mod_path))
         texts.append(content)

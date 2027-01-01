@@ -138,6 +138,16 @@ class TaskSpec:
     float_rtol: float = 1e-9
     optional: bool = False
     allow_loopback_sockets: bool = False
+    domain: str | None = None
+
+
+@dataclass(frozen=True)
+class NegativeMutation:
+    file: str
+    find: str
+    replace: str
+    profile: str = "verified"
+    timeout_s: int = 120
 
 
 @dataclass
@@ -156,6 +166,7 @@ class ImplSpec:
     jit_harness: bool = False
     is_verified_source: bool = False
     raw_disp_mode: bool = True
+    negative_mutation: NegativeMutation | None = None
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -263,6 +274,10 @@ def load_lang(lang_dir: Path) -> LangSpec:
         ep = lang_dir / str(rel)
         if ep.exists():
             emitters_map[str(tk)] = ep
+    # A task-specific generator can extend the legacy scale_funcs entry point.
+    funcs = lang_dir / "stress_funcs_emitter.py"
+    if funcs.is_file():
+        emitter = emitters_map["scale_funcs"] = funcs
     return LangSpec(
         id=data["id"],
         label=data.get("label", data["id"]),
@@ -325,6 +340,7 @@ def load_task(task_dir: Path) -> TaskSpec:
         min_output_distinct=int(scaling.get("min_output_distinct", 2)),
         float_rtol=float(data.get("float_rtol", 1e-9)),
         optional=bool(data.get("optional", False)),
+        domain=data.get("domain"),
         allow_loopback_sockets=bool(data.get("allow_loopback_sockets", False)),
     )
 
@@ -354,6 +370,21 @@ def load_impl(impl_dir: Path, lang: str, task: str, track: str, variant: str = "
     v_slug = str(data.get("variant") or variant or "").strip()
     if v_slug and not VARIANT_RE.match(v_slug):
         raise ValueError(f"invalid variant slug {v_slug!r} in {impl_dir / 'impl.toml'}")
+    mutation = None
+    if "negative_mutation" in data:
+        try:
+            mutation = NegativeMutation(**data["negative_mutation"])
+        except TypeError as exc:
+            raise ValueError(f"invalid negative_mutation in {impl_dir}: {exc}") from exc
+        if not all(isinstance(v, str) for v in (mutation.file, mutation.find, mutation.replace, mutation.profile)):
+            raise ValueError(f"invalid negative_mutation strings in {impl_dir}")
+        target = (impl_dir / mutation.file).resolve()
+        if Path(mutation.file).is_absolute() or not target.is_relative_to(impl_dir.resolve()) or not target.is_file():
+            raise ValueError(f"invalid negative_mutation file in {impl_dir}")
+        if not mutation.find or mutation.find == mutation.replace or mutation.find not in target.read_text():
+            raise ValueError(f"negative_mutation must change existing text in {target}")
+        if not mutation.profile or type(mutation.timeout_s) is not int or mutation.timeout_s <= 0:
+            raise ValueError(f"invalid negative_mutation profile or timeout in {impl_dir}")
     return ImplSpec(
         lang=lang,
         task=task,
@@ -368,6 +399,7 @@ def load_impl(impl_dir: Path, lang: str, task: str, track: str, variant: str = "
         profiles=list(data.get("profiles", [])),
         jit_harness=bool(data.get("jit_harness", False)),
         is_verified_source=bool(data.get("is_verified_source", track == "verified")),
+        negative_mutation=mutation,
         raw_disp_mode=bool(data.get("raw_disp_mode", track != "verified")),
     )
 

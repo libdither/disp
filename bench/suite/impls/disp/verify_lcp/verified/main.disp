@@ -1,0 +1,11 @@
+open use "lib/surface.disp"
+open use "lib/io.disp"
+open use "./impl.disp"
+
+let eff_bind := IO.bind
+solve := solve_lcp
+main : IO(Unit) := {
+	args <- IO.args
+	let arg := if (args.is_nil) { "256" } else { args.head }
+	IO.write_bytes(solve(arg))
+}
