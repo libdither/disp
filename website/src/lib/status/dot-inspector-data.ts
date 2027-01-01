@@ -8,6 +8,8 @@ import {
   evalAxisSet,
   readLangMetric,
   sameMetricSet,
+  selectMemoryKey,
+  selectSpeedKey,
   type MetricId,
   type ParetoPairKind,
 } from './axis-composer'
@@ -119,15 +121,27 @@ function taskDisplayName(taskKey: string, benchmarkById: Map<string, BenchmarkTa
   )
 }
 
+function formatPickMetrics(p: FrontierTaskPick, includeCompile = false): string {
+  const ratio = p.speedRatio < 10 ? p.speedRatio.toFixed(2) : p.speedRatio.toFixed(1)
+  const parts = [
+    `${ratio}× (${fmtSec(p.elapsedSec)}${p.warmMeasured ? ' warm' : ''})`,
+    fmtMb(p.memMb),
+    `${p.gzBytes} B`,
+  ]
+  if (includeCompile && p.compileMs != null) parts.push(`${fmtMs(p.compileMs)} compile`)
+  return parts.join(' · ')
+}
+
 function picksToCodeItems(
   picks: FrontierTaskPick[],
   benchmarkById: Map<string, BenchmarkTaskMeta>,
+  includeCompile = false,
 ): DotCodeItem[] {
   return picks.map(p => ({
     id: p.task,
     label: taskDisplayName(p.task, benchmarkById),
     sublabel: `${p.backendLabel} · ${p.variant}`,
-    metrics: `${p.speedRatio < 10 ? p.speedRatio.toFixed(2) : p.speedRatio.toFixed(1)}× (${fmtSec(p.elapsedSec)}${p.warmMeasured ? ' warm' : ''}) · ${fmtMb(p.memMb)} · ${p.gzBytes} B`,
+    metrics: formatPickMetrics(p, includeCompile),
     score: p.perfScore,
     scoreLabel: 'Perf',
     assurance: p.assurance,
@@ -387,7 +401,7 @@ export function buildFrontierInspectorState(opts: {
       if (det.nTasks != null) secondaryStats.push({ label: 'Tasks measured', value: `${det.nTasks} (${det.verifiedTasks ?? 0} verified)` })
       if (det.memMb != null) secondaryStats.push({ label: 'Median RAM', value: fmtMb(det.memMb) })
       formulaNote = 'Strict-algorithm cells (with verified fallback for opt formal provers) measured across the core local suite tasks.'
-      codeItems = picksToCodeItems(picks, benchmarkById)
+      codeItems = picksToCodeItems(picks, benchmarkById, true)
     } else if (pairKind === 'tfb-web') {
       const rBest = bounds?.d2.taskBestRps.fortune ?? 1_000_000
       const rFloorFrac = bounds?.d2.rpsFloorFrac ?? 0.005
@@ -837,6 +851,8 @@ export function buildSinglePointInspectorState(opts: {
     }
     entries.set(key, { item: { ...item, id: key }, baseSub: item.sublabel ?? '', roles: [role] })
   }
+  const allMetrics = [...chartY, ...chartX]
+  const showCompileOnPicks = allMetrics.some(m => m === 'compileTime' || m === 'compileRssMb' || m === 'insRatio')
   const addPicks = (picks: FrontierTaskPick[], role: string) => {
     for (const p of picks) {
       const key = `${p.task}::${p.variantId}${p.warmMeasured ? '::warm' : ''}`
@@ -846,7 +862,7 @@ export function buildSinglePointInspectorState(opts: {
           id: key,
           label: taskDisplayName(p.task, benchmarkById),
           sublabel: `${p.backendLabel} · ${p.variant}`,
-          metrics: `${p.speedRatio < 10 ? p.speedRatio.toFixed(2) : p.speedRatio.toFixed(1)}× (${fmtSec(p.elapsedSec)}${p.warmMeasured ? ' warm' : ''}) · ${fmtMb(p.memMb)} · ${p.gzBytes} B`,
+          metrics: formatPickMetrics(p, showCompileOnPicks),
           score: p.perfScore,
           scoreLabel: 'Perf',
           assurance: p.assurance,
@@ -908,22 +924,12 @@ export function buildSinglePointInspectorState(opts: {
     }
     for (const m of set) {
       switch (m) {
-        case 'speed': {
-          const idxs = strictSafe
-            ? warmJit
-              ? (mp?.speedWarmSafe ?? mp?.speedSafe ?? mp?.speed)
-              : (mp?.speedSafe ?? mp?.speed)
-            : warmJit
-              ? (mp?.speedWarm ?? mp?.speed)
-              : mp?.speed
-          addPicks(resolveIdx(idxs), 'Speed')
+        case 'speed':
+          addPicks(resolveIdx(mp?.[selectSpeedKey(lang, strictSafe, warmJit)] ?? mp?.speed), 'Speed')
           break
-        }
-        case 'memory': {
-          const idxs = (strictSafe ? mp?.memorySafe : undefined) ?? mp?.memory
-          addPicks(resolveIdx(idxs), 'Memory')
+        case 'memory':
+          addPicks(resolveIdx(mp?.[selectMemoryKey(lang, strictSafe)] ?? mp?.memory), 'Memory')
           break
-        }
         case 'size':
           addPicks(resolveIdx(mp?.size), 'Code Size')
           break
@@ -967,7 +973,6 @@ export function buildSinglePointInspectorState(opts: {
     sublabel: showRoleTags ? [baseSub, roles.join(', ')].filter(Boolean).join(' · ') : baseSub,
   }))
 
-  const allMetrics = [...chartY, ...chartX]
   const showAssur = allMetrics.includes('assurance') || allMetrics.includes('proofs')
   const needsPayload = singlePointNeedsFrontierDetails(lang, chartX, chartY)
   const loadingDetails = needsPayload && payload == null && !loadError

@@ -3044,10 +3044,6 @@ async function main() {
             d1Res?.warmFastestPicks || d3Res?.warmFastestPicks
               ? [...(d1Res?.warmFastestPicks ?? d1Res?.fastestPicks ?? []), ...(d3Res?.warmFastestPicks ?? d3Res?.fastestPicks ?? [])]
               : [],
-          speedWarmSafe:
-            d3Res?.stats.unsafePresent && (d1Res?.warmFastestPicks || d3SafeRes?.warmFastestPicks)
-              ? [...(d1Res?.warmFastestPicks ?? d1Res?.fastestPicks ?? []), ...(d3SafeRes?.warmFastestPicks ?? d3SafeRes?.fastestPicks ?? [])]
-              : [],
           memory: [...(d1Res?.leanestPicks ?? []), ...(d3Res?.leanestPicks ?? []), ...(d4Res?.startupPick ? [d4Res.startupPick] : [])],
           memorySafe: d3Res?.stats.unsafePresent
             ? [...(d1Res?.leanestPicks ?? []), ...(d3SafeRes?.leanestPicks ?? []), ...(d4Res?.startupPick ? [d4Res.startupPick] : [])]

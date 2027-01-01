@@ -238,7 +238,6 @@ export interface LangMetricPicks {
   speed?: number[]
   speedSafe?: number[]
   speedWarm?: number[]
-  speedWarmSafe?: number[]
   memory?: number[]
   memorySafe?: number[]
   size?: number[]

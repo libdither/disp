@@ -12,7 +12,15 @@ import rawD2 from "../src/lib/status/variants/d2.json" with { type: "json" }
 import rawD3 from "../src/lib/status/variants/d3.json" with { type: "json" }
 import rawD4 from "../src/lib/status/variants/d4.json" with { type: "json" }
 import rawD6 from "../src/lib/status/variants/d6.json" with { type: "json" }
-import { AXIS_PRESETS, evalAxisSet, PERF_Y_SET, sameMetricSet } from "../src/lib/status/axis-composer.ts"
+import {
+  AXIS_PRESETS,
+  evalAxisSet,
+  PERF_Y_SET,
+  readLangMetric,
+  sameMetricSet,
+  selectMemoryKey,
+  selectSpeedKey,
+} from "../src/lib/status/axis-composer.ts"
 import { resolveSafeRepoFile } from "../src/lib/status/bench-sources.server.ts"
 import type {
   BenchmarkVariantRow,
@@ -467,61 +475,98 @@ describe("dot-inspector-data scoring identities", () => {
     assert.ok(Math.abs(javaWarmGm - (java.warmSpeed?.rawValue ?? 0)) < 0.15, `Java warm speed geomean ${javaWarmGm.toFixed(2)} != ${java.warmSpeed?.rawValue}`)
   })
 
-  it("preserves every distinct variant across all built-in AXIS_PRESETS and under axis swaps", () => {
+  it("preserves every distinct variant across all built-in AXIS_PRESETS, filter modes, and axis swaps", () => {
+    let checkedMeasured = 0
+    let checkedWarmSafeJit = 0
     for (const preset of AXIS_PRESETS) {
       for (const l of summary.languages) {
-        if (l.isIdeal) continue
-        const entry = frontierDetails.byLang[l.id]
-        if (!entry) continue
-        for (const warmJit of [false, true]) {
-          const normal = buildSinglePointInspectorState({
-            lang: l,
-            plotTitle: preset.label,
-            chartX: preset.x,
-            chartY: preset.y,
-            strictSafe: false,
-            warmJit,
-            xText: "X",
-            yText: "Y",
-            payload: frontierDetails,
-            benchmarkById,
-          })
-          const swapped = buildSinglePointInspectorState({
-            lang: l,
-            plotTitle: preset.label,
-            chartX: preset.y,
-            chartY: preset.x,
-            strictSafe: false,
-            warmJit,
-            xText: "Y",
-            yText: "X",
-            payload: frontierDetails,
-            benchmarkById,
-          })
-          const normalIds = new Set(normal.dots[0]!.codeItems.map(it => it.id))
-          const swappedIds = new Set(swapped.dots[0]!.codeItems.map(it => it.id))
-          assert.deepEqual(normalIds, swappedIds, `${preset.id} ${l.id} warm=${warmJit}: swapping axes changed source set`)
+        for (const strictSafe of [false, true]) {
+          for (const warmJit of [false, true]) {
+            const normal = buildSinglePointInspectorState({
+              lang: l,
+              plotTitle: preset.label,
+              chartX: preset.x,
+              chartY: preset.y,
+              strictSafe,
+              warmJit,
+              xText: "X",
+              yText: "Y",
+              payload: frontierDetails,
+              benchmarkById,
+            })
+            const swapped = buildSinglePointInspectorState({
+              lang: l,
+              plotTitle: preset.label,
+              chartX: preset.y,
+              chartY: preset.x,
+              strictSafe,
+              warmJit,
+              xText: "Y",
+              yText: "X",
+              payload: frontierDetails,
+              benchmarkById,
+            })
+            const normalIds = new Set(normal.dots[0]!.codeItems.map(it => it.id))
+            const swappedIds = new Set(swapped.dots[0]!.codeItems.map(it => it.id))
+            assert.deepEqual(
+              normalIds,
+              swappedIds,
+              `${preset.id} ${l.id} safe=${strictSafe} warm=${warmJit}: swapping axes changed source set`,
+            )
 
-          // Verify every metric's expected variantIds are present (zero silent drops!)
-          const checkMetrics = [...(sameMetricSet(preset.y, PERF_Y_SET) ? [] : preset.y), ...(sameMetricSet(preset.x, PERF_Y_SET) ? [] : preset.x)]
-          const mp = entry.metricPicks
-          for (const m of checkMetrics) {
-            const expectedIdxs =
-              m === "speed" ? (warmJit ? mp?.speedWarm ?? mp?.speed : mp?.speed)
-              : m === "memory" ? mp?.memory
-              : m === "size" ? mp?.size
-              : m === "compileTime" || m === "compileRssMb" || m === "insRatio" ? mp?.compile
-              : m === "startup" || m === "idleRam" ? mp?.startup
-              : undefined
-            for (const idx of expectedIdxs ?? []) {
-              const p = entry.picks[idx]!
-              const expectedKey = `${p.task}::${p.variantId}${p.warmMeasured ? "::warm" : ""}`
-              assert.ok(normalIds.has(expectedKey), `${preset.id} ${l.id} warm=${warmJit}: dropped ${m} pick ${expectedKey}`)
+            if (l.isIdeal) continue
+            const entry = frontierDetails.byLang[l.id]
+            if (!entry) continue
+            checkedMeasured++
+
+            // Verify every metric's expected variantIds match the shared selection policy (zero silent drops!)
+            const checkMetrics = [
+              ...(sameMetricSet(preset.y, PERF_Y_SET) ? [] : preset.y),
+              ...(sameMetricSet(preset.x, PERF_Y_SET) ? [] : preset.x),
+            ]
+            const mp = entry.metricPicks
+            for (const m of checkMetrics) {
+              const expectedIdxs =
+                m === "speed" ? (mp?.[selectSpeedKey(l, strictSafe, warmJit)] ?? mp?.speed)
+                : m === "memory" ? (mp?.[selectMemoryKey(l, strictSafe)] ?? mp?.memory)
+                : m === "size" ? mp?.size
+                : m === "compileTime" || m === "compileRssMb" || m === "insRatio" ? mp?.compile
+                : m === "startup" || m === "idleRam" ? mp?.startup
+                : undefined
+              for (const idx of expectedIdxs ?? []) {
+                const p = entry.picks[idx]!
+                const expectedKey = `${p.task}::${p.variantId}${p.warmMeasured ? "::warm" : ""}`
+                assert.ok(
+                  normalIds.has(expectedKey),
+                  `${preset.id} ${l.id} safe=${strictSafe} warm=${warmJit}: dropped ${m} pick ${expectedKey}`,
+                )
+              }
+
+              // Confirm listed Speed picks reproduce the plotted speed metric in all 4 (strictSafe, warmJit) modes
+              if (m === "speed" && expectedIdxs?.length) {
+                const plottedSpeed = readLangMetric(l, "speed", strictSafe, warmJit).raw
+                if (plottedSpeed != null) {
+                  const pickRatios = expectedIdxs.map(i => entry.picks[i]!.speedRatio)
+                  const gm = geoMean(pickRatios)
+                  const tol = Math.max(0.15, plottedSpeed * 0.02)
+                  assert.ok(
+                    Math.abs(gm - plottedSpeed) <= tol,
+                    `${preset.id} ${l.id} safe=${strictSafe} warm=${warmJit}: speed picks geomean ${gm.toFixed(2)} != plotted ${plottedSpeed}`,
+                  )
+                }
+                if (strictSafe && warmJit && l.warmSpeed) {
+                  checkedWarmSafeJit++
+                  const listedWarm = expectedIdxs.filter(i => entry.picks[i]!.warmMeasured).length
+                  assert.ok(listedWarm > 0, `${preset.id} ${l.id}: strictSafe+warmJit fell back to cold picks`)
+                }
+              }
             }
           }
         }
       }
     }
+    assert.ok(checkedMeasured > 0, "expected measured preset checks")
+    assert.ok(checkedWarmSafeJit > 0, "expected strictSafe+warmJit speed checks across JIT languages")
   })
 
   it("labels warm ONLY on individual picks with measured jitSteadyMs (never on cold fallbacks or compile dots)", () => {

@@ -388,6 +388,22 @@ function normMaxLog(v: number | null | undefined, lo: number, hi: number): numbe
   return +(Math.max(0, Math.min(1, t)) * 100).toFixed(1)
 }
 
+/// Which speed quality/pick bucket is active for a language under `(strictSafe, warmJit)`.
+export function selectSpeedKey(
+  l: HvLangRow,
+  strictSafe: boolean,
+  warmJit = false,
+): 'speedWarm' | 'speedSafe' | 'speed' {
+  if (warmJit && l.warmSpeed) return 'speedWarm'
+  if (strictSafe && l.qualitiesSafe?.speed) return 'speedSafe'
+  return 'speed'
+}
+
+/// Which memory quality/pick bucket is active for a language under `strictSafe`.
+export function selectMemoryKey(l: HvLangRow, strictSafe: boolean): 'memorySafe' | 'memory' {
+  return strictSafe && l.qualitiesSafe?.memory ? 'memorySafe' : 'memory'
+}
+
 export function readLangMetric(
   l: HvLangRow,
   id: MetricId,
@@ -397,11 +413,13 @@ export function readLangMetric(
   const q = (qid: keyof HvLangRow['qualities']) => (strictSafe && l.qualitiesSafe?.[qid]) || l.qualities[qid]
   switch (id) {
     case 'speed': {
-      const qs = warmJit && l.warmSpeed ? l.warmSpeed : q('speed')
+      const sk = selectSpeedKey(l, strictSafe, warmJit)
+      const qs = sk === 'speedWarm' ? l.warmSpeed! : sk === 'speedSafe' ? l.qualitiesSafe!.speed! : l.qualities.speed
       return { raw: qs.rawValue, norm: qs.score }
     }
     case 'memory': {
-      const qm = q('memory')
+      const mk = selectMemoryKey(l, strictSafe)
+      const qm = mk === 'memorySafe' ? l.qualitiesSafe!.memory! : l.qualities.memory
       return { raw: qm.rawValue, norm: qm.score }
     }
     case 'size': {
