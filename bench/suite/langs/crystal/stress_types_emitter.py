@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Emit Crystal scale_types sources."""
+"""Emit Crystal scale_types sources (supports --seed / DISP_STRESS_SEED)."""
 
-from stress_emitter import emit
+from stress_emitter import emit, u64_lit
 
 
 def shared(changed):
@@ -16,11 +16,11 @@ end
 """
 
 
-def declaration(i, edit):
+def declaration(i, edit, mask=0):
     k = i * 17 + 3 + (edit == "leaf")
     arg = f"Rec_{i - 1}" if i else "UInt64"
     base = "prev.inner" if i else "NodeBase.new(prev, prev ^ 0x5555555555555555_u64)"
-    value = "prev" if edit == "bad" else f"Rec_{i}.new(combine({base}, {k}_u64))"
+    value = "prev" if edit == "bad" else f"Rec_{i}.new(combine({base}, {u64_lit(k, mask)}))"
     return f"""record Rec_{i}, inner : NodeBase
 
 def lift_{i}(prev : {arg}) : Rec_{i}

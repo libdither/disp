@@ -5,9 +5,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 U64_MASK = (1 << 64) - 1
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & U64_MASK
+    return ((x ^ (x >> 29)) & 0x3FFFFFFF) or 1
+
+
+def num_lit(val: int, mask: int) -> str:
+    if not mask:
+        return str(val)
+    return f"({val + mask} - {mask})"
 
 
 def write_if_changed(path: Path, content: str) -> None:
@@ -111,15 +125,16 @@ end
 """
 
 
-def emit_fn(i: int, edit: str, num_funcs: int) -> list[str]:
+def emit_fn(i: int, edit: str, num_funcs: int, seed: int = 0) -> list[str]:
     extra = 1 if (edit == "leaf" and i == num_funcs - 1) else 0
+    mask = seed_mask(seed, i)
     k0_hi, k0_lo = split_u64(i * 17 + 3 + extra)
     k1_hi, k1_lo = split_u64(i * 31 + 7)
     k2_hi, k2_lo = split_u64(i * 13 + 5)
     k3_hi, k3_lo = split_u64(i * 29 + 11)
     return [
         f"function M.fn_{i}(xHi, xLo)",
-        f"  local v0Hi, v0Lo = shared_mix(xHi, xLo, {k0_hi}, {k0_lo})",
+        f"  local v0Hi, v0Lo = shared_mix(xHi, xLo, {k0_hi}, {num_lit(k0_lo, mask)})",
         "  local r11Hi, r11Lo = shr64(v0Hi, v0Lo, 2048, 2097152)",
         "  local x1Hi, x1Lo = xor64(v0Hi, v0Lo, r11Hi, r11Lo)",
         f"  local v1Hi, v1Lo = add64(x1Hi, x1Lo, {k1_hi}, {k1_lo})",
@@ -139,7 +154,7 @@ def emit_fn(i: int, edit: str, num_funcs: int) -> list[str]:
     ]
 
 
-def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) -> str:
+def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str, seed: int = 0) -> str:
     mix_hi, mix_lo = split_u64(0xBF58476D1CE4E5B9 if edit == "shared" else 0x9E3779B97F4A7C15)
     lines = [
         "local M = {}",
@@ -168,7 +183,7 @@ def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) 
         "",
     ]
     for i in func_ids:
-        lines.extend(emit_fn(i, edit, num_funcs))
+        lines.extend(emit_fn(i, edit, num_funcs, seed))
         lines.append("")
     if edit == "bad" and num_modules == 1:
         lines.append("local __bad_edit_syntax_error = (1 +")
@@ -178,7 +193,7 @@ def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) 
     return "\n".join(lines)
 
 
-def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: int, edit: str) -> str:
+def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: int, edit: str, seed: int = 0) -> str:
     lines = [
         "local mod_0 = require(\"mod_0\")",
         "local shared_mix = mod_0.shared_mix",
@@ -190,7 +205,7 @@ def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: i
         "",
     ]
     for i in func_ids:
-        lines.extend(emit_fn(i, edit, num_funcs))
+        lines.extend(emit_fn(i, edit, num_funcs, seed))
         lines.append("")
     if not func_ids:
         lines.append(f"M.mod_{mod_idx}_marker = 1")
@@ -267,8 +282,10 @@ def main() -> None:
     parser.add_argument("--modules", type=int, required=True, help="Number of modules M")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory")
     parser.add_argument("--edit", choices=("none", "leaf", "shared", "bad"), default="none")
+    parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     num_funcs = max(1, args.funcs)
     num_modules = max(1, args.modules)
     out_dir = args.out_dir.resolve()
@@ -281,9 +298,9 @@ def main() -> None:
     for m_idx in range(num_modules):
         path = out_dir / f"mod_{m_idx}.lua"
         if m_idx == 0:
-            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit)
+            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit, seed)
         else:
-            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit)
+            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit, seed)
         write_if_changed(path, content)
         sources.append(path)
         total_loc += sum(1 for ln in content.splitlines() if ln.strip())

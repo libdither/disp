@@ -5,9 +5,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 U64_MASK = (1 << 64) - 1
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & U64_MASK
+    return ((x ^ (x >> 29)) & 0x7FFFFFFF) or 1
+
+
+def int_lit(val: int, mask: int) -> str:
+    if not mask:
+        return str(val)
+    return f"({val ^ mask} ^ {mask})"
 
 
 def write_if_changed(path: Path, content: str) -> None:
@@ -35,9 +49,11 @@ def partition_funcs(num_funcs: int, num_modules: int) -> list[list[int]]:
     return buckets
 
 
-def emit_rec_and_lift(i: int, edit: str, num_funcs: int) -> list[str]:
+def emit_rec_and_lift(i: int, edit: str, num_funcs: int, seed: int = 0) -> list[str]:
     extra = 1 if (edit == "leaf" and i == num_funcs - 1) else 0
+    mask = seed_mask(seed, i)
     k = (i * 17 + 3 + extra) & U64_MASK
+    k_expr = int_lit(k, mask)
     lines = [
         f"class Rec_{i}:",
         '    __slots__ = ("inner",)',
@@ -48,17 +64,17 @@ def emit_rec_and_lift(i: int, edit: str, num_funcs: int) -> list[str]:
         lines.extend([
             "def lift_0(seed: int) -> Rec_0:",
             "    base0 = NodeBase(seed, (seed ^ 0x5555555555555555) & M64)",
-            f"    return Rec_0(combine(base0, {k}))",
+            f"    return Rec_0(combine(base0, {k_expr}))",
         ])
     else:
         lines.extend([
             f"def lift_{i}(prev) -> Rec_{i}:",
-            f"    return Rec_{i}(combine(prev.inner, {k}))",
+            f"    return Rec_{i}(combine(prev.inner, {k_expr}))",
         ])
     return lines
 
 
-def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) -> str:
+def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str, seed: int = 0) -> str:
     combine_c = "0xbf58476d1ce4e5b9" if edit == "shared" else "0x9e3779b97f4a7c15"
     lines = [
         "M64 = 0xFFFFFFFFFFFFFFFF",
@@ -77,7 +93,7 @@ def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) 
         "",
     ]
     for i in func_ids:
-        lines.extend(emit_rec_and_lift(i, edit, num_funcs))
+        lines.extend(emit_rec_and_lift(i, edit, num_funcs, seed))
         lines.append("")
     if edit == "bad" and num_modules == 1:
         lines.append("__bad_edit_syntax_error = (1 +")
@@ -85,10 +101,10 @@ def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) 
     return "\n".join(lines)
 
 
-def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: int, edit: str) -> str:
+def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: int, edit: str, seed: int = 0) -> str:
     lines = ["from mod_0 import M64, NodeBase, combine", ""]
     for i in func_ids:
-        lines.extend(emit_rec_and_lift(i, edit, num_funcs))
+        lines.extend(emit_rec_and_lift(i, edit, num_funcs, seed))
         lines.append("")
     if not func_ids:
         lines.append(f"MOD_{mod_idx}_MARKER = 1")
@@ -142,8 +158,10 @@ def main() -> None:
     parser.add_argument("--modules", type=int, required=True, help="Number of modules M")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory")
     parser.add_argument("--edit", choices=("none", "leaf", "shared", "bad"), default="none")
+    parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     num_funcs = max(1, args.funcs)
     num_modules = max(1, args.modules)
     out_dir = args.out_dir.resolve()
@@ -156,9 +174,9 @@ def main() -> None:
     for m_idx in range(num_modules):
         path = out_dir / f"mod_{m_idx}.py"
         if m_idx == 0:
-            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit)
+            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit, seed)
         else:
-            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit)
+            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit, seed)
         write_if_changed(path, content)
         sources.append(path)
         total_loc += sum(1 for ln in content.splitlines() if ln.strip())

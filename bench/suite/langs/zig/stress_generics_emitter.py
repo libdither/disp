@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 M64 = 0xFFFFFFFFFFFFFFFF
@@ -14,13 +15,27 @@ SALT_MUL = 0x9E3779B97F4A7C15
 SALT_ADD = 0xBF58476D1CE4E5B9
 
 
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def u64_hex_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"0x{v:016x}"
+    return f"(@as(u64, 0x{v ^ mask:016x}) ^ @as(u64, 0x{mask:016x}))"
+
+
 def write_if_changed(path: Path, content: str) -> None:
     if path.exists() and path.read_text(encoding="utf-8") == content:
         return
     path.write_text(content, encoding="utf-8")
 
 
-def emit_mod(m: int, lo: int, hi: int, n_funcs: int, edit: str, is_last: bool) -> str:
+def emit_mod(m: int, lo: int, hi: int, n_funcs: int, edit: str, is_last: bool, seed: int = 0) -> str:
     lines: list[str] = []
     if m == 0:
         c = STEP_C_SHARED if edit == "shared" else STEP_C_NORMAL
@@ -42,11 +57,12 @@ def emit_mod(m: int, lo: int, hi: int, n_funcs: int, edit: str, is_last: bool) -
             ])
         else:
             extra = 1 if (edit == "leaf" and i == n_funcs - 1) else 0
+            mask = seed_mask(seed, i)
             salt = (i * SALT_MUL + SALT_ADD + extra) & M64
             lines.extend([
                 f"pub const Tag_{i} = struct {{",
                 "    pub fn salt() u64 {",
-                f"        return 0x{salt:016x};",
+                f"        return {u64_hex_lit(salt, mask)};",
                 "    }",
                 "};",
                 "",
@@ -105,8 +121,10 @@ def main() -> None:
     parser.add_argument("--modules", type=int, default=4)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n_funcs = max(1, args.funcs)
     n_mods = max(1, args.modules)
     out_dir = args.out_dir.resolve()
@@ -127,7 +145,7 @@ def main() -> None:
         lo = (m * n_funcs) // n_mods
         hi = ((m + 1) * n_funcs) // n_mods
         mod_path = out_dir / f"mod_{m}.zig"
-        content = emit_mod(m, lo, hi, n_funcs, args.edit, is_last=(m == n_mods - 1))
+        content = emit_mod(m, lo, hi, n_funcs, args.edit, is_last=(m == n_mods - 1), seed=seed)
         write_if_changed(mod_path, content)
         sources.append(str(mod_path))
         texts.append(content)

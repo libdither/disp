@@ -1,8 +1,9 @@
 #!/usr/bin/env python
-from stress_common import emit
+# Supports --seed / DISP_STRESS_SEED via stress_common.emit.
+from stress_common import emit, seed_mask, u64_lit
 
 
-def module(j, indices, shared, leaf, bad):
+def module(j, indices, shared, leaf, bad, seed=0):
     code = [f"module Mod{j}", ""]
     if j == 0:
         c = "0xbf58476d1ce4e5b9" if shared else "0x9e3779b97f4a7c15"
@@ -22,7 +23,8 @@ let combine (x: NodeBase) k =
             prev = f"Mod{j-1}.{prev}"
         x = "{ A = p; B = p ^^^ 0x5555555555555555UL }" if i == 0 else "p.Inner"
         code.append(f"type Rec_{i} = {{ Inner: NodeBase }}")
-        code.append(f"let lift_{i} (p: {prev}) : Rec_{i} = {{ Inner = combine {x} {17*i+3+(i == leaf)}UL }}")
+        k0 = u64_lit(17 * i + 3 + (i == leaf), seed_mask(seed, i))
+        code.append(f"let lift_{i} (p: {prev}) : Rec_{i} = {{ Inner = combine {x} {k0} }}")
     if bad:
         code.append("type Other = { Inner: NodeBase }\nlet broken (x: Rec_0) : Other = x")
     if indices:

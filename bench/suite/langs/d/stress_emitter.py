@@ -5,9 +5,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 M64 = 0xFFFFFFFFFFFFFFFF
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return f"{v}UL"
+    return f"(0x{v ^ mask:016x}UL ^ 0x{mask:016x}UL)"
 
 
 def write_if_changed(path: Path, content: str) -> bool:
@@ -31,8 +46,10 @@ def main() -> int:
     ap.add_argument("--modules", type=int, default=4)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n = max(1, args.funcs)
     m = max(1, args.modules)
     out_dir = Path(args.out_dir).resolve()
@@ -71,13 +88,14 @@ def main() -> int:
 
         for i in range(start, end):
             extra = 1 if (args.edit == "leaf" and i == n - 1) else 0
+            mask = seed_mask(seed, i)
             k0 = (i * 17 + 3 + extra) & M64
             k1 = (i * 31 + 7) & M64
             k2 = (i * 13 + 5) & M64
             k3 = (i * 29 + 11) & M64
             lines.extend([
                 f"ulong fn_{i}(ulong x) @safe pure nothrow @nogc {{",
-                f"    ulong v0 = shared_mix(x, {k0}UL);",
+                f"    ulong v0 = shared_mix(x, {u64_lit(k0, mask)});",
                 f"    ulong v1 = (v0 ^ (v0 >> 11)) + {k1}UL;",
                 "    ulong v2;",
                 "    if ((v1 & 1UL) == 0UL) {",

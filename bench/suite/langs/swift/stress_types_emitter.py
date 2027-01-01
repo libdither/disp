@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Emit Swift scale_types sources."""
+"""Emit Swift scale_types sources (supports --seed / DISP_STRESS_SEED)."""
 
-from stress_emitter import emit
+from stress_emitter import emit, u64_lit
 
 
 def shared(changed):
@@ -15,11 +15,11 @@ func combine(_ x: NodeBase, _ k: UInt64) -> NodeBase {{
 """
 
 
-def declaration(i, edit):
+def declaration(i, edit, mask=0):
     k = i * 17 + 3 + (edit == "leaf")
     arg = f"Rec_{i - 1}" if i else "UInt64"
     base = "prev.inner" if i else "NodeBase(a: prev, b: prev ^ 0x5555555555555555)"
-    value = "prev" if edit == "bad" else f"Rec_{i}(inner: combine({base}, {k}))"
+    value = "prev" if edit == "bad" else f"Rec_{i}(inner: combine({base}, {u64_lit(k, mask)}))"
     return f"""struct Rec_{i} {{ let inner: NodeBase }}
 func lift_{i}(_ prev: {arg}) -> Rec_{i} {{ {value} }}
 """

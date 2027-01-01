@@ -1,8 +1,9 @@
 #!/usr/bin/env python
-from stress_common import emit
+# Supports --seed / DISP_STRESS_SEED via stress_common.emit.
+from stress_common import emit, seed_mask, u64_lit
 
 
-def module(j, indices, shared, leaf, bad):
+def module(j, indices, shared, leaf, bad, seed=0):
     code = [f"object Mod{j} {{"]
     if j == 0:
         c = "0xbf58476d1ce4e5b9" if shared else "0x9e3779b97f4a7c15"
@@ -19,7 +20,8 @@ def module(j, indices, shared, leaf, bad):
         prev = first if i == indices.start else f"Rec_{i-1}"
         x = "Mod0.NodeBase(p, p xor 0x5555555555555555uL)" if i == 0 else "p.inner"
         code.append(f"    class Rec_{i}(val inner: Mod0.NodeBase)")
-        code.append(f"    fun lift_{i}(p: {prev}) = Rec_{i}(Mod0.combine({x}, {17*i+3+(i == leaf)}uL))")
+        k0 = u64_lit(17 * i + 3 + (i == leaf), seed_mask(seed, i))
+        code.append(f"    fun lift_{i}(p: {prev}) = Rec_{i}(Mod0.combine({x}, {k0}))")
     if indices:
         code.append(f"    fun run(prev: {first}, initial: ULong): Pair<Rec_{indices.stop-1}, ULong> {{")
         code.append("        var acc = initial")

@@ -5,9 +5,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 U64_MASK = (1 << 64) - 1
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & U64_MASK
+    return ((x ^ (x >> 29)) & U64_MASK) or 1
+
+
+def bigint_hex_lit(val: int, mask: int) -> str:
+    v = val & U64_MASK
+    if not mask:
+        return f"0x{v:x}n"
+    return f"(0x{v ^ mask:016x}n ^ 0x{mask:016x}n)"
 
 
 def write_if_changed(path: Path, content: str) -> None:
@@ -35,19 +50,20 @@ def partition_funcs(num_funcs: int, num_modules: int) -> list[list[int]]:
     return buckets
 
 
-def emit_tag(i: int, edit: str, num_funcs: int) -> list[str]:
+def emit_tag(i: int, edit: str, num_funcs: int, seed: int = 0) -> list[str]:
     extra = 1 if (edit == "leaf" and i == num_funcs - 1) else 0
+    mask = seed_mask(seed, i)
     salt = (i * 0x9E3779B97F4A7C15 + 0xBF58476D1CE4E5B9 + extra) & U64_MASK
     return [
         f"export class Tag_{i} {{",
         "  static salt() {",
-        f"    return 0x{salt:x}n;",
+        f"    return {bigint_hex_lit(salt, mask)};",
         "  }",
         "}",
     ]
 
 
-def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) -> str:
+def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str, seed: int = 0) -> str:
     step_c = "0x2545f4914f6cdd1dn" if edit == "shared" else "0x94d049bb133111ebn"
     lines = [
         f"const STEP_C = {step_c};",
@@ -61,7 +77,7 @@ def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) 
         "",
     ]
     for i in func_ids:
-        lines.extend(emit_tag(i, edit, num_funcs))
+        lines.extend(emit_tag(i, edit, num_funcs, seed))
         lines.append("")
     if edit == "bad" and num_modules == 1:
         lines.append("export const __bad_edit_syntax_error = (1 + ;")
@@ -69,10 +85,10 @@ def emit_mod0(func_ids: list[int], num_funcs: int, num_modules: int, edit: str) 
     return "\n".join(lines)
 
 
-def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: int, edit: str) -> str:
+def emit_mod_k(mod_idx: int, num_modules: int, func_ids: list[int], num_funcs: int, edit: str, seed: int = 0) -> str:
     lines: list[str] = []
     for i in func_ids:
-        lines.extend(emit_tag(i, edit, num_funcs))
+        lines.extend(emit_tag(i, edit, num_funcs, seed))
         lines.append("")
     if not func_ids:
         lines.append(f"export const mod_{mod_idx}_marker = 1n;")
@@ -120,8 +136,10 @@ def main() -> None:
     parser.add_argument("--modules", type=int, required=True, help="Number of modules M")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory")
     parser.add_argument("--edit", choices=("none", "leaf", "shared", "bad"), default="none")
+    parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     num_funcs = max(1, args.funcs)
     num_modules = max(1, args.modules)
     out_dir = args.out_dir.resolve()
@@ -134,9 +152,9 @@ def main() -> None:
     for m_idx in range(num_modules):
         path = out_dir / f"mod_{m_idx}.mjs"
         if m_idx == 0:
-            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit)
+            content = emit_mod0(buckets[0], num_funcs, num_modules, args.edit, seed)
         else:
-            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit)
+            content = emit_mod_k(m_idx, num_modules, buckets[m_idx], num_funcs, args.edit, seed)
         write_if_changed(path, content)
         sources.append(path)
         total_loc += sum(1 for ln in content.splitlines() if ln.strip())

@@ -1,6 +1,23 @@
 import argparse
 import json
+import os
 from pathlib import Path
+
+M64 = 0xFFFFFFFFFFFFFFFF
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def u64_lit(val: int, mask: int, hex_format: bool = False) -> str:
+    v = val & M64
+    if not mask:
+        return f"uint(z'{v:x}',8)" if hex_format else f"{v}u_8"
+    return f"ieor(uint(z'{v ^ mask:016x}',8),uint(z'{mask:016x}',8))"
 
 
 def emit(kind="funcs"):
@@ -9,11 +26,13 @@ def emit(kind="funcs"):
     parser.add_argument("--modules", type=int, default=4)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n, m = max(1, args.funcs), max(1, args.modules)
     out = args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    files = generate(kind, n, m, args.edit)
+    files = generate(kind, n, m, args.edit, seed)
     for name, text in files.items():
         path = out / name
         if not path.exists() or path.read_text() != text:
@@ -26,7 +45,7 @@ def emit(kind="funcs"):
     }))
 
 
-def generate(kind, n, m, edit):
+def generate(kind, n, m, edit, seed=0):
     c = 0xbf58476d1ce4e5b9 if edit == "shared" else 0x9e3779b97f4a7c15
     if kind == "generics":
         c = 0x2545f4914f6cdd1d if edit == "shared" else 0x94d049bb133111eb
@@ -82,7 +101,8 @@ def generate(kind, n, m, edit):
         for i in range(lo, hi):
             bad = edit == "bad" and i == n-1
             extra = int(edit == "leaf" and i == n-1)
-            k = f"{17*i+3+extra}u_8"
+            mask = seed_mask(seed, i)
+            k = u64_lit(17*i+3+extra, mask)
             if kind == "types":
                 previous = mod
                 lines.append(f"  type :: rec_{i}\n    type(base) :: inner\n  end type")
@@ -104,7 +124,7 @@ def generate(kind, n, m, edit):
                 salt = (i*0x9e3779b97f4a7c15 + 0xbf58476d1ce4e5b9 + extra) % 2**64
                 field = "missing" if bad else "salt"
                 lines.append(f"""  type :: tag_{i}
-    unsigned(8) :: {field} = uint(z'{salt:x}',8)
+    unsigned(8) :: {field} = {u64_lit(salt, mask, hex_format=True)}
   end type
   interface step
     module procedure step_{i}

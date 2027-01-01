@@ -3,7 +3,24 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+M64 = 0xFFFFFFFFFFFFFFFF
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def u64_lit(val: int, mask: int, hex_format: bool = False) -> str:
+    v = val & M64
+    if not mask:
+        return f"0x{v:x}" if hex_format else str(v)
+    return f"(UInt64(0x{v ^ mask:016x}) ^ UInt64(0x{mask:016x}))"
 
 
 def emit(shared, declaration, call, *, types=False):
@@ -12,7 +29,9 @@ def emit(shared, declaration, call, *, types=False):
     parser.add_argument("--modules", type=int, required=True)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--edit", choices=("none", "leaf", "shared", "bad"), default="none")
+    parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n, modules = max(1, args.funcs), max(1, args.modules)
     root = args.out_dir.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -25,7 +44,7 @@ def emit(shared, declaration, call, *, types=False):
         lines = [shared(args.edit == "shared")] if m == 0 else []
         for i in range(lo, hi):
             edit = args.edit if i == n - 1 else "none"
-            lines.append(declaration(i, edit))
+            lines.append(declaration(i, edit, seed_mask(seed, i)))
             main.append(call(i))
         files[root / f"mod_{m}.swift"] = "\n".join(lines)
     main.append('print(("0000000000000000" + String(acc, radix: 16)).suffix(16))')
@@ -48,9 +67,9 @@ def shared(changed):
 """
 
 
-def declaration(i, edit):
+def declaration(i, edit, mask=0):
     k = i * 17 + 3 + (edit == "leaf")
-    arg = '"bad"' if edit == "bad" else str(k)
+    arg = '"bad"' if edit == "bad" else u64_lit(k, mask)
     return f"""func fn_{i}(_ x: UInt64) -> UInt64 {{
     let v0 = sharedMix(x, {arg})
     let v1 = (v0 ^ (v0 >> 11)) &+ {i * 31 + 7}

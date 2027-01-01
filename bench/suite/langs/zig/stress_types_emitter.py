@@ -5,11 +5,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 M64 = 0xFFFFFFFFFFFFFFFF
 COMBINE_C_NORMAL = 0x9E3779B97F4A7C15
 COMBINE_C_SHARED = 0xBF58476D1CE4E5B9
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def u64_lit(val: int, mask: int) -> str:
+    v = val & M64
+    if not mask:
+        return str(v)
+    return f"(@as(u64, 0x{v ^ mask:016x}) ^ @as(u64, 0x{mask:016x}))"
 
 
 def write_if_changed(path: Path, content: str) -> None:
@@ -26,6 +41,7 @@ def emit_mod(
     owner_mod: list[int],
     edit: str,
     is_last: bool,
+    seed: int = 0,
 ) -> str:
     lines: list[str] = []
     if m == 0:
@@ -59,7 +75,9 @@ def emit_mod(
 
     for i in range(lo, hi):
         extra = 1 if (edit == "leaf" and i == n_funcs - 1) else 0
+        mask = seed_mask(seed, i)
         k = (i * 17 + 3 + extra) & M64
+        k_expr = u64_lit(k, mask)
         is_bad = is_last and edit == "bad" and i == n_funcs - 1
         lines.extend([
             f"pub const Rec_{i} = struct {{",
@@ -76,18 +94,18 @@ def emit_mod(
             lines.append("pub fn lift_0(seed: u64) Rec_0 {")
             lines.append(f"    const base0: {node_ty} = .{{ .a = seed, .b = seed ^ 0x5555555555555555 }};")
             if is_bad:
-                lines.append(f"    return WrongRec{{ .inner = {combine_fn}(base0, {k}) }};")
+                lines.append(f"    return WrongRec{{ .inner = {combine_fn}(base0, {k_expr}) }};")
             else:
-                lines.append(f"    return .{{ .inner = {combine_fn}(base0, {k}) }};")
+                lines.append(f"    return .{{ .inner = {combine_fn}(base0, {k_expr}) }};")
             lines.extend(["}", ""])
         else:
             prev_m = owner_mod[i - 1]
             prev_ty = f"Rec_{i - 1}" if prev_m == m else f"mod_{prev_m}.Rec_{i - 1}"
             lines.append(f"pub fn lift_{i}(prev: {prev_ty}) Rec_{i} {{")
             if is_bad:
-                lines.append(f"    return WrongRec{{ .inner = {combine_fn}(prev.inner, {k}) }};")
+                lines.append(f"    return WrongRec{{ .inner = {combine_fn}(prev.inner, {k_expr}) }};")
             else:
-                lines.append(f"    return .{{ .inner = {combine_fn}(prev.inner, {k}) }};")
+                lines.append(f"    return .{{ .inner = {combine_fn}(prev.inner, {k_expr}) }};")
             lines.extend(["}", ""])
 
     return "\n".join(lines)
@@ -145,8 +163,10 @@ def main() -> None:
     parser.add_argument("--modules", type=int, default=4)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n_funcs = max(1, args.funcs)
     n_mods = max(1, args.modules)
     out_dir = args.out_dir.resolve()
@@ -174,7 +194,7 @@ def main() -> None:
         lo = (m * n_funcs) // n_mods
         hi = ((m + 1) * n_funcs) // n_mods
         mod_path = out_dir / f"mod_{m}.zig"
-        content = emit_mod(m, lo, hi, n_funcs, owner_mod, args.edit, is_last=(m == n_mods - 1))
+        content = emit_mod(m, lo, hi, n_funcs, owner_mod, args.edit, is_last=(m == n_mods - 1), seed=seed)
         write_if_changed(mod_path, content)
         sources.append(str(mod_path))
         texts.append(content)

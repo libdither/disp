@@ -5,9 +5,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 M64 = 0xFFFFFFFFFFFFFFFF
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & 0x7FFFFFFF) or 1
+
+
+def int_lit(val: int, mask: int) -> str:
+    if not mask:
+        return str(val)
+    return f"{val + mask} - {mask}"
 
 BIT_FFI = """@external(erlang, "erlang", "band")
 fn band(a: Int, b: Int) -> Int
@@ -50,6 +64,7 @@ def render_module(
     n: int,
     m: int,
     edit: str,
+    seed: int = 0,
 ) -> str:
     lines: list[str] = []
     needed_mods: set[int] = set()
@@ -84,12 +99,13 @@ pub fn combine(x: NodeBase, k: Int) -> NodeBase {{
     for i in range(start, end):
         lines.append(f"pub type Rec{i} {{\n  Rec{i}(inner: {nb_ty})\n}}\n")
         extra = 1 if (edit == "leaf" and i == n - 1) else 0
+        mask = seed_mask(seed, i)
         if i == 0:
             k0 = (3 + extra) & M64
             lines.append(
                 f"""pub fn lift_0(seed: Int) -> Rec0 {{
   let base0 = NodeBase(a: seed, b: bxor(seed, 0x5555555555555555))
-  Rec0(inner: {comb_fn}(base0, {k0}))
+  Rec0(inner: {comb_fn}(base0, {int_lit(k0, mask)}))
 }}
 """
             )
@@ -99,7 +115,7 @@ pub fn combine(x: NodeBase, k: Int) -> NodeBase {{
             prev_ty = f"Rec{i - 1}" if prev_m == j else f"mod_{prev_m}.Rec{i - 1}"
             lines.append(
                 f"""pub fn lift_{i}(prev: {prev_ty}) -> Rec{i} {{
-  Rec{i}(inner: {comb_fn}(prev.inner, {ki}))
+  Rec{i}(inner: {comb_fn}(prev.inner, {int_lit(ki, mask)}))
 }}
 """
             )
@@ -195,8 +211,10 @@ def main() -> int:
     ap.add_argument("--modules", type=int, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    ap.add_argument("--seed", type=int, default=None)
     args = ap.parse_args()
 
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n, m = max(1, args.funcs), max(1, args.modules)
     root = args.out_dir.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -218,7 +236,7 @@ def main() -> int:
         loc += len(text.splitlines())
 
     for j, (s, e) in enumerate(ranges):
-        text = render_module(j, s, e, owner, n, m, args.edit)
+        text = render_module(j, s, e, owner, n, m, args.edit, seed)
         emit_file(f"mod_{j}", text)
 
     emit_file("main", render_main(ranges, owner, n))

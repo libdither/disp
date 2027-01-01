@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Emit Nim scale_generics sources."""
+"""Emit Nim scale_generics sources (supports --seed / DISP_STRESS_SEED)."""
 
-from stress_emitter import emit
+from stress_emitter import emit, u64_lit
 
 
 def shared(changed):
@@ -15,9 +15,9 @@ def shared(changed):
 """
 
 
-def declaration(i, edit):
+def declaration(i, edit, mask=0):
     salt = (i * 0x9E3779B97F4A7C15 + 0xBF58476D1CE4E5B9 + (edit == "leaf")) % (1 << 64)
-    value = '"bad"' if edit == "bad" else f"0x{salt:x}'u64"
+    value = '"bad"' if edit == "bad" else u64_lit(salt, mask, hex_format=True)
     return f"""type Tag_{i}* = object
 proc salt*(t: typedesc[Tag_{i}]): uint64 = {value}
 """

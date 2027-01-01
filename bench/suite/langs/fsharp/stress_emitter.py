@@ -1,8 +1,9 @@
 #!/usr/bin/env python
-from stress_common import emit, main_source
+# Supports --seed / DISP_STRESS_SEED via stress_common.emit.
+from stress_common import emit, main_source, seed_mask, u64_lit
 
 
-def module(j, indices, shared, leaf, bad):
+def module(j, indices, shared, leaf, bad, seed=0):
     code = [f"module Mod{j}", ""]
     if j == 0:
         c = "0xbf58476d1ce4e5b9" if shared else "0x9e3779b97f4a7c15"
@@ -14,8 +15,9 @@ def module(j, indices, shared, leaf, bad):
     else:
         code.append("open Mod0")
     for i in indices:
+        k0 = u64_lit(17 * i + 3 + (i == leaf), seed_mask(seed, i))
         code.append(f"""let fn_{i} x =
-    let a = mix x {17*i+3+(i == leaf)}UL
+    let a = mix x {k0}
     let b = (a ^^^ (a >>> 11)) + {31*i+7}UL
     let c =
         if (b &&& 1UL) = 0UL then (b + {13*i+5}UL) ^^^ (b <<< 5)

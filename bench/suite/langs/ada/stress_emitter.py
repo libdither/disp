@@ -4,17 +4,36 @@ import os
 from pathlib import Path
 
 
+M64 = 0xFFFFFFFFFFFFFFFF
+
+
+def seed_mask(seed: int, idx: int) -> int:
+    if not seed:
+        return 0
+    x = ((seed * 0x9E3779B97F4A7C15) ^ ((idx + 1) * 0x517CC1B727220A95)) & M64
+    return ((x ^ (x >> 29)) & M64) or 1
+
+
+def u64_lit(val: int, mask: int, type_name: str = "Unsigned_64", hex_format: bool = False) -> str:
+    v = val & M64
+    if not mask:
+        return f"16#{v:x}#" if hex_format else str(v)
+    return f"({type_name}'(16#{v ^ mask:016x}#) xor 16#{mask:016x}#)"
+
+
 def emit(kind="funcs"):
     parser = argparse.ArgumentParser()
     parser.add_argument("--funcs", type=int, required=True)
     parser.add_argument("--modules", type=int, default=4)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--edit", choices=["none", "leaf", "shared", "bad"], default="none")
+    parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
+    seed = args.seed if args.seed is not None else int(os.environ.get("DISP_STRESS_SEED", "0") or "0")
     n, m = max(1, args.funcs), max(1, args.modules)
     out = args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    files = generate(kind, n, m, args.edit)
+    files = generate(kind, n, m, args.edit, seed)
     for name, text in files.items():
         path = out / name
         if path.exists() and path.read_text() == text:
@@ -32,7 +51,7 @@ def emit(kind="funcs"):
     }))
 
 
-def generate(kind, n, m, edit):
+def generate(kind, n, m, edit, seed=0):
     c = 0xbf58476d1ce4e5b9 if edit == "shared" else 0x9e3779b97f4a7c15
     if kind == "generics":
         c = 0x2545f4914f6cdd1d if edit == "shared" else 0x94d049bb133111eb
@@ -86,12 +105,13 @@ def generate(kind, n, m, edit):
         for i in range(lo, hi):
             bad = edit == "bad" and i == n-1
             extra = int(edit == "leaf" and i == n-1)
+            mask = seed_mask(seed, i)
             k = 17*i+3+extra
             if kind == "types":
                 previous = mod
                 arg = f"Rec_{i-1}" if i else "Unsigned_64"
                 val = "X.Inner" if i else "(X, X xor 16#5555555555555555#)"
-                result = f"Combine ({val}, {k})"
+                result = f"Combine ({val}, {u64_lit(k, mask)})"
                 if not bad:
                     result = f"(Inner => {result})"
                 lines.append(f"""   type Rec_{i} is record
@@ -104,14 +124,14 @@ def generate(kind, n, m, edit):
                 continue
             if kind == "generics":
                 salt = (i*0x9e3779b97f4a7c15 + 0xbf58476d1ce4e5b9 + extra) % 2**64
-                value = "False" if bad else f"16#{salt:x}#"
+                value = "False" if bad else u64_lit(salt, mask, type_name=f"Tag_{i}", hex_format=True)
                 lines.append(f"""   type Tag_{i} is new Unsigned_64;
    package Step_{i} is new Step (Tag_{i}, {value});""")
                 call = f"Step_{i}.Apply (Acc)"
             else:
                 lines.append(f"""   function Fn_{i} (X : Unsigned_64) return Unsigned_64 is
      (declare
-         V : constant Unsigned_64 := Shared_Mix (X, {'False' if bad else k});
+         V : constant Unsigned_64 := Shared_Mix (X, {'False' if bad else u64_lit(k, mask)});
          A : constant Unsigned_64 := (V xor Shift_Right (V, 11)) + {31*i+7};
          B : constant Unsigned_64 :=
            (if (A and 1) = 0 then (A + {13*i+5}) xor Shift_Left (A, 5)
