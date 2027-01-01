@@ -95,11 +95,11 @@ visible : Nat -> Nat := {{n}} => hidden(n)
     resolve(target, error="kernel verification failed: bad")
     assert not (typed / "active").exists() and (typed / "seen").read_text() == seen
 
-    train = "--train-target=lib/parser.disp:p_err"
+    train = "--train-target=lib/data/parser.disp:p_err"
     valid = "--validation-target=lib/raw_util.disp:raw_len"
     hold = ["--heldout-target=lib/nat.disp:Nat.dist", "--heldout-target=lib/nat.disp:Nat.dbl"]
     alias = tmp / "renamed.disp"
-    alias.write_bytes((ROOT / "lib/parser.disp").read_bytes().replace(b'p_err', b'renamed_problem')
+    alias.write_bytes((ROOT / "lib/data/parser.disp").read_bytes().replace(b'p_err', b'renamed_problem')
                       .replace(b'use raw "', f'use raw "{ROOT}/lib/'.encode()).replace(b'use "', f'use "{ROOT}/lib/'.encode()))
     opt(train, valid, f"--heldout-target={alias}:renamed_problem", hold[1], error="reused problem")
     assert not (store / "seen").exists()

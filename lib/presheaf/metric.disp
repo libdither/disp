@@ -11,7 +11,7 @@
 //     (output at precision `k` depends ONLY on input up to precision `k`!)
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "trees.disp"
 
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }

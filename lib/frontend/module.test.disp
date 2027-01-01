@@ -144,5 +144,5 @@ test art_rec_meta(diam_done.snd) = [(diam_tag, "v2"), (diam_tag, "v1")]
 
 // The theorem of a `keeps` law is exactly the library's `Keeps(A, B, R, S, f)`.
 let module := use raw "module.disp"
-let law_lib := use "../keeps.disp"
+let law_lib := use "../meta/keeps.disp"
 test module.law_of(["A"], ["R", "S"])("f") = law_lib.Keeps("A", "B", "R", "S", "f")

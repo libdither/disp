@@ -34,10 +34,10 @@
       <tr>
         <td><strong>Resources, worlds &amp; equality</strong></td>
         <td>
-          <code>lib/resources.disp</code> (bounded-cost and pre/post stateful protocols),
-          <code>lib/worlds.disp</code> (decidable equality &amp; finite types),
-          <code>lib/guarded.disp</code> (guarded recursion), and <code>lib/eq.disp</code> /
-          <code>lib/cubical.disp</code> / <code>lib/logics/cubical.disp</code> (Leibniz
+          <code>lib/meta/resources.disp</code> (bounded-cost and pre/post stateful protocols),
+          <code>lib/hott/worlds.disp</code> (decidable equality &amp; finite types),
+          <code>lib/meta/guarded.disp</code> (guarded recursion), and <code>lib/eq.disp</code> /
+          <code>lib/hott/cubical.disp</code> / <code>lib/logics/cubical.disp</code> (Leibniz
           <code>Id</code>, observational <code>ObsPath</code> / <code>PathFn</code>, setoids,
           <code>Equiv</code>/<code>coe</code>, and two-point <code>PathI</code> over
           <code>Interval := Bool</code>), all verified directly by <code>core/kernel.disp</code>.
@@ -86,7 +86,7 @@
   <Deep title="Bonus: refutation, CEGIS search, and why soundness is anchored externally">
     <p>
       Before proving an optimization equivalent, you can also <em>search</em> for counterexamples
-      over every binary tree (<code>lib/claim.disp</code>, <code>lib/trees.disp</code>; design notes
+      over every binary tree (<code>lib/meta/claim.disp</code>, <code>lib/data/trees.disp</code>; design notes
       in <a href="https://github.com/libdither/disp/blob/main/research/CLAIMS_OVER_TREES.md" target="_blank" rel="noopener">CLAIMS_OVER_TREES.md</a>,
       full walkthrough in <a href="https://github.com/libdither/disp/blob/main/GRADUAL.disp" target="_blank" rel="noopener">GRADUAL.disp</a>).
       All four modules support checked <code>open use</code> as well as fast raw bootstrap imports; this

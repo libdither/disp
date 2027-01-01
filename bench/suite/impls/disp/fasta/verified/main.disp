@@ -1,7 +1,7 @@
 // Entrypoint for kernel-verified CLBG `fasta` (zero `raw`).
 open use "lib/surface.disp"
 open use "lib/io.disp"
-open use "lib/bytes.disp"
+open use "lib/data/bytes.disp"
 open use "./impl.disp"
 
 let eff_bind := IO.bind

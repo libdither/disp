@@ -17,7 +17,7 @@ raw open use raw "option.disp"
 raw open use raw "raw_util.disp"
 raw open use raw "search/eff.disp"
 raw open use raw "wasm/u64.disp"
-raw open use raw "buf.disp"
+raw open use raw "data/buf.disp"
 
 /// Cross-platform algebraic IO effect type family (backed by `Eff` free-monad trees).
 IO : Type_0 -> Type_0 := {A} => Eff(A)

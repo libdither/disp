@@ -1,0 +1,347 @@
+// ============================================================================
+// Lawful Circle 1-Groupoid `S1Gpd` (`B Z`) (`lib/groupoid_s1.disp`)
+// Verified directly by `core/kernel.disp` (zero axioms).
+// ============================================================================
+// Classifying-space 1-groupoid `B Z` (`S1Gpd`) over canonical `IntC`:
+//   - All 5 groupoid laws (`S1Gpd.lawful : Gpd.Laws(S1Gpd.g, S1Gpd.ops)`)
+//   - Lawful functorial eliminator `S1Gpd.elim`, `elim_lawful`, `elim_loop_beta`, `word_agree`
+//   - Circle principles: `transport` + `transport_comp`, fixed-point section `ind`,
+//     and universal-cover `encode` / `decode_word` roundtrip theorems.
+open use "../surface.disp"
+open use "../base.disp"
+open use "../eq.disp"
+open use "../data/int_c.disp"
+open use "groupoid.disp"
+
+let elab_settings := cons(("seed_depth", 12), elab_settings)
+
+impl S1Gpd {
+	/// All 5 groupoid laws verified for `S1` (`B Z`: `Unit`, `IntC`, `Zero`, `z_neg`, `z_add`)
+	lawful : Gpd.Laws(Unit, {_x, _y} => IntC, {_x} => IntC.Zero, {_x, _y} => IntC.z_neg, {_x, _y, _z} => IntC.z_add) := (
+		{k, dir} =>
+			if (k) { if (dir) { {_x, _y, p} => IntC.z_add_inv_r(p) } else { {_x, _y, p} => IntC.z_add_inv_l(p) } }
+			else { if (dir) { {_x, _y, p} => IntC.z_add_id_r(p) } else { {_x, _y, p} => IntC.z_add_id_l(p) } },
+		{_w, _x, _y, _z, p, q, r} => IntC.z_add_assoc(p, q, r)
+	)
+
+	/// Fundamental paths: `refl = 0`, `loop = +1`, `loop_inv = -1`, `loop2 = +2`
+	base     : Unit := unit
+	refl     : IntC := IntC.Zero
+	loop     : IntC := IntC.Pos(0)
+	loop_inv : IntC := IntC.Neg(0)
+	loop2    : IntC := IntC.z_add(S1Gpd.loop, S1Gpd.loop)
+
+	loop_cancel : Eq(IntC.z_add(S1Gpd.loop, S1Gpd.loop_inv), S1Gpd.refl) := qed
+	loop_ne_refl : Eq(S1Gpd.loop, S1Gpd.refl) -> Empty := {_e} => qed
+
+	// ---- Non-dependent eliminator `S1Gpd.elim`, functoriality & word agreement ----
+
+	rec iter_e : {n : Nat, E : Type_0} -> E -> (E -> E -> E) -> E -> E :=> {id_e, mul, g} =>
+		if (is_zero(n)) { id_e } else { mul(g, S1Gpd.iter_e(nat_pred(n), E, id_e, mul, g)) }
+
+	rec zpow : {z : IntC} -> ({E : Type_0} -> E -> (E -> E -> E) -> E -> E -> E) := {z} =>
+		match z {
+			IntC.Zero => {_E, id_e, _mul, _g, _gi} => id_e,
+			IntC.Pos(n) => {E, id_e, mul, g, _gi} => mul(g, S1Gpd.iter_e(n, E, id_e, mul, g)),
+			IntC.Neg(n) => {E, id_e, mul, _g, gi} => mul(gi, S1Gpd.iter_e(n, E, id_e, mul, gi)),
+		}
+
+	rec zpow_succ : {z : IntC} -> ({E : Type_0, id_e : E, mul : E -> E -> E, g : E, gi : E} ->
+		({x : E} -> Eq(mul(id_e, x), x)) -> Eq(mul(g, gi), id_e) ->
+		({x : E, y : E, w : E} -> Eq(mul(mul(x, y), w), mul(x, mul(y, w)))) ->
+		Eq(S1Gpd.zpow(IntC.z_succ(z), E, id_e, mul, g, gi), mul(g, S1Gpd.zpow(z, E, id_e, mul, g, gi)))) := {z} =>
+		match z {
+			IntC.Zero => {_E, _id_e, _mul, _g, _gi, _idl, _invr, _ass} => qed,
+			IntC.Pos(_n) => {_E, _id_e, _mul, _g, _gi, _idl, _invr, _ass} => qed,
+			IntC.Neg(n) => {E, id_e, mul, g, gi, idl, invr, ass} => {
+				let rest := S1Gpd.iter_e(n, E, id_e, mul, gi)
+				if (is_zero(n)) { seq(invr, seq(idl(rest), seq(ass(g, gi, rest), qed))) }
+				else { seq(invr, seq(idl(rest), seq(ass(g, gi, rest), qed))) }
+			},
+		}
+
+	rec zpow_pred : {z : IntC} -> ({E : Type_0, id_e : E, mul : E -> E -> E, g : E, gi : E} ->
+		({x : E} -> Eq(mul(id_e, x), x)) -> Eq(mul(gi, g), id_e) ->
+		({x : E, y : E, w : E} -> Eq(mul(mul(x, y), w), mul(x, mul(y, w)))) ->
+		Eq(S1Gpd.zpow(IntC.z_pred(z), E, id_e, mul, g, gi), mul(gi, S1Gpd.zpow(z, E, id_e, mul, g, gi)))) := {z} =>
+		match z {
+			IntC.Zero => {_E, _id_e, _mul, _g, _gi, _idl, _invl, _ass} => qed,
+			IntC.Pos(n) => {E, id_e, mul, g, gi, idl, invl, ass} => {
+				let rest := S1Gpd.iter_e(n, E, id_e, mul, g)
+				if (is_zero(n)) { seq(invl, seq(idl(rest), seq(ass(gi, g, rest), qed))) }
+				else { seq(invl, seq(idl(rest), seq(ass(gi, g, rest), qed))) }
+			},
+			IntC.Neg(_n) => {_E, _id_e, _mul, _g, _gi, _idl, _invl, _ass} => qed,
+		}
+
+	rec zpow_iter_succ : {n : Nat} -> ({E : Type_0, id_e : E, mul : E -> E -> E, g : E, gi : E} ->
+		({x : E} -> Eq(mul(id_e, x), x)) -> Eq(mul(g, gi), id_e) ->
+		({x : E, y : E, w : E} -> Eq(mul(mul(x, y), w), mul(x, mul(y, w)))) -> {q : IntC} ->
+		Eq(S1Gpd.zpow(IntC.iter_succ(n, q), E, id_e, mul, g, gi),
+			mul(S1Gpd.iter_e(n, E, id_e, mul, g), S1Gpd.zpow(q, E, id_e, mul, g, gi)))) := {n} =>
+		if (is_zero(n)) {
+			{E, id_e, mul, g, gi, idl, _invr, _ass, q} => seq(idl(S1Gpd.zpow(q, E, id_e, mul, g, gi)), qed)
+		} else {
+			{E, id_e, mul, g, gi, idl, invr, ass, q} => {
+				let k := nat_pred(n)
+				seq(S1Gpd.zpow_succ(IntC.iter_succ(k, q), E, id_e, mul, g, gi, idl, invr, ass),
+				seq(S1Gpd.zpow_iter_succ(k, E, id_e, mul, g, gi, idl, invr, ass, q),
+				seq(ass(g, S1Gpd.iter_e(k, E, id_e, mul, g), S1Gpd.zpow(q, E, id_e, mul, g, gi)), qed)))
+			}
+		}
+
+	rec zpow_iter_pred : {n : Nat} -> ({E : Type_0, id_e : E, mul : E -> E -> E, g : E, gi : E} ->
+		({x : E} -> Eq(mul(id_e, x), x)) -> Eq(mul(gi, g), id_e) ->
+		({x : E, y : E, w : E} -> Eq(mul(mul(x, y), w), mul(x, mul(y, w)))) -> {q : IntC} ->
+		Eq(S1Gpd.zpow(IntC.iter_pred(n, q), E, id_e, mul, g, gi),
+			mul(S1Gpd.iter_e(n, E, id_e, mul, gi), S1Gpd.zpow(q, E, id_e, mul, g, gi)))) := {n} =>
+		if (is_zero(n)) {
+			{E, id_e, mul, g, gi, idl, _invl, _ass, q} => seq(idl(S1Gpd.zpow(q, E, id_e, mul, g, gi)), qed)
+		} else {
+			{E, id_e, mul, g, gi, idl, invl, ass, q} => {
+				let k := nat_pred(n)
+				seq(S1Gpd.zpow_pred(IntC.iter_pred(k, q), E, id_e, mul, g, gi, idl, invl, ass),
+				seq(S1Gpd.zpow_iter_pred(k, E, id_e, mul, g, gi, idl, invl, ass, q),
+				seq(ass(gi, S1Gpd.iter_e(k, E, id_e, mul, gi), S1Gpd.zpow(q, E, id_e, mul, g, gi)), qed)))
+			}
+		}
+
+	rec zpow_add : {p : IntC} -> ({E : Type_0, id_e : E, mul : E -> E -> E, g : E, gi : E} ->
+		({x : E} -> Eq(mul(id_e, x), x)) -> Pair(Eq(mul(g, gi), id_e), Eq(mul(gi, g), id_e)) ->
+		({x : E, y : E, w : E} -> Eq(mul(mul(x, y), w), mul(x, mul(y, w)))) -> {q : IntC} ->
+		Eq(S1Gpd.zpow(IntC.z_add(p, q), E, id_e, mul, g, gi),
+			mul(S1Gpd.zpow(p, E, id_e, mul, g, gi), S1Gpd.zpow(q, E, id_e, mul, g, gi)))) := {p} =>
+		match p {
+			IntC.Zero => {E, id_e, mul, g, gi, idl, _invs, _ass, q} => seq(idl(S1Gpd.zpow(q, E, id_e, mul, g, gi)), qed),
+			IntC.Pos(n) => {E, id_e, mul, g, gi, idl, invs, ass, q} =>
+				seq(S1Gpd.zpow_succ(IntC.iter_succ(n, q), E, id_e, mul, g, gi, idl, invs.fst, ass),
+				seq(S1Gpd.zpow_iter_succ(n, E, id_e, mul, g, gi, idl, invs.fst, ass, q),
+				seq(ass(g, S1Gpd.iter_e(n, E, id_e, mul, g), S1Gpd.zpow(q, E, id_e, mul, g, gi)), qed))),
+			IntC.Neg(n) => {E, id_e, mul, g, gi, idl, invs, ass, q} =>
+				seq(S1Gpd.zpow_pred(IntC.iter_pred(n, q), E, id_e, mul, g, gi, idl, invs.snd, ass),
+				seq(S1Gpd.zpow_iter_pred(n, E, id_e, mul, g, gi, idl, invs.snd, ass, q),
+				seq(ass(gi, S1Gpd.iter_e(n, E, id_e, mul, gi), S1Gpd.zpow(q, E, id_e, mul, g, gi)), qed))),
+		}
+
+	/// Loop map & functorial eliminator `S1 -> G`
+	elim_loop : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x), inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z),
+		on_base : Ob} -> Hom(on_base, on_base) -> IntC -> Hom(on_base, on_base) :=> {on_loop, z} =>
+		S1Gpd.zpow(z, Hom(on_base, on_base), id_g(on_base),
+			{a, b} => comp_g(on_base, on_base, on_base, a, b), on_loop, inv_g(on_base, on_base, on_loop))
+
+	elim_loop_beta : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x), inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
+		Gpd.Laws(Ob, Hom, id_g, inv_g, comp_g) -> {on_base : Ob, on_loop : Hom(on_base, on_base)} ->
+		Eq(S1Gpd.elim_loop(Ob, Hom, id_g, inv_g, comp_g, on_base, on_loop, S1Gpd.loop), on_loop) :=>
+		{lg, on_base, on_loop} => lg.fst(false, true, on_base, on_base, on_loop)
+
+	elim : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x), inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z),
+		on_base : Ob} -> Hom(on_base, on_base) -> Gpd.Fun(Unit, {_x, _y} => IntC, Ob, Hom) :=>
+		{on_loop} => ({_u} => on_base, {_x, _y, z} => S1Gpd.elim_loop(Ob, Hom, id_g, inv_g, comp_g, on_base, on_loop, z))
+
+	elim_lawful : {Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x), inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
+		Gpd.Laws(Ob, Hom, id_g, inv_g, comp_g) -> {on_base : Ob, on_loop : Hom(on_base, on_base)} ->
+		Gpd.FunLawful(Unit, {_x, _y} => IntC, {_x} => IntC.Zero, {_x, _y, _z} => IntC.z_add,
+			Ob, Hom, id_g, comp_g, S1Gpd.elim(Ob, Hom, id_g, inv_g, comp_g, on_base, on_loop)) :=> {lg, on_base, on_loop} =>
+		(
+			{_u} => qed,
+			{_x, _y, _z, p, q} =>
+				S1Gpd.zpow_add(p, Hom(on_base, on_base), id_g(on_base),
+					{a, b} => comp_g(on_base, on_base, on_base, a, b),
+					on_loop, inv_g(on_base, on_base, on_loop),
+					{a} => lg.fst(false, false, on_base, on_base, a),
+					(lg.fst(true, true, on_base, on_base, on_loop), lg.fst(true, false, on_base, on_base, on_loop)),
+					{a, b, c} => lg.snd(on_base, on_base, on_base, on_base, a, b, c), q))
+
+	/// Free-group generator words (`true` = `loop`, `false` = `loop_inv`) & universal agreement
+	Word : Type_0 := List(Bool)
+
+	rec word_wind : S1Gpd.Word -> IntC := {w} =>
+		if (w.is_nil) { IntC.Zero }
+		else if (w.head) { IntC.z_succ(S1Gpd.word_wind(w.tail)) }
+		else { IntC.z_pred(S1Gpd.word_wind(w.tail)) }
+
+	rec word_eval_e : {w : S1Gpd.Word, E : Type_0} -> E -> (E -> E -> E) -> E -> E -> E :=> {id_e, mul, g, gi} =>
+		if (w.is_nil) { id_e }
+		else if (w.head) { mul(g, S1Gpd.word_eval_e(w.tail, E, id_e, mul, g, gi)) }
+		else { mul(gi, S1Gpd.word_eval_e(w.tail, E, id_e, mul, g, gi)) }
+
+	rec word_agree_e : {w : S1Gpd.Word} -> ({E : Type_0, id_e : E, mul : E -> E -> E, g : E, gi : E} ->
+		({x : E} -> Eq(mul(id_e, x), x)) -> Pair(Eq(mul(g, gi), id_e), Eq(mul(gi, g), id_e)) ->
+		({x : E, y : E, yz : E} -> Eq(mul(mul(x, y), yz), mul(x, mul(y, yz)))) ->
+		Eq(S1Gpd.word_eval_e(w, E, id_e, mul, g, gi), S1Gpd.zpow(S1Gpd.word_wind(w), E, id_e, mul, g, gi))) := {w} =>
+		if (w.is_nil) { {_E, _id_e, _mul, _g, _gi, _idl, _invs, _ass} => qed }
+		else if (w.head) {
+			{E, id_e, mul, g, gi, idl, invs, ass} =>
+				seq(S1Gpd.word_agree_e(w.tail, E, id_e, mul, g, gi, idl, invs, ass),
+				seq(S1Gpd.zpow_succ(S1Gpd.word_wind(w.tail), E, id_e, mul, g, gi, idl, invs.fst, ass), qed))
+		} else {
+			{E, id_e, mul, g, gi, idl, invs, ass} =>
+				seq(S1Gpd.word_agree_e(w.tail, E, id_e, mul, g, gi, idl, invs, ass),
+				seq(S1Gpd.zpow_pred(S1Gpd.word_wind(w.tail), E, id_e, mul, g, gi, idl, invs.snd, ass), qed))
+		}
+
+	word_eval : {w : S1Gpd.Word, Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x), inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z),
+		on_base : Ob} -> Hom(on_base, on_base) -> Hom(on_base, on_base) :=> {on_loop} =>
+		S1Gpd.word_eval_e(w, Hom(on_base, on_base), id_g(on_base),
+			{a, b} => comp_g(on_base, on_base, on_base, a, b), on_loop, inv_g(on_base, on_base, on_loop))
+
+	word_agree : {w : S1Gpd.Word, Ob : Type_0, Hom : Ob -> Ob -> Type_0,
+		id_g : {x : Ob} -> Hom(x, x), inv_g : {x : Ob, y : Ob} -> Hom(x, y) -> Hom(y, x),
+		comp_g : {x : Ob, y : Ob, z : Ob} -> Hom(x, y) -> Hom(y, z) -> Hom(x, z)} ->
+		Gpd.Laws(Ob, Hom, id_g, inv_g, comp_g) -> {on_base : Ob, on_loop : Hom(on_base, on_base)} ->
+		Eq(S1Gpd.word_eval(w, Ob, Hom, id_g, inv_g, comp_g, on_base, on_loop),
+			(S1Gpd.elim(Ob, Hom, id_g, inv_g, comp_g, on_base, on_loop)).snd(S1Gpd.base, S1Gpd.base, S1Gpd.word_wind(w))) :=>
+		{lg, on_base, on_loop} =>
+		S1Gpd.word_agree_e(w, Hom(on_base, on_base), id_g(on_base),
+			{a, b} => comp_g(on_base, on_base, on_base, a, b), on_loop, inv_g(on_base, on_base, on_loop),
+			{a} => lg.fst(false, false, on_base, on_base, a),
+			(lg.fst(true, true, on_base, on_base, on_loop), lg.fst(true, false, on_base, on_base, on_loop)),
+			{a, b, c} => lg.snd(on_base, on_base, on_base, on_base, a, b, c))
+
+	// ---- Circle action (`transport`), fixed-point section (`ind`), and `encode`/`decode_word` ----
+
+	rec iter_fn : {n : Nat} -> ({P : Type_0} -> (P -> P) -> P -> P) := {n} =>
+		if (is_zero(n)) { {_P, _f, x} => x } else { {P, f, x} => f(S1Gpd.iter_fn(nat_pred(n), P, f, x)) }
+
+	rec act_raw : {p : IntC} -> ({P : Type_0} -> (P -> P) -> (P -> P) -> P -> P) := {p} =>
+		match p {
+			IntC.Zero => {_P, _f, _fi, x} => x,
+			IntC.Pos(n) => {P, f, _fi, x} => f(S1Gpd.iter_fn(n, P, f, x)),
+			IntC.Neg(n) => {P, _f, fi, x} => fi(S1Gpd.iter_fn(n, P, fi, x)),
+		}
+
+	transport : {P : Type_0} -> Equiv(P, P) -> IntC -> P -> P :=> {e, p, x} => {
+		let r1 := e.snd
+		S1Gpd.act_raw(p, P, e.fst, r1.fst, x)
+	}
+
+	transport_not_true : Eq(S1Gpd.transport(Bool, bool_not_equiv, S1Gpd.loop, true), false) := qed
+
+	rec act_succ : {p : IntC} -> ({P : Type_0, f : P -> P, fi : P -> P} ->
+		({y : P} -> Eq(f(fi(y)), y)) -> {x : P} ->
+		Eq(S1Gpd.act_raw(IntC.z_succ(p), P, f, fi, x), f(S1Gpd.act_raw(p, P, f, fi, x)))) := {p} =>
+		match p {
+			IntC.Zero => {_P, _f, _fi, _sect, _x} => qed,
+			IntC.Pos(_n) => {_P, _f, _fi, _sect, _x} => qed,
+			IntC.Neg(n) => {P, _f, fi, sect, x} =>
+				if (is_zero(n)) { seq(sect(x), qed) } else { seq(sect(S1Gpd.iter_fn(n, P, fi, x)), qed) },
+		}
+
+	rec act_pred : {p : IntC} -> ({P : Type_0, f : P -> P, fi : P -> P} ->
+		({y : P} -> Eq(fi(f(y)), y)) -> {x : P} ->
+		Eq(S1Gpd.act_raw(IntC.z_pred(p), P, f, fi, x), fi(S1Gpd.act_raw(p, P, f, fi, x)))) := {p} =>
+		match p {
+			IntC.Zero => {_P, _f, _fi, _retr, _x} => qed,
+			IntC.Pos(n) => {P, f, _fi, retr, x} =>
+				if (is_zero(n)) { seq(retr(x), qed) } else { seq(retr(S1Gpd.iter_fn(n, P, f, x)), qed) },
+			IntC.Neg(_n) => {_P, _f, _fi, _retr, _x} => qed,
+		}
+
+	rec act_iter_succ : {n : Nat} -> ({P : Type_0, f : P -> P, fi : P -> P} ->
+		({y : P} -> Eq(f(fi(y)), y)) -> {q : IntC, x : P} ->
+		Eq(S1Gpd.act_raw(IntC.iter_succ(n, q), P, f, fi, x),
+			S1Gpd.iter_fn(n, P, f, S1Gpd.act_raw(q, P, f, fi, x)))) := {n} =>
+		if (is_zero(n)) { {_P, _f, _fi, _sect, _q, _x} => qed }
+		else {
+			{P, f, fi, sect, q, x} =>
+				seq(S1Gpd.act_succ(IntC.iter_succ(nat_pred(n), q), P, f, fi, sect, x),
+				seq(S1Gpd.act_iter_succ(nat_pred(n), P, f, fi, sect, q, x), qed))
+		}
+
+	rec act_iter_pred : {n : Nat} -> ({P : Type_0, f : P -> P, fi : P -> P} ->
+		({y : P} -> Eq(fi(f(y)), y)) -> {q : IntC, x : P} ->
+		Eq(S1Gpd.act_raw(IntC.iter_pred(n, q), P, f, fi, x),
+			S1Gpd.iter_fn(n, P, fi, S1Gpd.act_raw(q, P, f, fi, x)))) := {n} =>
+		if (is_zero(n)) { {_P, _f, _fi, _retr, _q, _x} => qed }
+		else {
+			{P, f, fi, retr, q, x} =>
+				seq(S1Gpd.act_pred(IntC.iter_pred(nat_pred(n), q), P, f, fi, retr, x),
+				seq(S1Gpd.act_iter_pred(nat_pred(n), P, f, fi, retr, q, x), qed))
+		}
+
+	rec act_add : {p : IntC} -> ({P : Type_0, f : P -> P, fi : P -> P} ->
+		Pair({y : P} -> Eq(fi(f(y)), y), {y : P} -> Eq(f(fi(y)), y)) -> {q : IntC, x : P} ->
+		Eq(S1Gpd.act_raw(IntC.z_add(p, q), P, f, fi, x),
+			S1Gpd.act_raw(p, P, f, fi, S1Gpd.act_raw(q, P, f, fi, x)))) := {p} =>
+		match p {
+			IntC.Zero => {_P, _f, _fi, _invs, _q, _x} => qed,
+			IntC.Pos(n) => {P, f, fi, invs, q, x} =>
+				seq(S1Gpd.act_succ(IntC.iter_succ(n, q), P, f, fi, invs.snd, x),
+				seq(S1Gpd.act_iter_succ(n, P, f, fi, invs.snd, q, x), qed)),
+			IntC.Neg(n) => {P, f, fi, invs, q, x} =>
+				seq(S1Gpd.act_pred(IntC.iter_pred(n, q), P, f, fi, invs.fst, x),
+				seq(S1Gpd.act_iter_pred(n, P, f, fi, invs.fst, q, x), qed)),
+		}
+
+	transport_comp : {P : Type_0, e : Equiv(P, P), p : IntC, q : IntC, x : P} ->
+		Eq(S1Gpd.transport(P, e, IntC.z_add(p, q), x),
+			S1Gpd.transport(P, e, p, S1Gpd.transport(P, e, q, x))) :=> {
+		let r1 := e.snd
+		S1Gpd.act_add(p, P, e.fst, r1.fst, r1.snd, q, x)
+	}
+
+	rec iter_fn_fix : {n : Nat} -> ({P : Type_0, f : P -> P, b : P} ->
+		Pi(Eq(f(b), b), delayed({g} => Eq(S1Gpd.iter_fn(n, P, g, b), b), f))) := {n} =>
+		if (is_zero(n)) { {_P, _f, _b, _fb} => qed }
+		else { {P, f, b, fb} => seq(fb, seq(S1Gpd.iter_fn_fix(nat_pred(n), P, f, b, fb), qed)) }
+
+	rec act_fix : {p : IntC} -> ({P : Type_0, f : P -> P, fi : P -> P, b : P} ->
+		Pi(Pair(Eq(f(b), b), Eq(fi(b), b)),
+			delayed({fs} => Eq(S1Gpd.act_raw(p, P, fs.fst, fs.snd, b), b), (f, fi)))) := {p} =>
+		match p {
+			IntC.Zero => {_P, _f, _fi, _b, _fixes} => qed,
+			IntC.Pos(n) => {P, f, _fi, b, fixes} => seq(fixes.fst, seq(S1Gpd.iter_fn_fix(n, P, f, b, fixes.fst), qed)),
+			IntC.Neg(n) => {P, _f, fi, b, fixes} => seq(fixes.snd, seq(S1Gpd.iter_fn_fix(n, P, fi, b, fixes.snd), qed)),
+		}
+
+	ind : {P : Type_0, e : Equiv(P, P), b : P} ->
+		Pi(Eq(e.fst(b), b), delayed({eqv} => {p : IntC} -> Eq(S1Gpd.transport(P, eqv, p, b), b), e)) :=> {loop_fix, p} => {
+		let r1 := e.snd
+		let r2 := r1.snd
+		S1Gpd.act_fix(p, P, e.fst, r1.fst, b, (loop_fix, seq(loop_fix, seq((r2.fst)(b), qed))))
+	}
+
+	// ---- (3) Universal-cover `encode` / `decode_word` characterization ----
+
+	succ_equiv : Equiv(IntC, IntC) := (IntC.z_succ, IntC.z_pred, IntC.z_pred_succ, IntC.z_succ_pred)
+
+	encode : IntC -> IntC := {p} => S1Gpd.act_raw(p, IntC, IntC.z_succ, IntC.z_pred, IntC.Zero)
+
+	rec encode_pos : {n : Nat} -> Eq(S1Gpd.encode(IntC.Pos(n)), IntC.Pos(n)) :=>
+		if (is_zero(n)) { qed } else { seq(S1Gpd.encode_pos(nat_pred(n)), qed) }
+
+	rec encode_neg : {n : Nat} -> Eq(S1Gpd.encode(IntC.Neg(n)), IntC.Neg(n)) :=>
+		if (is_zero(n)) { qed } else { seq(S1Gpd.encode_neg(nat_pred(n)), qed) }
+
+	encode_id : {p : IntC} -> Eq(S1Gpd.encode(p), p) :=>
+		match p { IntC.Zero => qed, IntC.Pos(n) => S1Gpd.encode_pos(n), IntC.Neg(n) => S1Gpd.encode_neg(n) }
+
+	rec rep_bool1 : Nat -> Bool -> S1Gpd.Word := {n, b} =>
+		if (is_zero(n)) { [b] } else { cons(b, S1Gpd.rep_bool1(nat_pred(n), b)) }
+
+	rec decode_word : IntC -> S1Gpd.Word := {z} =>
+		match z { IntC.Zero => [], IntC.Pos(n) => S1Gpd.rep_bool1(n, true), IntC.Neg(n) => S1Gpd.rep_bool1(n, false) }
+
+	rec wind_pos : {n : Nat} -> Eq(S1Gpd.word_wind(S1Gpd.rep_bool1(n, true)), IntC.Pos(n)) :=>
+		if (is_zero(n)) { qed } else { seq(S1Gpd.wind_pos(nat_pred(n)), qed) }
+
+	rec wind_neg : {n : Nat} -> Eq(S1Gpd.word_wind(S1Gpd.rep_bool1(n, false)), IntC.Neg(n)) :=>
+		if (is_zero(n)) { qed } else { seq(S1Gpd.wind_neg(nat_pred(n)), qed) }
+
+	wind_decode_word : {z : IntC} -> Eq(S1Gpd.word_wind(S1Gpd.decode_word(z)), z) :=>
+		match z { IntC.Zero => qed, IntC.Pos(n) => S1Gpd.wind_pos(n), IntC.Neg(n) => S1Gpd.wind_neg(n) }
+
+	double : Gpd.Fun(Unit, {_x, _y} => IntC, Unit, {_x, _y} => IntC) :=
+		S1Gpd.elim(Unit, {_x, _y} => IntC, {_x} => IntC.Zero, {_x, _y} => IntC.z_neg, {_x, _y, _z} => IntC.z_add,
+			S1Gpd.base, S1Gpd.loop2)
+}

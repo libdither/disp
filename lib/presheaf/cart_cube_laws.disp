@@ -6,7 +6,7 @@
 // pay law-verification cost on import.
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "cart_cube.disp"
 
 impl CartCubeLaws {

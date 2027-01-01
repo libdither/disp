@@ -3,7 +3,7 @@ raw open use raw "../../core/primitives.disp"
 raw open use raw "../../core/sym_machine.disp"
 raw open use "../../core/kernel.disp"
 raw open use raw "auto.disp"
-raw open use "../presheaf.disp"
+raw open use "../hott/presheaf.disp"
 
 raw let single := {T, v} => (ROW_FULL, 12, 2048, [(t, T, v)])
 raw let hom := {_x, _y} => Unit

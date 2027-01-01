@@ -6,10 +6,10 @@ open use "../nat.disp"
 open use "../option.disp"
 open use "../result.disp"
 open use "../list.disp"
-open use "../lru.disp"
-open use "../merkle.disp"
-open use "../sieve.disp"
-open use raw "../json.disp"
+open use "../data/lru.disp"
+open use "../data/merkle.disp"
+open use "../data/sieve.disp"
+open use raw "../data/json.disp"
 
 // ---- 1. Arithmetic: n + 0 = n
 let T_nat_add_zero_r := {n : Nat} -> Eq(Nat.add(n, 0), n)

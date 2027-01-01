@@ -12,7 +12,7 @@
 //   - `Scope.HeapRead`: Kripke heap-polymorphic lookup (`PSh.exp(Ref, Nat)`)
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "trees.disp"
 
 impl Scope {

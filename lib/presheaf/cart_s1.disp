@@ -8,8 +8,8 @@
 // (`CartS1Kan.kan_ops`) are wired via `KanCore` in `lib/presheaf/cart_s1_kan.disp`.
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
-open use "../int_c.disp"
+open use "../hott/presheaf.disp"
+open use "../data/int_c.disp"
 open use "cart_cube.disp"
 
 raw let use_eq := {pf, body} => if (is_leaf(pf)) { body } else { body }

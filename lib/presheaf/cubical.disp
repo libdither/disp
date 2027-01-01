@@ -16,7 +16,7 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../enum.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 
 // ---- 1. De Morgan Interval Algebra (`Formula`) ----
 

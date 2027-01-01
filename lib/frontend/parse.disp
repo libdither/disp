@@ -14,7 +14,7 @@ raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../syntax/vm.disp"
-raw open use raw "../parser.disp"
+raw open use raw "../data/parser.disp"
 raw open use raw "desugar_mutual.disp"
 raw open use raw "desugar.disp"
 

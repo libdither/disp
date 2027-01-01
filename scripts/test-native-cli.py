@@ -44,9 +44,9 @@ raw main := {
 '''
 IO_BUFIO = IO + '''raw open use raw "lib/list.disp"
 raw open use raw "lib/wasm/u64.disp"
-raw open use raw "lib/u64_ops.disp"
-raw open use raw "lib/array.disp"
-raw open use raw "lib/bytes.disp"
+raw open use raw "lib/data/u64_ops.disp"
+raw open use raw "lib/data/array.disp"
+raw open use raw "lib/data/bytes.disp"
 raw fill_wb := {k, out} => {
     let b1 := Array.set8(out, 0u, 87u)
     let b2 := Array.set8(b1, 1u, k)

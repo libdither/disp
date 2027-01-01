@@ -1,7 +1,7 @@
 // Representation-refinement VDC cells (`ReprCell`, `ReprCell2`, `ReprCell.observe_view`).
 // lint-allow-file(no-tree-type, max-params)
 open use "../surface.disp"
-open use "../transport.disp"
+open use "../hott/transport.disp"
 open use "../search/refine.disp"
 open use "cell.disp"
 open use "optimization.disp"

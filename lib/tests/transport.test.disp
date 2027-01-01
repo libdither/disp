@@ -1,8 +1,8 @@
 // One-shot open representation transport (`lib/transport.disp`) tests
 open use "../surface.disp"
 open use "../eq.disp"
-open use "../resources.disp"
-open use "../transport.disp"
+open use "../meta/resources.disp"
+open use "../hott/transport.disp"
 
 // Bool <-> Bit01 whole `BoolAlgF` record transported in one `Transport.coe_inv` call
 Bit01 := Data({n} =>

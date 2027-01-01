@@ -167,7 +167,7 @@ let c_cnot := Graph.new(
 | | Tree Calculus (current Disp) | Boxed Wire-Tree Calculus |
 |---|---|---|
 | **Core ADT** | 1 shape (`Leaf`/`Stem`/`Fork` in [core/primitives.disp](../core/primitives.disp)) | 2-shape wire value (`Leaf`/`Fork`) + 8-ctor `Node` + `WireEdge` |
-| **Evolution** | 3-rule `apply` + `Machine`/`MFrame` ([lib/machine.disp](../lib/machine.disp)) | 1 `eval(graph, inputs)` streaming trees through fixed port edges |
+| **Evolution** | 3-rule `apply` + `Machine`/`MFrame` ([lib/machine.disp](../lib/meta/machine.disp)) | 1 `eval(graph, inputs)` streaming trees through fixed port edges |
 | **Code vs. data** | Identical (normal forms *are* runnable) | Separate (`Graph` is inert data; `Box(self_interp)` runs it) |
 | **Copy / drop / heat** | Implicit in `S`/`K`; effects via `Eff` ([core/eff.disp](../core/eff.disp)) | Explicit (`Leaf`+`c_cnot` for copy, `Forget` for erasure) |
 | **Hardware IRs** | Separate per target (`lib/x86/isa.disp`, `lib/gpu/ir.disp`, `lib/wasm/eval.disp`) or mid-level RVSDG ([RVSDG_VDC_PLAN.md](../archive/research/RVSDG_VDC_PLAN.md)) | Same closed `Graph`; backends intercept `Box` hashes |

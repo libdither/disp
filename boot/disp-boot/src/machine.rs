@@ -1,4 +1,4 @@
-//! Native implementation of `m_advance` in lib/machine.disp. Decode the state into registers and a frame vector, run
+//! Native implementation of `m_advance` in lib/meta/machine.disp. Decode the state into registers and a frame vector, run
 //! `k` dispatches by the machine's table, re-encode through the hash-consed arena, so the
 //! result is the handle the disp definition would build. It forces a suspension only where
 //! the disp code triages, stores the raw handles the disp code stores, and charges neither

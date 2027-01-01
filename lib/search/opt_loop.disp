@@ -9,7 +9,7 @@ raw open use raw "../record.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "../io.disp"
-raw open use raw "../parser.disp"
+raw open use raw "../data/parser.disp"
 raw open use raw "../frontend/parse.disp"
 raw open use raw "trial.disp"
 
@@ -213,7 +213,7 @@ raw let render_stage2_impl := {tgt, cand_src} => {
 		"open use ", quote, "lib/surface.disp", quote, nl,
 		"open use ", quote, mod_p, quote, nl,
 		extra_ln,
-		"open use ", quote, "lib/growth.disp", quote, nl,
+		"open use ", quote, "lib/meta/growth.disp", quote, nl,
 		nl,
 		cand_src, nl,
 		nl,

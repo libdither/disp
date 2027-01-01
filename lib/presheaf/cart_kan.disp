@@ -6,7 +6,7 @@
 // canonical Cartesian cubes (`lib/presheaf/cart_cube.disp`).
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 open use "cart_cube.disp"
 open use "kan_core.disp"
 

@@ -6,7 +6,7 @@ open use raw "cir.disp"
 open use raw "bracket.disp"
 open use raw "expr.disp"
 open use raw "../wasm/u64.disp"
-open use raw "../f64.disp"
+open use raw "../data/f64.disp"
 
 let base_env := mk_elab_env(
 	[

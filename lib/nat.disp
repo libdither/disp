@@ -3,7 +3,7 @@
 open use "surface.disp"
 open use raw "guards.disp"
 open use "option.disp"
-open use "cmp.disp"
+open use "data/cmp.disp"
 
 raw open use raw "prelude.disp"
 raw open use raw "option.disp"

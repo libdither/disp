@@ -1,7 +1,7 @@
 open use "../surface.disp"
 open use "../base.disp"
-open use "../per.disp"
-open use "../presheaf.disp"
+open use "../hott/per.disp"
+open use "../hott/presheaf.disp"
 let Cases := use raw "refinement_cases.disp"
 
 let replay := {example} => if let Stem(proofs) = Cases.search_case(example) {

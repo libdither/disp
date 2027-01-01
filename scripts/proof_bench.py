@@ -319,7 +319,7 @@ test 1 = 1
 
 EDIT_POINTS = {
     "lib/x86/verify_laws.disp": "x86_decode_nop_law :",
-    "lib/guarded.disp": "stream_refute :",
+    "lib/meta/guarded.disp": "stream_refute :",
     "lib/eq.disp": "impl Nat {",
 }
 

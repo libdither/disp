@@ -111,7 +111,7 @@ def main():
     with TemporaryDirectory(prefix="keeps-coverage-") as tmp:
         def check(item):
             i, (_, _, source) = item
-            Path(tmp, f"law{i}.disp").write_text(f'open use "lib/std.disp"\nopen use "lib/keeps.disp"\n{source}')
+            Path(tmp, f"law{i}.disp").write_text(f'open use "lib/std.disp"\nopen use "lib/meta/keeps.disp"\n{source}')
             Path(tmp, f"law{i}.test.disp").write_text(f'open use "lib/surface.disp"\nopen use "law{i}.disp"\ntest 1 = 1\n')
             run = subprocess.run([*command, f"{tmp}/law{i}.test.disp"], capture_output=True, text=True, env=env, cwd=ROOT)
             if run.returncode == 0:

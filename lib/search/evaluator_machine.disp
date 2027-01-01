@@ -3,7 +3,7 @@
 open use "../surface.disp"
 open use "../nat.disp"
 open use "../option.disp"
-open use "../machine.disp"
+open use "../meta/machine.disp"
 open use "scorer.disp"
 
 let done := (Machine.is_finished : Machine -> Bool)

@@ -4,8 +4,8 @@
 open use "../surface.disp"
 open use "../base.disp"
 open use "../eq.disp"
-open use "../transport.disp"
-open use "../per.disp"
+open use "../hott/transport.disp"
+open use "../hott/per.disp"
 
 // Concrete PER quotients & partial support
 let parity_z2 : PER.Morph(PER.Parity, PER.disc(Bool)) := PER.of_quot_map(PER.Parity, Bool, parity_to_bool)

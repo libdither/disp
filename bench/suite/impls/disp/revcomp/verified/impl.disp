@@ -4,7 +4,7 @@
 // and `emit_rev_sec` wraps lines at 60 columns via `col_wrap`).
 open use "lib/surface.disp"
 open use "lib/wasm/u64.disp"
-open use "lib/array.disp"
+open use "lib/data/array.disp"
 
 let U64 := Tree
 let Buf := Tree

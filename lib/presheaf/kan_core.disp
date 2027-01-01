@@ -8,7 +8,7 @@
 // (proved strictly lawful in `lib/presheaf/glue_core.disp`).
 open use "../surface.disp"
 open use "../base.disp"
-open use "../presheaf.disp"
+open use "../hott/presheaf.disp"
 
 let elab_settings := cons(("seed_depth", 16), elab_settings)
 

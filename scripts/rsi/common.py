@@ -37,7 +37,7 @@ TIER1B_EXACT = frozenset({
     "lib/frontend/cli.disp",
     "lib/frontend/rows.disp",
     "lib/guards.disp",
-    "lib/cert.disp",
+    "lib/meta/cert.disp",
 })
 
 TIER1B_PREFIXES = (

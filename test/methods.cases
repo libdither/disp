@@ -49,7 +49,7 @@ Either.map := { new := {_e, _f} => Left("bad"); proof := {e, _f} => match e { Ei
 
 /// reject rejected by its guard
 open use "lib/std.disp"
-open use "lib/growth.disp"
+open use "lib/meta/growth.disp"
 let rec bad_sz := {k} => if (is_zero(k)) { [] } else { cons(k, bad_sz(nat_pred(k))) }
 sizes_upto := { new := bad_sz; proof := {k} => if (is_zero(k)) { t } else { t } }
 
@@ -69,14 +69,14 @@ test before == List.map = true
 
 /// accept
 open use "lib/surface.disp"
-open use "lib/growth.disp"
+open use "lib/meta/growth.disp"
 let before := sizes_upto
-open use "lib/growth.opt.disp"
+open use "lib/meta/growth.opt.disp"
 test before == sizes_upto = false
 
 /// accept
 open use "lib/surface.disp"
-open use "lib/growth.opt.disp"
+open use "lib/meta/growth.opt.disp"
 let before := sizes_upto
-open use "lib/growth.disp"
+open use "lib/meta/growth.disp"
 test before == sizes_upto = true

@@ -37,17 +37,17 @@ WORKLOADS: dict[str, dict[str, Any]] = {
     },
     "domain_test_load": {
         "kind": "disp_test",
-        "path": "lib/domain.test.disp",
+        "path": "lib/tests/domain.test.disp",
         "mod_cache": False,
         "timeout_s": 240,
-        "desc": "Cold whole-compiler test of lib/domain.test.disp",
+        "desc": "Cold whole-compiler test of lib/tests/domain.test.disp",
     },
     "verdict_load": {
         "kind": "disp_load",
-        "path": "lib/verdict.disp",
+        "path": "lib/meta/verdict.disp",
         "mod_cache": False,
         "timeout_s": 120,
-        "desc": "Cold whole-compiler load of lib/verdict.disp",
+        "desc": "Cold whole-compiler load of lib/meta/verdict.disp",
     },
     "binding_filter_opt_cold": {
         "kind": "disp_verify",

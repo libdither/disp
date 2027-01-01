@@ -35,10 +35,10 @@ export interface Sample {
 const STD_CTX = 'open use "../std.disp"\n'
 const SEARCH_CTX = [
   'open use "../std.disp"',
-  'open use raw "../verdict.disp"',
-  'open use raw "../stream.disp"',
-  'open use raw "../trees.disp"',
-  'open use raw "../claim.disp"'
+  'open use raw "../meta/verdict.disp"',
+  'open use raw "../data/stream.disp"',
+  'open use raw "../data/trees.disp"',
+  'open use raw "../meta/claim.disp"'
 ].join('\n') + '\n'
 
 interface SampleMeta {
