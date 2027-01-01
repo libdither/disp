@@ -408,6 +408,7 @@ def aggregate_runs(
     export_status_json: Path | None = None,
     export_status_suite: Path | None = None,
     base_status_suite: Path | None = None,
+    enrich_existing: bool = False,
 ) -> dict[str, Any]:
     """Refresh campaign summaries, compute multi-machine dynamics, and emit merged.json + report.html."""
     runs_dir = Path(runs_dir)
@@ -628,7 +629,7 @@ def aggregate_runs(
         suite_summary = build_status_suite_summary(merged)
         if base_status_suite is not None:
             base_payload = json.loads(Path(base_status_suite).read_text(encoding="utf-8"))
-            suite_summary = merge_status_suite(base_payload, suite_summary)
+            suite_summary = merge_status_suite(base_payload, suite_summary, enrich_existing=enrich_existing)
             ok_up, reasons = check_suite_upgrade(suite_summary, base_payload)
             if not ok_up:
                 raise RuntimeError("delta status-suite merge failed upgrade guard: " + "; ".join(reasons))
@@ -1501,7 +1502,12 @@ def build_status_suite_summary(merged: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str, Any]:
+def merge_status_suite(
+    base: dict[str, Any],
+    delta: dict[str, Any],
+    *,
+    enrich_existing: bool = False,
+) -> dict[str, Any]:
     """Merge a same-machine delta bench-suite-status-v1 export onto an existing base payload."""
     if base.get("schema") != "bench-suite-status-v1" or delta.get("schema") != "bench-suite-status-v1":
         raise ValueError("merge_status_suite requires bench-suite-status-v1 payloads")
@@ -1590,7 +1596,8 @@ def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str,
         for dv in dr.get("variants") or []:
             vid = str(dv["id"])
             prev_v = vmap.get(vid)
-            if dv.get("backend") == "gcc" and dv.get("profile") == "opt" and dv.get("track") == "strict-algo" and prev_v is not None:
+            is_gcc_opt = dv.get("backend") == "gcc" and dv.get("profile") == "opt" and dv.get("track") == "strict-algo"
+            if prev_v is not None and (is_gcc_opt or enrich_existing):
                 for k in ("insM", "insRatio", "compileRssMb"):
                     if prev_v.get(k) is None and dv.get(k) is not None:
                         prev_v[k] = dv[k]
@@ -1610,7 +1617,7 @@ def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str,
         cmap = br.setdefault("cells", {})
         for bkd, dc in (dr.get("cells") or {}).items():
             prev_c = cmap.get(bkd)
-            if bkd == "gcc" and prev_c is not None:
+            if prev_c is not None and (bkd == "gcc" or enrich_existing):
                 for k in ("insM", "insRatio", "compileRssMb"):
                     if prev_c.get(k) is None and dc.get(k) is not None:
                         prev_c[k] = dc[k]
@@ -1638,7 +1645,7 @@ def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str,
 
     for dp in delta.get("pareto") or []:
         pid = str(dp["id"])
-        if pid == "gcc:opt" and "gcc:opt" in pmap:
+        if pid in pmap and (pid == "gcc:opt" or enrich_existing):
             for k in ("insM", "insRatio", "medianInsRatio", "compileRssMb", "medianCompileRssMb"):
                 if pmap[pid].get(k) is None and dp.get(k) is not None:
                     pmap[pid][k] = dp[k]
@@ -1738,14 +1745,18 @@ def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str,
                 prev_sizes = dict(rmap[rk].get("sizes") or {})
                 for sz, sval in (dr.get("sizes") or {}).items():
                     merged_sz = dict(prev_sizes.get(sz) or {})
-                    for k, v in sval.items():
-                        if v is not None or k not in merged_sz:
-                            merged_sz[k] = v
+                    if enrich_existing and sz in prev_sizes:
+                        if merged_sz.get("compileRssMb") is None and sval.get("compileRssMb") is not None:
+                            merged_sz["compileRssMb"] = sval["compileRssMb"]
+                    else:
+                        for k, v in sval.items():
+                            if v is not None or k not in merged_sz:
+                                merged_sz[k] = v
                     prev_sizes[sz] = merged_sz
                 rmap[rk]["sizes"] = prev_sizes
-                if dr.get("compileRssMb") is not None:
+                if dr.get("compileRssMb") is not None and (not enrich_existing or rmap[rk].get("compileRssMb") is None):
                     rmap[rk]["compileRssMb"] = dr["compileRssMb"]
-                else:
+                elif rmap[rk].get("compileRssMb") is None:
                     crss_vals = [float(s["compileRssMb"]) for s in prev_sizes.values() if isinstance(s, dict) and s.get("compileRssMb") is not None]
                     if crss_vals:
                         rmap[rk]["compileRssMb"] = round(stats._median(crss_vals), 3)
@@ -2639,6 +2650,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Validate INCOMING_JSON does not downgrade CURRENT_JSON (exits 0 if ok, 1 otherwise)",
     )
+    ap.add_argument(
+        "--enrich-existing",
+        action="store_true",
+        help="When merging onto --base-status-suite, preserve existing wall-time entries and fill missing PMU/compileRssMb fields while adding new languages and cross-arch data",
+    )
     ap.add_argument("--bootstrap-iters", type=int, default=2000)
     ap.add_argument("--force-recompute", action="store_true")
     args = ap.parse_args(argv)
@@ -2662,6 +2678,7 @@ def main(argv: list[str] | None = None) -> int:
         export_status_json=args.export_status_json,
         export_status_suite=args.export_status_suite,
         base_status_suite=args.base_status_suite,
+        enrich_existing=args.enrich_existing,
     )
     print(
         f"Aggregated {merged['n_campaigns']} campaign(s) across {merged['n_machines']} machine(s) "
