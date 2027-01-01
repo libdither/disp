@@ -80,6 +80,7 @@
     cakeml: '#a855f7',
     omega: '#4f46e5',
     rattle: '#c2410c',
+    bend2: '#0891b2',
   }
 
   const curveColor = (p: AmortizationProfile) => CURVE_COLORS[p.id] ?? familyColor(p.family)

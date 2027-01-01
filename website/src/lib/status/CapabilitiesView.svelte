@@ -107,7 +107,7 @@
   const KEY_CURVES = new Set([
     'disp-today', 'disp-ideal', 'nim', 'zig', 'crystal', 'c', 'rust', 'go',
     'csharp', 'java', 'ocaml', 'haskell', 'julia', 'python', 'ruby', 'javascript', 'typescript',
-    'lean4', 'dafny', 'verus', 'blood', 'cakeml', 'omega', 'rattle',
+    'lean4', 'dafny', 'verus', 'blood', 'cakeml', 'omega', 'rattle', 'bend2',
   ])
 
   // ── Composable Plot State: 2D (Y set vs X set) · Multi-Axis Profile · 3D Cube · Single Benchmark ──
