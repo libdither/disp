@@ -1589,29 +1589,43 @@ def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str,
         vmap: dict[str, dict[str, Any]] = {str(v["id"]): dict(v) for v in (br.get("variants") or [])}
         for dv in dr.get("variants") or []:
             vid = str(dv["id"])
-            if dv.get("backend") == "gcc" and dv.get("profile") == "opt" and dv.get("track") == "strict-algo" and vid in vmap:
+            prev_v = vmap.get(vid)
+            if dv.get("backend") == "gcc" and dv.get("profile") == "opt" and dv.get("track") == "strict-algo" and prev_v is not None:
+                for k in ("insM", "insRatio", "compileRssMb"):
+                    if prev_v.get(k) is None and dv.get(k) is not None:
+                        prev_v[k] = dv[k]
                 continue
             merged_v = dict(dv)
-            prev_v = vmap.get(vid)
-            if prev_v is not None and merged_v.get("jitSteadyMs") is None and prev_v.get("jitSteadyMs") is not None:
-                merged_v["jitSteadyMs"] = prev_v["jitSteadyMs"]
-                if prev_v.get("jitClass") is not None:
-                    merged_v["jitClass"] = prev_v["jitClass"]
+            if prev_v is not None:
+                if merged_v.get("jitSteadyMs") is None and prev_v.get("jitSteadyMs") is not None:
+                    merged_v["jitSteadyMs"] = prev_v["jitSteadyMs"]
+                    if prev_v.get("jitClass") is not None:
+                        merged_v["jitClass"] = prev_v["jitClass"]
+                for k in ("insM", "insRatio", "compileRssMb"):
+                    if merged_v.get(k) is None and prev_v.get(k) is not None:
+                        merged_v[k] = prev_v[k]
             vmap[vid] = merged_v
         br["variants"] = sorted(vmap.values(), key=lambda v: (float(v.get("ratio") or 1e9), str(v.get("id") or "")))
 
         cmap = br.setdefault("cells", {})
         for bkd, dc in (dr.get("cells") or {}).items():
-            if bkd == "gcc" and "gcc" in cmap:
-                continue
             prev_c = cmap.get(bkd)
+            if bkd == "gcc" and prev_c is not None:
+                for k in ("insM", "insRatio", "compileRssMb"):
+                    if prev_c.get(k) is None and dc.get(k) is not None:
+                        prev_c[k] = dc[k]
+                continue
             if prev_c is not None and prev_c.get("track") == "strict-algo" and dc.get("track") == "verified":
                 continue
             merged_c = dict(dc)
-            if prev_c is not None and merged_c.get("jitSteadyMs") is None and prev_c.get("jitSteadyMs") is not None:
-                merged_c["jitSteadyMs"] = prev_c["jitSteadyMs"]
-                if prev_c.get("jitClass") is not None:
-                    merged_c["jitClass"] = prev_c["jitClass"]
+            if prev_c is not None:
+                if merged_c.get("jitSteadyMs") is None and prev_c.get("jitSteadyMs") is not None:
+                    merged_c["jitSteadyMs"] = prev_c["jitSteadyMs"]
+                    if prev_c.get("jitClass") is not None:
+                        merged_c["jitClass"] = prev_c["jitClass"]
+                for k in ("insM", "insRatio", "compileRssMb"):
+                    if merged_c.get(k) is None and prev_c.get(k) is not None:
+                        merged_c[k] = prev_c[k]
             cmap[bkd] = merged_c
             if merged_c.get("track") == "strict-algo":
                 delta_strict_tasks_by_bkd[bkd].add(tid)
@@ -1625,9 +1639,18 @@ def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str,
     for dp in delta.get("pareto") or []:
         pid = str(dp["id"])
         if pid == "gcc:opt" and "gcc:opt" in pmap:
+            for k in ("insM", "insRatio", "medianInsRatio", "compileRssMb", "medianCompileRssMb"):
+                if pmap[pid].get(k) is None and dp.get(k) is not None:
+                    pmap[pid][k] = dp[k]
             continue
         if int(dp.get("nTasks") or 0) >= n_core:
-            pmap[pid] = dict(dp)
+            merged_p = dict(dp)
+            prev_p = pmap.get(pid)
+            if prev_p is not None:
+                for k in ("insM", "insRatio", "medianInsRatio", "compileRssMb", "medianCompileRssMb", "medianCompileMs"):
+                    if merged_p.get(k) is None and prev_p.get(k) is not None:
+                        merged_p[k] = prev_p[k]
+            pmap[pid] = merged_p
             continue
         # Partial delta (e.g. fixing 1 failing task like mruby:knucleotide): recompute from merged core variants.
         lang = str(dp["lang"])
@@ -1712,8 +1735,51 @@ def merge_status_suite(base: dict[str, Any], delta: dict[str, Any]) -> dict[str,
             if rk not in rmap:
                 rmap[rk] = dict(dr)
             else:
-                rmap[rk]["sizes"] = {**(rmap[rk].get("sizes") or {}), **(dr.get("sizes") or {})}
+                prev_sizes = dict(rmap[rk].get("sizes") or {})
+                for sz, sval in (dr.get("sizes") or {}).items():
+                    merged_sz = dict(prev_sizes.get(sz) or {})
+                    for k, v in sval.items():
+                        if v is not None or k not in merged_sz:
+                            merged_sz[k] = v
+                    prev_sizes[sz] = merged_sz
+                rmap[rk]["sizes"] = prev_sizes
+                if dr.get("compileRssMb") is not None:
+                    rmap[rk]["compileRssMb"] = dr["compileRssMb"]
+                else:
+                    crss_vals = [float(s["compileRssMb"]) for s in prev_sizes.values() if isinstance(s, dict) and s.get("compileRssMb") is not None]
+                    if crss_vals:
+                        rmap[rk]["compileRssMb"] = round(stats._median(crss_vals), 3)
         bs["rows"] = list(rmap.values())
+
+    # 7. Merge crossArch (machines & per-task Rust/GCC ratios) and rankCorrelations.
+    dca = delta.get("crossArch") or {}
+    if isinstance(dca, dict) and (dca.get("machines") or dca.get("rows")):
+        bca = out.setdefault("crossArch", {"machines": [], "rows": []})
+        seen_m = list(bca.get("machines") or [])
+        for m in dca.get("machines") or []:
+            if m not in seen_m:
+                seen_m.append(m)
+        bca["machines"] = seen_m
+        ca_by_task: dict[str, dict[str, Any]] = {str(r["task"]): dict(r) for r in (bca.get("rows") or [])}
+        for dr in dca.get("rows") or []:
+            t = str(dr["task"])
+            if t not in ca_by_task:
+                ca_by_task[t] = {"task": t, "ratios": dict(dr.get("ratios") or {})}
+            else:
+                ca_by_task[t]["ratios"] = {**(ca_by_task[t].get("ratios") or {}), **(dr.get("ratios") or {})}
+        bca["rows"] = list(ca_by_task.values())
+
+    drc = delta.get("rankCorrelations") or []
+    if drc:
+        rc_map: dict[tuple[str, str], dict[str, Any]] = {
+            tuple(sorted((str(r["a"]), str(r["b"])))): dict(r) for r in (out.get("rankCorrelations") or [])
+        }
+        for r in drc:
+            pk = tuple(sorted((str(r["a"]), str(r["b"]))))
+            prev = rc_map.get(pk)
+            if prev is None or int(r.get("nShared") or 0) >= int(prev.get("nShared") or 0):
+                rc_map[pk] = dict(r)
+        out["rankCorrelations"] = list(rc_map.values())
 
     return out
 
