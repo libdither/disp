@@ -17,7 +17,7 @@
 ///   - `website/src/lib/status/variants/d{1..6}.json` (per-domain variant rows for single-task drilldowns)
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { dirname, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gzipSync } from "node:zlib"
 import type {
@@ -72,7 +72,8 @@ const OUT_FRONTIER_DETAILS_PATH = resolve(HERE, "..", "src", "lib", "status", "f
 const LEGACY_VARIANTS_PATH = resolve(HERE, "..", "src", "lib", "status", "benchmark-variants.json")
 const DOMAIN_IDS: DomainId[] = ["d1", "d2", "d3", "d4", "d5", "d6"]
 
-const OFFLINE = process.argv.includes("--offline")
+const CHECK = process.argv.includes("--check")
+const OFFLINE = process.argv.includes("--offline") || CHECK
 
 interface DispSelfRunsFile {
   recordedAt: string
@@ -3512,14 +3513,9 @@ async function main() {
     byLang: Object.fromEntries(languages.filter(l => frontierDetailsByLang[l.id]).map(l => [l.id, frontierDetailsByLang[l.id]!])),
   }
 
-  writeFileSync(OUT_SUMMARY_PATH, JSON.stringify(summaryPayload, null, 2) + "\n")
-  writeFileSync(OUT_NUMBERS_PATH, JSON.stringify(numbersPayload, null, 2) + "\n")
-  const frontierText = JSON.stringify(frontierDetailsPayload) + "\n"
-  writeFileSync(OUT_FRONTIER_DETAILS_PATH, frontierText)
-  console.log(`Wrote ${OUT_FRONTIER_DETAILS_PATH} (${Object.keys(frontierDetailsPayload.byLang).length} languages, ${(Buffer.byteLength(frontierText, "utf8") / 1024).toFixed(1)} KiB)`)
-  mkdirSync(OUT_VARIANTS_DIR, { recursive: true })
   let totalVariants = 0
   let totalBenchmarks = 0
+  const domainOutputs: { dom: DomainId; path: string; payload: BenchmarkVariantsPayload; nBench: number; nVars: number }[] = []
   for (const dom of DOMAIN_IDS) {
     const byBenchmark: Record<string, BenchmarkVariantRow[]> = {}
     for (const [k, rows] of Object.entries(variantsPayload.byBenchmark)) {
@@ -3529,12 +3525,70 @@ async function main() {
         totalBenchmarks++
       }
     }
-    const domPayload: BenchmarkVariantsPayload = { generatedAt, byBenchmark }
-    const outPath = resolve(OUT_VARIANTS_DIR, `${dom}.json`)
-    const text = JSON.stringify(domPayload) + "\n"
-    writeFileSync(outPath, text)
+    const nBench = Object.keys(byBenchmark).length
+    const nVars = Object.values(byBenchmark).reduce((s, a) => s + a.length, 0)
+    domainOutputs.push({
+      dom,
+      path: resolve(OUT_VARIANTS_DIR, `${dom}.json`),
+      payload: { generatedAt, byBenchmark },
+      nBench,
+      nVars,
+    })
+  }
+
+  const allOutputs: { path: string; payload: { generatedAt: string }; pretty: boolean }[] = [
+    { path: OUT_SUMMARY_PATH, payload: summaryPayload, pretty: true },
+    { path: OUT_NUMBERS_PATH, payload: numbersPayload, pretty: true },
+    { path: OUT_FRONTIER_DETAILS_PATH, payload: frontierDetailsPayload, pretty: false },
+    ...domainOutputs.map(d => ({ path: d.path, payload: d.payload, pretty: false })),
+  ]
+
+  if (CHECK) {
+    const drifted: string[] = []
+    for (const { path, payload, pretty } of allOutputs) {
+      const rel = relative(REPO, path)
+      if (!existsSync(path)) {
+        drifted.push(`${rel} (missing)`)
+        continue
+      }
+      const diskText = readFileSync(path, "utf8")
+      let diskGeneratedAt = payload.generatedAt
+      try {
+        const parsed = JSON.parse(diskText) as { generatedAt?: unknown }
+        if (typeof parsed.generatedAt === "string") diskGeneratedAt = parsed.generatedAt
+      } catch {
+        drifted.push(`${rel} (invalid JSON)`)
+        continue
+      }
+      const expectedText = JSON.stringify({ ...payload, generatedAt: diskGeneratedAt }, null, pretty ? 2 : undefined) + "\n"
+      if (diskText !== expectedText) {
+        drifted.push(rel)
+      }
+    }
+    if (drifted.length > 0) {
+      console.error(`lang-benchmarks check failed: ${drifted.length} stale status JSON file(s):`)
+      for (const rel of drifted) console.error(`  - ${rel}`)
+      console.error("Run `cd website && npm run lang-benchmarks -- --offline` to regenerate them.")
+      process.exit(1)
+    }
+    console.log(
+      `lang-benchmarks check ok: ${allOutputs.length} status JSON files up to date ` +
+      `(${languages.length} languages, ${totalBenchmarks} benchmarks, ${totalVariants} variants)`,
+    )
+    return
+  }
+
+  writeFileSync(OUT_SUMMARY_PATH, JSON.stringify(summaryPayload, null, 2) + "\n")
+  writeFileSync(OUT_NUMBERS_PATH, JSON.stringify(numbersPayload, null, 2) + "\n")
+  const frontierText = JSON.stringify(frontierDetailsPayload) + "\n"
+  writeFileSync(OUT_FRONTIER_DETAILS_PATH, frontierText)
+  console.log(`Wrote ${OUT_FRONTIER_DETAILS_PATH} (${Object.keys(frontierDetailsPayload.byLang).length} languages, ${(Buffer.byteLength(frontierText, "utf8") / 1024).toFixed(1)} KiB)`)
+  mkdirSync(OUT_VARIANTS_DIR, { recursive: true })
+  for (const d of domainOutputs) {
+    const text = JSON.stringify(d.payload) + "\n"
+    writeFileSync(d.path, text)
     const kb = (Buffer.byteLength(text, "utf8") / 1024).toFixed(1)
-    console.log(`Wrote ${outPath} (${Object.keys(byBenchmark).length} benchmarks, ${Object.values(byBenchmark).reduce((s, a) => s + a.length, 0)} variants, ${kb} KiB)`)
+    console.log(`Wrote ${d.path} (${d.nBench} benchmarks, ${d.nVars} variants, ${kb} KiB)`)
   }
   console.log(`Wrote ${OUT_SUMMARY_PATH} (${languages.length} languages: ${localPack.localMeasuredLangs.size} local + external D2/D5, ${benchmarks.length} benchmarks)`)
   console.log(`Wrote ${OUT_VARIANTS_DIR}/d{1..6}.json (${totalVariants} variants across ${totalBenchmarks} benchmarks)`)

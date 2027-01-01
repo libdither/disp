@@ -925,10 +925,10 @@ export function buildSinglePointInspectorState(opts: {
     for (const m of set) {
       switch (m) {
         case 'speed':
-          addPicks(resolveIdx(mp?.[selectSpeedKey(lang, strictSafe, warmJit)] ?? mp?.speed), 'Speed')
+          addPicks(resolveIdx(mp?.[selectSpeedKey(lang, strictSafe, warmJit)]), 'Speed')
           break
         case 'memory':
-          addPicks(resolveIdx(mp?.[selectMemoryKey(lang, strictSafe)] ?? mp?.memory), 'Memory')
+          addPicks(resolveIdx(mp?.[selectMemoryKey(lang, strictSafe)]), 'Memory')
           break
         case 'size':
           addPicks(resolveIdx(mp?.size), 'Code Size')
