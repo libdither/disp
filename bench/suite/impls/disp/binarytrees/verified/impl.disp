@@ -4,7 +4,7 @@ open use "lib/raw_util.disp"
 open use "lib/wasm/u64.disp"
 open use "lib/bytes.disp"
 open use "core/kernel.disp"
-open use "lib/theories/auto.disp"
+open use "lib/prover/auto.disp"
 
 let U64 := Tree
 let Fn1 := U64 -> U64

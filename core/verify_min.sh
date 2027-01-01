@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Minimal Layer 1 Reference Kernel (`core/min_kernel.disp`) end-to-end verification runner:
-#   1. Export & lockfile freshness (`python core/export_min.py --check --write-proofs`)
+#   1. Export & lockfile freshness (`python core/export.py --min --check --write-proofs`)
 #      + fast lift (`core/fast_lift.py --min`) & witness export (`core/export_witness.py --min`)
 #   2. Disp minimal-kernel & bake-off tests (`min_witness_bundle.test.disp`, `bakeoff_d1_d2.test.disp`, `rule_elim_bench.test.disp`)
 #   3. Lean 4 standalone Layer 0+1 proofs + 2-hop witness chain (ZERO `core/kernel.disp` dependency!)
@@ -44,11 +44,11 @@ if [ "$SELECTED" -eq 0 ]; then
   RUN_EXPORT=1; RUN_TEST=1; RUN_LEAN=1; RUN_ROCQ=1
 fi
 
-MIN_PROOFS=(minBProofs check_cert_entries_sound import_policy reject_rogue_univ reject_curry_type reject_curry_inhabitant)
+MIN_PROOFS=(minBProofs cert_walk_th_sound cert_walk_th_policy check_cert_entries_sound import_policy reject_rogue_univ reject_curry_type reject_curry_inhabitant)
 ROCQ_MIN_PROOFS=(MinBProofs.valid_rows MinBProofs.check_eff_sound MinBProofs.no_empty MinBProofs.no_unit_to_empty
                  MinBProofs.no_false_eq MinBProofs.no_type_in_type MinBProofs.no_inf_w MinBProofs.no_eff_pure
-                 MinBProofs.stack_monotone MinBProofs.check_cert_sound check_cert_entries_sound import_policy
-                 reject_rogue_univ reject_curry_type reject_curry_inhabitant)
+                 MinBProofs.stack_monotone MinBProofs.check_cert_sound cert_walk_th_sound cert_walk_th_policy
+                 check_cert_entries_sound import_policy reject_rogue_univ reject_curry_type reject_curry_inhabitant)
 MIN_REAL=(treePCA exact_iff formed_cumul realizes_iff sigma_join tySemEff_sigma sections
           constructors w_induction universe_decode universe_closed tree_any_distinct equality_decode base_decode)
 ROCQ_MIN_REAL=("${MIN_REAL[@]}" MinRealizabilitySpec.accepted MinRealizabilitySpec.certified)
@@ -80,7 +80,7 @@ trap cleanup EXIT
 
 if [ "$RUN_EXPORT" -eq 1 ]; then
   echo "==> [1/4] Checking min_kernel.lock.json and generating Lean/Rocq trees for core/min_kernel.disp..."
-  ./scripts/capped.sh python core/export_min.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
+  ./scripts/capped.sh python core/export.py --min --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
   if [ "$RUN_WITNESS" -eq 1 ]; then
     ./scripts/capped.sh python core/fast_lift.py --min --compiler "${DISP_NATIVE:-bin/disp}"
     ./scripts/capped.sh python core/export_witness.py --min --compiler "${DISP_NATIVE:-bin/disp}"
@@ -89,13 +89,13 @@ fi
 
 if [ "$RUN_TEST" -eq 1 ]; then
   echo "==> [2/4] Running minimal-kernel witness & bake-off tests..."
-  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile lib/theories/min_witness_bundle.test.disp lib/theories/bakeoff_d1_d2.test.disp lib/theories/rule_elim_bench.test.disp
+  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile lib/checkers/min_witness_bundle.test.disp lib/checkers/bakeoff_d1_d2.test.disp lib/checkers/rule_elim_bench.test.disp
 fi
 
 if [ "$RUN_LEAN" -eq 1 ]; then
   if [ ! -f core/lean/MinTree.lean ] || [ ! -f core/lean/MinLift.lean ]; then
     echo "==> Generating missing Lean minimal-kernel exports..."
-    ./scripts/capped.sh python core/export_min.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
+    ./scripts/capped.sh python core/export.py --min --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
   fi
   if [ "$RUN_WITNESS" -eq 1 ] && { [ ! -f core/lean/MinFastLift.lean ] || [ ! -f core/lean/MinWitnessSteps.lean ]; }; then
     echo "==> Generating missing Lean minimal-kernel witness exports..."
@@ -122,7 +122,7 @@ if [ "$RUN_LEAN" -eq 1 ]; then
   fi
 
   TMP_LEAN="$(mktemp -d "${TMPDIR:-/tmp}/disp-min-lean-XXXXXX")"
-  for m in Tree Lift Semantics Sem TransferCore MinTree MinLift MinSpec MinModel MinRecursors MinSound; do
+  for m in Tree Lift WalkTh Semantics Sem TransferCore MinTree MinLift MinSpec MinModel MinRecursors MinSound; do
     LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/$m.olean" "core/lean/$m.lean"
   done
   lean_min_witness() {
@@ -176,7 +176,7 @@ fi
 if [ "$RUN_ROCQ" -eq 1 ]; then
   if [ ! -f core/rocq/MinTree.v ] || [ ! -f core/rocq/MinLift.v ]; then
     echo "==> Generating missing Rocq minimal-kernel exports..."
-    ./scripts/capped.sh python core/export_min.py --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
+    ./scripts/capped.sh python core/export.py --min --check --write-proofs --compiler "${DISP_NATIVE:-bin/disp}"
   fi
   if [ "$RUN_WITNESS" -eq 1 ] && { [ ! -f core/rocq/MinFastLift.v ] || [ ! -f core/rocq/MinWitnessLift.v ]; }; then
     echo "==> Generating missing Rocq minimal-kernel witness exports..."
@@ -217,7 +217,7 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
       fi
     done
   fi
-  for m in Tree Lift Semantics Sem TransferCore MinTree MinLift MinSpec MinModel MinRecursors MinSound; do
+  for m in Tree Lift WalkTh Semantics Sem TransferCore MinTree MinLift MinSpec MinModel MinRecursors MinSound; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
   rocq_min_witness() {

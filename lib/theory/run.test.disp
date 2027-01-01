@@ -1,0 +1,63 @@
+// Tests for `lib/theory/run.disp`: running programs, translating operations and carrying laws across.
+open use "../surface.disp"
+open use "core.disp"
+open use "run.disp"
+
+let prove := b_check_row(ROW_ELIM, 8, 4096)
+let AskSig := (Unit, {_o} => Bool)
+let NoLaw := (AskSig, {_C, _alg} => Unit)
+let AskTh := (AskSig, {C, alg} => Record { answer : Bool, ok : {k : Bool -> C} -> Eq(alg(t, k), k(answer)) })
+let say := {b, _o, k} => k(b)
+let flip := {b} => if (b) { false } else { true }
+
+let pure_b := free_pure(AskSig, Bool)
+let ask := free_perform(AskSig, t)
+let ask_flip := free_bind(AskSig, Bool, Bool, {b} => pure_b(flip(b)), ask)
+let ask_and := free_bind(AskSig, Bool, Bool, {a} => free_bind(AskSig, Bool, Bool, {b} => pure_b(a && b), ask), ask)
+test prove(Free(Unit, {_o} => Bool, Bool), ask) = true
+test prove(Free(Unit, {_o} => Bool, Bool), {_x} => t) = false
+
+test fold_free(Unit, {_o} => Bool, Bool, Bool, flip, say(true), pure_b(true)) = false
+test fold_free(Unit, {_o} => Bool, Bool, Bool, flip, say(true), ask) = false
+test fold_sig(AskSig, Bool, Bool, {b} => b, say(false), ask_flip) = true
+test fold_sig(AskSig, Bool, Bool, {b} => b, say(true), ask_and) = true
+test run_mod(AskTh, Bool, Bool, {b} => b, (say(false), (false, {_k} => t)), ask_and) = false
+test fold_sig(AskSig, Bool, Bool, {b} => b, say(true), free_op(AskSig, Bool, t, {b} => pure_b(flip(b)))) = false
+
+// Bind laws, observed through a handler that explores both answers.
+let explore := {_o, k} => (k(true), k(false))
+let see := fold_sig(AskSig, Bool, Tree, {b} => b, explore)
+let back := {b} => free_bind(AskSig, Bool, Bool, {c} => pure_b(b && c), ask)
+test see(ask_and) = ((true, false), (false, false))
+test see(free_bind(AskSig, Bool, Bool, back, pure_b(true))) = see(back(true))
+test see(free_bind(AskSig, Bool, Bool, pure_b, ask_and)) = see(ask_and)
+test see(free_bind(AskSig, Bool, Bool, back, free_bind(AskSig, Bool, Bool, back, ask))) = see(free_bind(AskSig, Bool, Bool, {b} => free_bind(AskSig, Bool, Bool, back, back(b)), ask))
+
+// State is threaded in order; the handler cannot replay or drop the rest of the program.
+let toggle := {_o, s} => (s, flip(s))
+let two := free_bind(AskSig, Bool, Tree, {a} => free_bind(AskSig, Bool, Tree, {b} => free_pure(AskSig, Tree, (a, b)), ask), ask)
+test run_linear(AskSig, Tree, Bool, toggle, two, true) = ((true, false), true)
+test run_linear(AskSig, Bool, Bool, toggle, pure_b(true), false) = (true, false)
+test prove({o : Unit} -> Bool -> Pair(Bool, Bool), toggle) = true
+test prove({o : Unit} -> Bool -> Pair(Bool, Bool), explore) = false
+
+// Each `ask` becomes two asks whose answers are combined.
+let twice := {_o} => ask_and
+test prove(SynTrans(AskSig, AskSig), twice) = true
+test pull_alg(AskSig, AskSig, Bool, twice, say(true), t, flip) = false
+test pull_alg(AskSig, AskSig, Tree, twice, explore, t, {b} => b) = ((true, false), (false, false))
+
+test prove(PreservesLaws(NoLaw, NoLaw, twice), {_C, _m} => t) = true
+test prove(PreservesLaws(AskTh, NoLaw, twice), {_C, _m} => t) = false
+let hom := map_of_trans(NoLaw, NoLaw, twice, {_C, _m} => t)
+test hom(Bool, (say(true), t)).fst(t, flip) = false
+test hom(Bool, (say(true), t)).snd = t
+
+// Rewriting a program agrees with binding by hand, and with running it in the pulled-back algebra.
+let peeled := peel_free(AskSig, AskSig, Bool, twice)
+let pulled := fold_sig(AskSig, Bool, Tree, {b} => b, pull_alg(AskSig, AskSig, Tree, twice, explore))
+test see(peeled(pure_b(true))) = true
+test see(peeled(ask)) = see(ask_and)
+test see(peeled(ask_flip)) = ((false, true), (true, true))
+test see(peeled(ask_and)) = pulled(ask_and)
+test (see(peeled(ask_flip)) == see(ask_flip)) = false

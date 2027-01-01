@@ -382,4 +382,79 @@ structure ExtRelSpec : Prop where
   sound_vopenka    : VopenkaModel →
       RelSound .pVopenka ∧ (∀ pf, ¬ PowerChecks .pVopenka tVopenkaUniv tVopenkaUniv pf)
 
+-- ================================================================
+-- 6. Tier Certificates (`check_power_cert`)
+-- ================================================================
+
+/-- Operational acceptance of the certificate `(t(tier), deps, T, v, pf)` by the
+    compiled `check_power_cert`. -/
+def PowerCertChecks (tier : PowerTier) (deps T v pf : Tree) : Prop :=
+  EvalsTo ExtTree.t_check_power_cert
+    (.fork (.stem (natToTree (tierRank tier))) (.fork deps (.fork T (.fork v pf)))) tTrue
+
+/-- `dep` is an entry of an encoded dependency list. -/
+inductive DepIn (dep : Tree) : Tree → Prop where
+  | head (rest) : DepIn dep (.fork dep rest)
+  | tail (hd) {rest} (h : DepIn dep rest) : DepIn dep (.fork hd rest)
+
+/-- Which certificates `check_power_cert` accepts, and what they may import. -/
+structure PowerCertPolicy : Prop where
+  /-- Without a tier mode it is the core certificate checker. -/
+  core_mode     : ∀ row body, (∀ m, row ≠ .stem m) →
+      (EvalsTo ExtTree.t_check_power_cert (.fork row body) tTrue ↔
+       EvalsTo KernelTree.t_check_cert (.fork row body) tTrue)
+  /-- Every other accepted certificate names one of the ten tiers. -/
+  tier_mode     : ∀ m body, EvalsTo ExtTree.t_check_power_cert (.fork (.stem m) body) tTrue →
+      ∃ tier deps T v pf, m = natToTree (tierRank tier) ∧
+        body = .fork deps (.fork T (.fork v pf)) ∧ PowerCertChecks tier deps T v pf
+  /-- The core checker never accepts a tier certificate, so core certificates cannot import one. -/
+  core_rejects  : ∀ m body, ¬ EvalsTo KernelTree.t_check_cert (.fork (.stem m) body) tTrue
+  /-- Every import is a checked core certificate whose row lies within `ROW_FULL`. -/
+  imports       : ∀ tier deps T v pf dep, PowerCertChecks tier deps T v pf → DepIn dep deps →
+      EvalsTo2 KernelTree.t_row_subset (KernelLift.pair_fst_m dep) KernelTree.t_ROW_FULL tTrue ∧
+      EvalsTo KernelTree.t_check_cert dep tTrue ∧
+      ∀ m, KernelLift.pair_fst_m dep ≠ .stem m
+  /-- Without imports, a tier certificate is exactly a tier check. -/
+  no_imports    : ∀ tier T v pf, PowerCertChecks tier .leaf T v pf ↔ PowerChecks tier T v pf
+  monotone      : ∀ t1 t2 deps T v pf,
+      PowerTier.le t1 t2 → PowerCertChecks t1 deps T v pf → PowerCertChecks t2 deps T v pf
+
+/-- Consistency of tier certificates, whatever they import. -/
+structure CertSound (tier : PowerTier) : Prop where
+  no_empty         : ∀ deps v pf, ¬ PowerCertChecks tier deps tEmpty v pf
+  no_unit_to_empty : ∀ deps f pf, ¬ PowerCertChecks tier deps (tFn tUnit tEmpty) f pf
+  no_false_eq      : ∀ deps v pf, ¬ PowerCertChecks tier deps (tEq (natToTree 0) (natToTree 1)) v pf
+  no_eff_pure      : ∀ deps T v x, ¬ PowerCertChecks tier deps T v (tEffPure x)
+
+/-- Tier certificates up to `H_IMPRED` are sound without assumptions. -/
+structure ExtCertUncondSpec : Prop where
+  policy            : PowerCertPolicy
+  cert_sound        : ∀ tier deps T v pf,
+      PowerTier.le tier .pImpred → PowerCertChecks tier deps T v pf → ExtUncondInhabits T v
+  cert_consistent   : ∀ tier, PowerTier.le tier .pImpred → CertSound tier
+  no_self_super     : ∀ tier deps pf,
+      PowerTier.le tier .pImpred → ¬ PowerCertChecks tier deps tSuperUniv tSuperUniv pf
+  no_self_mahlo     : ∀ tier deps pf,
+      PowerTier.le tier .pImpred → ¬ PowerCertChecks tier deps tMahlo tMahlo pf
+  no_self_pi3       : ∀ tier deps pf,
+      PowerTier.le tier .pImpred → ¬ PowerCertChecks tier deps tPi3Univ tPi3Univ pf
+  no_self_iprop     : ∀ tier deps pf,
+      PowerTier.le tier .pImpred → ¬ PowerCertChecks tier deps tIProp tIProp pf
+
+/-- Tier certificates from `H_CLASSICAL` up are sound relative to the same model records as `ExtRelSpec`. -/
+structure ExtCertRelSpec : Prop where
+  sound_classical  : OmegaInaccModel →
+      CertSound .pClassical ∧
+      (∀ k deps pf, ¬ PowerCertChecks .pClassical deps (tSetUniv k) (tSetUniv k) pf)
+  sound_tg         : TGModel →
+      CertSound .pTG ∧ (∀ X deps pf, ¬ PowerCertChecks .pTG deps (tGrothUniv X) (tGrothUniv X) pf)
+  sound_lc_mahlo   : ClassicalMahloModel →
+      CertSound .pLCMahlo ∧ (∀ deps pf, ¬ PowerCertChecks .pLCMahlo deps tBigMahlo tBigMahlo pf)
+  sound_meas       : MeasurableModel →
+      CertSound .pMeas ∧ (∀ deps pf, ¬ PowerCertChecks .pMeas deps tMeasUniv tMeasUniv pf)
+  sound_woodin     : WoodinModel →
+      CertSound .pWoodin ∧ (∀ deps pf, ¬ PowerCertChecks .pWoodin deps tWoodinUniv tWoodinUniv pf)
+  sound_vopenka    : VopenkaModel →
+      CertSound .pVopenka ∧ (∀ deps pf, ¬ PowerCertChecks .pVopenka deps tVopenkaUniv tVopenkaUniv pf)
+
 end DispCore

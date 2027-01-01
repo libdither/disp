@@ -2,7 +2,7 @@
 // profile after the clock read, so a closed application cannot be precomputed.
 raw open use raw "../lib/prelude.disp"
 raw open use raw "../lib/io.disp"
-raw let C := use raw "../lib/theories/recursor_cases.disp"
+raw let C := use raw "../lib/prover/recursor_cases.disp"
 raw let eff_bind := IO.bind
 
 raw let rec run := {f, n} =>

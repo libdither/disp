@@ -93,7 +93,7 @@ impl Guarded {
 			seq(es(i), seq(eu(i), g(nat_pred(n), s, u, agree(nat_pred(n), A, F, s, u, g, es, eu), i, lt))) }
 }
 
-raw open use raw "theories/keeps_auto.disp"
+raw open use raw "prover/keeps_auto.disp"
 
 /// Untrusted proposal for a proof of a law, given its type. The `keeps` syntax uses it, and the module check decides.
 raw Keeps.propose := propose_law

@@ -1128,7 +1128,7 @@ mod tests {
         let got = sha256::merkle_hash_tree(&mut a, m.get_export("check_cert").unwrap());
         assert_eq!(
             got,
-            "2f0eee5e48c24f52f83ff0bcdfa9c1f6393e0eb597bc5419778497220ffa49be",
+            "0c23f6e0e42fb24e84f028c3ac196ce69830d1063a4504b5916a1484833afb78",
             "stage0 compiled core/kernel.disp:check_cert must match core/kernel.lock.json bit-for-bit"
         );
     }
@@ -1148,7 +1148,7 @@ mod tests {
     fn proof_profiles(module: &str, fixtures: &[&str]) {
         use arena::Node::{Fork, Stem};
         let mut a = arena::Arena::new();
-        let path = repo_root().join(format!("lib/theories/{module}.disp"));
+        let path = repo_root().join(format!("lib/prover/{module}.disp"));
         let m = stage0::Stage0Compiler::default().compile_file(&mut a, &path, false, vec![]).unwrap();
         let measure = |a: &mut arena::Arena, case| {
             a.memo = memo::Memo::new();
@@ -1223,13 +1223,14 @@ mod tests {
         let mut a = arena::Arena::new();
         let mut compiler = stage0::Stage0Compiler::default();
         let m = compiler.compile_file(&mut a, &ext_p, false, Vec::new()).unwrap();
-        let root_h = sha256::merkle_hash_tree(&mut a, m.get_export("check_power").unwrap());
+        let root_h = sha256::merkle_hash_tree(&mut a, m.get_export("check_power_cert").unwrap());
         assert_eq!(
             root_h,
-            "46247104fb58030f19837b69e3c4be26d4106845c15164f68b3fa0772d8517b0",
-            "stage0 compiled core/power_kernels.disp:check_power must match core/power_kernels.lock.json"
+            "260961a0e3096ada6b14c868e0947bcec4dc65779f3dca5ebc0af16b7c1752c4",
+            "stage0 compiled core/power_kernels.disp:check_power_cert must match core/power_kernels.lock.json"
         );
         for name in [
+            "check_power",
             "dispatch_tier",
             "H_SUPER", "H_MAHLO", "H_PI3", "H_IMPRED", "H_CLASSICAL",
             "H_TG", "H_LC_MAHLO", "H_MEAS", "H_WOODIN", "H_VOPENKA",

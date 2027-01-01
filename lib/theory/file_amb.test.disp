@@ -1,0 +1,42 @@
+// Tests for `lib/theory/file_amb.disp`: both theories have models, but no joint one.
+open use "../surface.disp"
+open use "../nat.disp"
+open use "core.disp"
+open use "file_amb.disp"
+
+let prove := b_check_row(ROW_FULL, 8, 4096)
+
+// Whether a computation uses the handle, so at most once.
+let at_most_one_b := {c} => if (c) { t } else { t }
+test prove(ModOn(FileTh, Bool), (t, ({c} => if (c) { 1 } else { 0 }, true, t, at_most_one_b))) = true
+test prove(ModOn(FileTh, Bool), (t, ({_c} => 0, true, t, at_most_one_b))) = false
+test prove(ModOn(FileTh, Bool), (t, ({c} => if (c) { 1 } else { 2 }, true, t, at_most_one_b))) = false
+
+let uses_of := {m} => {
+	let (_, uses, _) := m
+	uses
+}
+let one_use_of := {m} => {
+	let (_, _, one, _, _) := m
+	one
+}
+let file_uses := uses_of(file_mod(Nat, 5))
+let one_use := one_use_of(file_mod(Nat, 5))
+test file_uses(one_use) = 1
+test file_uses({s} => (false, s)) = 0
+test one_use(7) = (true, 7)
+
+// Choosing between a one-use and a two-use branch costs three.
+let choose := amb_mod(Nat, 5).fst
+let amb_uses := uses_of(amb_mod(Nat, 5))
+let branch := {b, s} => (if (b) { 1 } else { 2 }, s)
+test choose(t, branch)(7) = (3, 7)
+test amb_uses(choose(t, branch)) = 3
+// Keeping only the first branch would undercount.
+test (branch(true)(5).fst == amb_uses(choose(t, branch))) = false
+
+// The file model joins with itself; `no_join` rules out joining with choice on any carrier.
+let Agree := {C, p} => {c : C} -> Eq(uses_of(p.fst)(c), uses_of(p.snd)(c))
+let small := (t, ({c} => if (c) { 1 } else { 0 }, true, t, at_most_one_b))
+test prove(ModPair(FileTh, FileTh, Bool), (small, small)) = true
+test prove(ModJoin(FileTh, FileTh, Agree, Bool), ((small, small), {_c} => t)) = true

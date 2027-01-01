@@ -6,6 +6,7 @@
 -/
 import Tree
 import Lift
+import WalkTh
 import Semantics
 import Sem
 import MinTree
@@ -182,29 +183,12 @@ theorem stack_monotone_proved :
   exact stack_le (dispatch_row_l2 row) (dispatch_row_l3 row)
     (dispatch_row_l2 larger) (dispatch_row_l3 larger) (dispatch_row_mono sub)
 
-theorem size_l {l r : Tree} {N : Nat} (h : proofSize (Tree.fork l r) ≤ N) : proofSize l ≤ N :=
-  Nat.le_trans (Nat.le_max_left _ (proofSize r)) (Nat.le_of_lt h)
-theorem size_r {l r : Tree} {N : Nat} (h : proofSize (Tree.fork l r) ≤ N) : proofSize r ≤ N :=
-  Nat.le_trans (Nat.le_max_right (proofSize l) _) (Nat.le_of_lt h)
-
-private theorem when_true {c a : Tree} (h : selT c a (Tree.stem Tree.leaf) = Tree.leaf) :
-    c = Tree.leaf ∧ a = Tree.leaf := by
-  rcases selT_cases h with ⟨hc, ha⟩ | ⟨_, hf⟩
-  · exact ⟨hc, ha⟩
-  · exact Tree.noConfusion hf
-
 private theorem when_some {c a : Tree} (h : is_stem_m (selT c a Tree.leaf) = Tree.leaf) :
-    c = Tree.leaf ∧ is_stem_m a = Tree.leaf ∧
-      pair_fst_m (selT c a Tree.leaf) = pair_fst_m a := by
-  cases c with
-  | leaf => exact ⟨rfl, h, rfl⟩
-  | stem | fork => exact Tree.noConfusion h
+    c = Tree.leaf ∧ is_stem_m a = Tree.leaf ∧ selT c a Tree.leaf = a := WalkTh.when_some h
 
 set_option maxRecDepth 4096 in
 theorem import_product_sound {N env T v} (he : EnvSat [] N env)
-    (ok : BLo (N+1) T v) : EnvSat [] N (ty_import_product_m v env T) := by
-  have up := BLo_BUp _ _ _ ok
-  clear ok
+    (up : BUp (N+1) T v) : EnvSat [] N (ty_import_product_m v env T) := by
   induction v generalizing env T with
   | leaf | stem => exact ty_assume_base_sound he (.conc _) (.conc _) up
   | fork x y _ ih =>
@@ -219,43 +203,105 @@ theorem import_product_sound {N env T v} (he : EnvSat [] N env)
     obtain ⟨hx, hy⟩ := pair_up (Eq.mp (congrArg (fun U => BUp (N+1) U (.fork x y)) tp) up)
     exact ih (ty_assume_base_sound he (.conc _) (.conc _) hx) hy
 
-private def ImportsOk (N : Nat) (node : Tree) : Prop :=
-  ∀ row env, EnvSat [] N env →
-    is_stem_m (cert_walk_m (.stem (.fork row env)) node) = Tree.leaf →
-    EnvSat [] N (pair_fst_m (cert_walk_m (.stem (.fork row env)) node))
+/-! ### One walker for every theory
 
-theorem cert_walk_ok (node : Tree) (N : Nat) (bound : proofSize node ≤ N) :
-    (cert_walk_m Tree.leaf node = Tree.leaf →
-      BLo (N+1) (pair_fst_m (pair_snd_m (pair_snd_m node)))
-        (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m node))))) ∧ ImportsOk N node := by
-  induction node using payloadInd with
-  | leaf => exact ⟨fun h => Tree.noConfusion h, fun _ _ he _ => he⟩
-  | stem => exact ⟨fun h => Tree.noConfusion h, fun _ _ _ h => Tree.noConfusion h⟩
-  | fork l r il ir ideps _ =>
-    constructor
-    · intro h
+`cert_walk_th` asks a theory four questions. The generic soundness and import-policy proofs live
+in `WalkTh.lean`, shared with `core/kernel.disp` and `core/power_kernels.disp`. -/
+
+abbrev askAllowed : Tree := WalkTh.askAllowed
+abbrev askLe : Tree := WalkTh.askLe
+abbrev askCheck : Tree := WalkTh.askCheck
+abbrev askAssume : Tree := WalkTh.askAssume
+abbrev TheoryModel := WalkTh.TheoryModel t_empty_env
+abbrev ImportPath := WalkTh.ImportPath row_has_m
+
+private theorem row_has_mem (deps dep : Tree) :
+    row_has_m deps dep = .leaf →
+    match deps with | .fork hd tl => hd = dep ∨ row_has_m tl dep = .leaf | _ => False := by
+  intro edge
+  cases deps with
+  | leaf | stem => exact Tree.noConfusion edge
+  | fork hd tl =>
+    rw [row_has_m] at edge
+    rcases selT_cases edge with ⟨eq, _⟩ | ⟨_, tail⟩
+    · exact Or.inl (tree_eq_inv _ _ eq)
+    · exact Or.inr tail
+
+section Walk
+variable {th : Tree} {c1 : Tree → Tree} {ask : Tree → Tree → Tree}
+
+theorem walk_fields (mode deps T v pf : Tree) :
+    let list := cert_walk_th_m th c1 ask (.stem (.fork mode t_empty_env)) deps
+    cert_walk_th_m th c1 ask .leaf (.fork mode (.fork deps (.fork T (.fork v pf)))) =
+      selT (ask askAllowed mode) (selT (is_stem_m list)
+        (ask askCheck (.fork mode (.fork (pair_fst_m list) (.fork T (.fork v pf)))))
+        (.stem .leaf)) (.stem .leaf) := rfl
+
+theorem walk_cons (mode env dep rest : Tree) :
+    cert_walk_th_m th c1 ask (.stem (.fork mode env)) (.fork dep rest) =
+      selT (selT (ask askLe (.fork (pair_fst_m dep) mode)) (cert_walk_th_m th c1 ask .leaf dep) (.stem .leaf))
+        (cert_walk_th_m th c1 ask (.stem (.fork mode (ask askAssume (.fork env dep)))) rest) .leaf := by
+  rw [cert_walk_th_m]; rfl
+
+private theorem walk_spec : WalkTh.WalkSpec t_empty_env ask (cert_walk_th_m th c1 ask) where
+  dep_leaf _ _ _ := rfl
+  dep_stem _ _ _ h := Tree.noConfusion h
+  cert_shape c ok := by
+    cases c with
+    | leaf | stem => exact Tree.noConfusion ok
+    | fork mode r =>
       cases r with
-      | leaf | stem => exact Tree.noConfusion h
-      | fork deps rest =>
-        cases rest with
-        | leaf | stem => exact Tree.noConfusion h
-        | fork T rest =>
-          cases rest with
-          | leaf | stem => exact Tree.noConfusion h
-          | fork v pf =>
-            obtain ⟨hi, hc⟩ := when_true (when_true (c := row_subset_m l t_ROW_INTENSIONAL) h).2
-            have he := (ideps (size_l (size_r bound))).2 l t_empty_env EnvSat.empty hi
-            have bn := size_r (size_r (size_r (size_r bound)))
-            have checked := eff_engine_sound (dispatch_row_c1 l) (dispatch_row_c2 l)
-              _ (dispatch_row_sound l) pf N bn [] _ (goal_call_m (.stem T) (.stem v)) pf hc he
-            exact goal_call_sound checked (.conc T) (.conc v)
-    · intro row env he h
-      rw [cert_walk_m] at h ⊢
-      simp only [is_leaf_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at h ⊢
-      obtain ⟨hc, ht, e⟩ := when_some h
-      refine Eq.mpr (congrArg (EnvSat [] N) e) ?_
-      have dep := (il (size_l bound)).1 (when_true hc).2
-      exact (ir (size_r bound)).2 row _ (import_product_sound he dep) ht
+      | leaf | stem => exact Tree.noConfusion ok
+      | fork deps r =>
+        cases r with
+        | leaf | stem => exact Tree.noConfusion ok
+        | fork T r =>
+          cases r with
+          | leaf | stem => exact Tree.noConfusion ok
+          | fork v pf => exact ⟨mode, deps, T, v, pf, rfl⟩
+  on_cert := walk_fields
+  on_cons := walk_cons
+
+theorem cert_walk_th_sound (M : TheoryModel ask) (node : Tree) :
+    (cert_walk_th_m th c1 ask .leaf node = .leaf →
+      M.ClaimOk (pair_fst_m node) (Cert.ty node) (Cert.val node)) ∧
+    ∀ mode env, M.Inv env →
+      is_stem_m (cert_walk_th_m th c1 ask (.stem (.fork mode env)) node) = .leaf →
+      M.Inv (pair_fst_m (cert_walk_th_m th c1 ask (.stem (.fork mode env)) node)) :=
+  WalkTh.cert_walk_th_sound walk_spec M node
+
+theorem cert_walk_th_policy {Safe : Tree → Prop}
+    (inherit : ∀ {dep mode}, ask askLe (.fork dep mode) = .leaf → Safe mode → Safe dep) {m dst}
+    (path : ImportPath m dst) (ok : cert_walk_th_m th c1 ask .leaf m = .leaf)
+    (safe : Safe (pair_fst_m m)) : Safe (pair_fst_m dst) :=
+  WalkTh.cert_walk_th_policy walk_spec row_has_mem inherit path ok safe
+
+end Walk
+
+/-- A lower bound at one size gives the upper bound at every size. -/
+theorem BLo_BUp_all {m T v} (h : BLo m T v) (n : Nat) : BUp n T v :=
+  BUp_le (Nat.le_max_right m n) _ _ (BLo_BUp _ _ _ (BLo_le (Nat.le_max_left m n) _ _ h))
+
+theorem check_claim_sound {row env T v pf} (he : ∀ N, EnvSat [] N env)
+    (ok : check_claim_m (dispatch_row_c1 row) (dispatch_row_c2 row) (dispatch_row_m row) env
+      (.fork T (.fork v pf)) = .leaf) : BLo (proofSize pf + 1) T v :=
+  goal_call_sound (eff_engine_sound (dispatch_row_c1 row) (dispatch_row_c2 row) _ (dispatch_row_sound row)
+    pf _ (Nat.le_refl _) [] _ (goal_call_m (.stem T) (.stem v)) pf ok (he _)) (.conc T) (.conc v)
+
+/-- The core theory: facts hold at every size, and an accepted claim has its type at some size. -/
+def coreModel : TheoryModel core_theory_m where
+  Inv env := ∀ N, EnvSat [] N env
+  ClaimOk _ T v := ∃ n, BLo n T v
+  empty := fun _ => EnvSat.empty
+  check := fun _ he ok => ⟨_, check_claim_sound he ok⟩
+  assume := fun _ he ⟨_, ok⟩ N => import_product_sound (he N) (BLo_BUp_all ok _)
+
+theorem cert_walk_ok (node : Tree) :
+    (cert_walk_m Tree.leaf node = Tree.leaf → ∃ n, BLo n (Cert.ty node) (Cert.val node)) ∧
+    ∀ row env, (∀ N, EnvSat [] N env) →
+      is_stem_m (cert_walk_m (.stem (.fork row env)) node) = Tree.leaf →
+      ∀ N, EnvSat [] N (pair_fst_m (cert_walk_m (.stem (.fork row env)) node)) :=
+  cert_walk_th_sound coreModel node
 
 theorem packed_claims_inhabit {entries T v n} (packed : PackedClaims entries T v)
     (up : BUp (n+1) T v) : AllInhabit entries := by
@@ -277,8 +323,8 @@ theorem packed_claims_inhabit {entries T v n} (packed : PackedClaims entries T v
 
 theorem check_cert_entries_sound {c entries} (h : EvalsTo MinTree.t_check_cert c .leaf)
     (packed : PackedClaims entries (Cert.ty c) (Cert.val c)) : AllInhabit entries :=
-  packed_claims_inhabit packed (BLo_BUp (proofSize c + 1) _ _
-    ((cert_walk_ok c (proofSize c) (Nat.le_refl _)).1 (evalsTo_det (check_cert_l1 c) h)))
+  have ⟨_, ok⟩ := (cert_walk_ok c).1 (evalsTo_det (check_cert_l1 c) h)
+  packed_claims_inhabit packed (BLo_BUp_all ok 1)
 
 theorem check_cert_sound_proved (row deps T v proof : Tree)
     (h : EvalsTo t_B (.fork row (.fork deps (.fork T (.fork v proof)))) tTrue) :
@@ -292,44 +338,12 @@ theorem check_cert_sound_proved (row deps T v proof : Tree)
 def RowPolicy (P : Tree → Prop) (row : Tree) : Prop :=
   ∀ cap, row_has_m row cap = Tree.leaf → P cap
 
-inductive ImportPath : Tree → Tree → Prop where
-  | here (m) : ImportPath m m
-  | step {row deps T v pf dep dst}
-      (edge : row_has_m deps dep = Tree.leaf)
-      (path : ImportPath dep dst) :
-      ImportPath (.fork row (.fork deps (.fork T (.fork v pf)))) dst
-
-private theorem import_checked {row deps T v pf dep}
-    (ok : cert_walk_m Tree.leaf (.fork row (.fork deps (.fork T (.fork v pf)))) = Tree.leaf)
-    (edge : row_has_m deps dep = Tree.leaf) :
-    row_subset_m (pair_fst_m dep) row = Tree.leaf ∧ cert_walk_m Tree.leaf dep = Tree.leaf := by
-  have list : is_stem_m (cert_walk_m (.stem (.fork row t_empty_env)) deps) = Tree.leaf :=
-    (when_true (when_true (c := row_subset_m row t_ROW_INTENSIONAL) ok).2).1
-  clear ok
-  generalize t_empty_env = env at list
-  induction deps generalizing env with
-  | leaf | stem => exact Tree.noConfusion edge
-  | fork hd tl _ ih =>
-    rw [cert_walk_m] at list
-    simp only [is_leaf_m, is_stem_m, selT, triT, pair_fst_m, pair_snd_m] at list
-    obtain ⟨hi, ht, _⟩ := when_some list
-    rw [row_has_m] at edge
-    rcases selT_cases edge with ⟨eq, _⟩ | ⟨_, rest⟩
-    · rw [tree_eq_inv _ _ eq] at hi
-      exact when_true hi
-    · exact ih rest _ ht
-
 theorem import_policy {P : Tree → Prop} {m dst : Tree}
     (path : ImportPath m dst)
     (ok : cert_walk_m Tree.leaf m = Tree.leaf) (safe : RowPolicy P (pair_fst_m m)) :
-    RowPolicy P (pair_fst_m dst) := by
-  induction path with
-  | here => exact safe
-  | @step row _ _ _ _ dep _ edge _ ih =>
-    obtain ⟨sub, checked⟩ := import_checked ok edge
-    apply ih checked
-    intro cap has
-    exact safe cap (row_has_allowed sub has)
+    RowPolicy P (pair_fst_m dst) :=
+  cert_walk_th_policy (Safe := RowPolicy P) (fun sub safe cap has => safe cap (row_has_allowed sub has))
+    path ok safe
 
 theorem minBProofs : MinBSpec where
   valid_rows       := fun row _ h => ⟨row, h⟩
@@ -344,6 +358,8 @@ theorem minBProofs : MinBSpec where
   check_cert_sound := check_cert_sound_proved
 
 #print axioms minBProofs
+#print axioms cert_walk_th_sound
+#print axioms cert_walk_th_policy
 #print axioms check_cert_entries_sound
 #print axioms import_policy
 #print axioms reject_rogue_univ

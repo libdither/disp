@@ -7,13 +7,13 @@
   ],
   "primitives": "core/primitives.disp",
   "root": "check_cert",
-  "rootSha256": "ae0f14ca7cdb1930ab2a58d0cd35aaaa5cb2a863b2d4e2cc6f03e5ff80a96583",
+  "rootSha256": "8a4e62c61ea5dea9a54cdbcc95cc830f8ffc06ef7dab2335d08b235f7be031a0",
   "handlers": {
     "dispatch_row": "17cdc3017fa823a1f02c1cc11bc27cfaaf0f0c4938a6a5f0d4d720fd6697addc"
   },
-  "uniqueNodes": 17607,
-  "sharedDagBindings": 1977,
-  "exportedDefs": 157,
+  "uniqueNodes": 17719,
+  "sharedDagBindings": 1991,
+  "exportedDefs": 160,
   "defs": {
     "true": "72dfcfb0c470ac255cde83fb8fe38de8a128188e03ea5ba5b2a93adbea1062fa",
     "false": "6f7d78be1d7e6e8a26070785618b2e1d6c4b7b6ac28d372e70411c7b106c539e",
@@ -170,7 +170,10 @@
     "eff_engine": "f4522dcc355ab89e6306e29ab3fd8a6c3463d21a172f0fff1508d2696fde9321",
     "check_eff": "688074356e93fbde179b2842a4c0a8d131a216e500a9ff5fe17fc32febee28ec",
     "row_subset": "c6fb68d00ec4c69f906d825d88eb43e14d260db9ee980f91d41a90540011f896",
-    "cert_walk": "10f8ee697a813691d068a25e6c9cee9a024c33492ff5fc122ad8912c98fd8430",
-    "check_cert": "ae0f14ca7cdb1930ab2a58d0cd35aaaa5cb2a863b2d4e2cc6f03e5ff80a96583"
+    "cert_walk_th": "059e749737dc0015a92909696e56ec9e1778d89ad4ba824406f7fb210dc75cb6",
+    "check_claim": "0ea57de35b0958c0a5f7e33e9500eab61fb1560efc849162c42e100fc571161f",
+    "core_theory": "f5e847740e79de63e9c25f447c76d78c2fa3ac16ecc32f980b0f701fb00501ae",
+    "cert_walk": "cbc5ad0b48b26ca0f7b1b7033278982881372ec48823b0b392aba92c4c46bafa",
+    "check_cert": "8a4e62c61ea5dea9a54cdbcc95cc830f8ffc06ef7dab2335d08b235f7be031a0"
   }
 }

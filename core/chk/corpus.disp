@@ -2,11 +2,11 @@
 // `core/chk/test.py` also takes every certificate that `core/kernel.test.disp` builds.
 // lint-allow-file(no-tree-type)
 raw open use raw "../../lib/surface.disp"
-raw open use raw "../../lib/theories/auto.disp"
-raw open use raw "../../lib/theories/tactics.disp"
-raw let Bench := use "../../lib/theories/rule_elim_bench.disp"
-raw let Witness := use raw "../../lib/theories/min_witness_bundle.disp"
-raw let Translator := use "../../lib/theories/prod_translator.disp"
+raw open use raw "../../lib/prover/auto.disp"
+raw open use raw "../../lib/prover/tactics.disp"
+raw let Bench := use "../../lib/checkers/rule_elim_bench.disp"
+raw let Witness := use raw "../../lib/checkers/min_witness_bundle.disp"
+raw let Translator := use "../../lib/checkers/prod_translator.disp"
 raw let min_cert := Translator.D_prod
 
 raw open use "../../lib/nat.disp"

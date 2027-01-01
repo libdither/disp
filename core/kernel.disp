@@ -740,27 +740,52 @@ rec row_subset := {row, allowed} =>
 		_ => false,
 	}
 
-/// Every shared dependency is checked with the same closed function, cert_walk(t).
-rec cert_walk := {state, node} =>
+/// A theory answers four questions about certificate modes. It is first-order: a question and its argument, one answer.
+export Enum.idx("Ask", <
+	Allowed, // mode -> may a certificate use this mode?
+	Le,      // (dep_mode, mode) -> may `mode` import `dep_mode`?
+	Check,   // (mode, env, ty, val, proof) -> does the proof hold?
+	Assume   // (env, dep) -> the environment extended by a checked import
+>)
+
+/// With a leaf state, `node` is a certificate. With `t((mode, env))` it is a list of imports to add to `env`.
+/// Every shared dependency is checked with the same closed function, `cert_walk_th(th, t)`.
+rec cert_walk_th := {th, state, node} =>
 	if (is_leaf(state)) {
-		let (row, deps, ty, val, pf) := node
-		is_fork(node) && is_fork(node.snd) && is_fork(node.snd.snd) && is_fork(node.snd.snd.snd) &&
-		row_subset(row, ROW_INTENSIONAL) &&
-		if let Stem(env) = cert_walk(t(pair(row, empty_env)), deps) {
-			let goal := goal_call(v_conc(ty), v_conc(val))
-			eff_engine(dispatch_row(row), pf, Req.new(Ctx.new(env, 0), goal, pf))
-		} else { false }
+		let (mode, deps, claim) := node
+		is_fork(node) && is_fork(node.snd) && is_fork(claim) && is_fork(claim.snd) &&
+		th(Ask.Allowed.fst, mode) &&
+		if let Stem(env) = cert_walk_th(th, t((mode, empty_env)), deps) { th(Ask.Check.fst, (mode, env, claim)) }
+		else { false }
 	} else {
-		let (row, env) := state.fst
+		let (mode, env) := state.fst
 		match node {
 			Leaf => t(env),
 			Fork(dep, rest) =>
-				if (row_subset(Cert.row(dep), row) && cert_walk(t, dep)) {
-					let next := Ty.assume_verified(env, Cert.ty(dep), Cert.val(dep))
-					cert_walk(t(pair(row, next)), rest)
+				if (th(Ask.Le.fst, (Cert.row(dep), mode)) && cert_walk_th(th, t, dep)) {
+					cert_walk_th(th, t((mode, th(Ask.Assume.fst, (env, dep)))), rest)
 				} else { t },
 			_ => t,
 		}
 	}
 
+/// Run a proof of `val : ty` from `env` under one handler.
+check_claim := {h, env, claim} => {
+	let (ty, val, pf) := claim
+	eff_engine(h, pf, Req.new(Ctx.new(env, 0), goal_call(v_conc(ty), v_conc(val)), pf))
+}
+
+/// The kernel's own theory: a mode is a capability row, ordered by inclusion.
+core_theory := {tag, arg} =>
+	if (tag == Ask.Allowed.fst) { row_subset(arg, ROW_INTENSIONAL) }
+	else if (tag == Ask.Le.fst) { row_subset(arg.fst, arg.snd) }
+	else if (tag == Ask.Check.fst) {
+		let (row, env, claim) := arg
+		check_claim(dispatch_row(row), env, claim)
+	} else {
+		let (env, dep) := arg
+		Ty.assume_verified(env, Cert.ty(dep), Cert.val(dep))
+	}
+
+cert_walk := {state, node} => cert_walk_th(core_theory, state, node)
 check_cert := {c} => cert_walk(t, c)

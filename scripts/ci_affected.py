@@ -65,7 +65,7 @@ GLOBAL_FULL_PREFIXES = (
 GLOBAL_FULL_EXACT = frozenset({
     "lib/guards.disp",
     "lib/cert.disp",
-    "lib/theories/auto.disp",
+    "lib/prover/auto.disp",
     "scripts/bootstrap.sh",
     "scripts/capped.sh",
     "scripts/compiler-key.sh",
@@ -132,8 +132,8 @@ NON_CODE_EXACT = frozenset({
 BOOT_ROOTS = (
     "core/kernel.disp",
     "core/power_kernels.disp",
-    "lib/theories/recursor_cases.disp",
-    "lib/theories/refinement_cases.disp",
+    "lib/prover/recursor_cases.disp",
+    "lib/prover/refinement_cases.disp",
     "lib/crypto/sha256.test.disp",
     "lib/wasm/emit.test.disp",
     "lib/nat.disp",
@@ -145,7 +145,7 @@ COMMAND_ROOTS = (
     "examples/hello.disp",
     "examples/echo.disp",
     "test/generation-fixture.disp",
-    "lib/theories/tactics.disp",
+    "lib/prover/tactics.disp",
     "lib/legacy_compiler/flywheel/evidence.test.disp",
     "lib/legacy_compiler/flywheel/policy.test.disp",
     "lib/search/trial.test.disp",
@@ -164,7 +164,7 @@ TARGETS_ROOTS = (
 )
 
 OPTIMIZER_ROOTS = (
-    "lib/theories/elim.test.disp",
+    "lib/prover/elim.test.disp",
     "bench/proposals/frames.disp",
     "lib/legacy_compiler/flywheel/elf_audit.disp",
     "lib/legacy_compiler/flywheel/policy.disp",

@@ -353,6 +353,8 @@ def rocq_companion(s, handlers):
         "Env_push_fact",
         "valid_ancestors",
         "project_changes",
+        "cert_walk_th",
+        "core_theory",
         "cert_walk",
         "check_cert",
         "H_FULL",

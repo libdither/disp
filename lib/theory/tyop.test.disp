@@ -1,0 +1,55 @@
+// Tests for `lib/theory/tyop.disp`: level-1 `Mod_1` and the internal semantic model of `CoreTyOp`.
+open use "../surface.disp"
+open use "tyop.disp"
+
+let prove := b_check_row(ROW_DATA, 8, 4096)
+
+// The standard model inhabits `ModOn_1(CoreTyTh, Type_0)` and `Mod_1(CoreTyTh)`.
+test prove(ModOn_1(CoreTyTh, Type_0), core_ty_mod) = true
+test prove(Mod_1(CoreTyTh), (Type_0, core_ty_mod)) = true
+
+// Exercise `pi_intro`, `pi_app`, and `w_intro` on the model.
+let mod_ops := core_ty_mod.snd
+let pi_intro := {A, F, f} => {
+	let (_, _, intro, _, _) := mod_ops
+	intro(A, F, f)
+}
+let pi_app := {A, F, f, h, a} => {
+	let (_, _, _, app, _) := mod_ops
+	app(A, F, f, h, a)
+}
+let w_intro := {A, B, a, ch} => {
+	let (_, _, _, _, wi) := mod_ops
+	wi(A, B, a, ch)
+}
+let inc := {n} => succ(n)
+let pf_inc := pi_intro(Nat, {_n} => Nat, inc)
+test pf_inc.fst(4) = 5
+test pi_app(Nat, {_n} => Nat, inc, pf_inc, 4) = 5
+
+// Dependent family: `Bool -> if (b) { Nat } else { Bool }`.
+let dep_fam := {b} => if (b) { Nat } else { Bool }
+let dep_fn := {b} => if (b) { 3 } else { false }
+let pf_dep := pi_intro(Bool, dep_fam, dep_fn)
+test pi_app(Bool, dep_fam, dep_fn, pf_dep, true) = 3
+test pi_app(Bool, dep_fam, dep_fn, pf_dep, false) = false
+
+// `W` introduction on `WList(Nat)`.
+let w_shape := Sigma(Bool, {b} => if (b) { Nat } else { Unit })
+let w_pos := {s} => if (s.fst) { Unit } else { Empty }
+let pf_w := w_intro(w_shape, w_pos, (false, t), {_e} => t)
+test pf_w.fst = wnil
+test pf_w.snd = t
+
+// Reject a bogus model whose `pi_app` ignores its witness and returns `t` for any `F(a)`.
+let bad_mod := (
+	core_ty_alg,
+	(
+		{P} => P,
+		Unit,
+		{_A, _F, f} => (f, t),
+		{_A, _F, _f, _h, _a} => t,
+		{_A, _B, a, ch} => (sup(a, ch), t)
+	)
+)
+test prove(ModOn_1(CoreTyTh, Type_0), bad_mod) = false

@@ -2,8 +2,8 @@
 # Verified core (`core/kernel.disp`) end-to-end verification runner:
 #   1. Export freshness (`python core/export.py --check`)
 #   2. Disp runtime & exploit test suite (`core/kernel.test.disp`)
-#   3. Lean 4 compilation (`core/lean/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Store,Model,Recursors,Sound,Proofs,StoreReplay,Replay,Realizability}.lean`)
-#   4. Rocq 9 compilation (`core/rocq/{Tree,KernelTree,Lift,KernelLift,Spec,Sem,Store,Model,Recursors,Sound,Proofs,StoreReplay,Replay,Realizability}.v`)
+#   3. Lean 4 compilation (`core/lean/{Tree,KernelTree,Lift,WalkTh,KernelLift,Spec,Sem,Store,Model,Recursors,Sound,Proofs,StoreReplay,Replay,Realizability}.lean`)
+#   4. Rocq 9 compilation (`core/rocq/{Tree,KernelTree,Lift,WalkTh,KernelLift,Spec,Sem,Store,Model,Recursors,Sound,Proofs,StoreReplay,Replay,Realizability}.v`)
 #
 # Usage:
 #   ./core/verify.sh                # run all 4 stages
@@ -20,7 +20,7 @@ cd "$ROOT_DIR"
 export DISP_ROOT="${DISP_ROOT:-$ROOT_DIR}"
 
 STRICT="${CORE_STRICT:-0}"
-CERT_AUDIT=(check_cert_entries_sound reject_rogue_univ reject_curry_type reject_curry_inhabitant)
+CERT_AUDIT=(cert_walk_th_sound cert_walk_th_policy check_cert_entries_sound reject_rogue_univ reject_curry_type reject_curry_inhabitant)
 REPLAY=(memo_specialization history_eq history_memo step_specialization history_step steps_specialization
         history_steps ancestors_specialization history_ancestors history_split_input exportedReplay
         engine_agreement walk_agreement replay_of_agreement)
@@ -85,7 +85,7 @@ fi
 if [ "$RUN_TEST" -eq 1 ]; then
   echo "==> [2/4] Running kernel and store tests..."
   python -B -m unittest core.test_paired
-  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/kernel.test.disp core/store.test.disp core/store_flat.test.disp lib/theories/witness_bundle.test.disp
+  ./scripts/capped.sh "${DISP_NATIVE:-bin/disp}" test --profile core/kernel.test.disp core/store.test.disp core/store_flat.test.disp lib/checkers/witness_bundle.test.disp
 fi
 
 # CI stages both companions alongside the bucket export. A local run generates
@@ -186,7 +186,7 @@ if [ "$RUN_LEAN" -eq 1 ]; then
   fi
 
   TMP_LEAN="$(mktemp -d "${TMPDIR:-/tmp}/disp-core-lean-XXXXXX")"
-  for m in Tree KernelTree Lift KernelLift Semantics Spec Sem TransferCore Store Model Recursors Sound; do
+  for m in Tree KernelTree Lift WalkTh KernelLift Semantics Spec Sem TransferCore Store Model Recursors Sound; do
     LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/$m.olean" "core/lean/$m.lean"
   done
   LEAN_OUT="$(export LEAN_PATH="$TMP_LEAN"
@@ -284,7 +284,7 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
       fi
     done
   fi
-  for m in Tree KernelTree Lift KernelLift Semantics Spec Sem TransferCore Store Model Recursors Sound; do
+  for m in Tree KernelTree Lift WalkTh KernelLift Semantics Spec Sem TransferCore Store Model Recursors Sound; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
   ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/Proofs.v" 2>&1 &&
@@ -301,7 +301,7 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
 
   if [ "$STRICT" = "1" ]; then
     CLOSED_COUNT="$(printf '%s\n' "$ROCQ_OUT" | grep -c "Closed under the global context" || true)"
-    expected=$((61 + ${#REPLAY[@]} + ${#EQUIV[@]} + ${#ROCQ_SEMANTICS[@]} + ${#TRANSFER[@]} + ${#WITNESS[@]}))
+    expected=$((63 + ${#REPLAY[@]} + ${#EQUIV[@]} + ${#ROCQ_SEMANTICS[@]} + ${#TRANSFER[@]} + ${#WITNESS[@]}))
     if [ "$CLOSED_COUNT" -ne "$expected" ]; then
       echo "ERROR: --strict failed — expected $expected 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
       exit 1

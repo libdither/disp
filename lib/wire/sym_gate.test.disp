@@ -3,7 +3,7 @@ open use "../surface.disp"
 open use "../option.disp"
 open use "sym_bool.disp"
 open use raw "../../core/kernel.disp"
-open use raw "../theories/auto.disp"
+open use raw "../prover/auto.disp"
 
 let run_val := {g, b} => if let Some(v) = run_bool_graph(g, b, 4) { v } else { (t, t) }
 

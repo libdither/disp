@@ -219,3 +219,18 @@ H_WOODIN    := dispatch_tier(Tier.Woodin.fst)
 H_VOPENKA   := dispatch_tier(Tier.Vopenka.fst)
 
 check_power := check_eff
+
+/// Kernel modes keep their meaning by deferring to `core_theory`. A stem mode `t(tier)` checks one claim
+/// at that tier and imports only kernel certificates within `ROW_FULL`, so no tier's claims become assumptions elsewhere.
+power_theory := {tag, arg} =>
+	if (tag == Ask.Allowed.fst && is_stem(arg)) {
+		let tier := stem_child(arg)
+		Nat(tier) && nat_le(tier, Tier.Vopenka.fst)
+	} else if (tag == Ask.Le.fst && is_stem(arg.snd)) { row_subset(arg.fst, ROW_FULL) }
+	else if (tag == Ask.Check.fst && is_stem(arg.fst)) {
+		let (mode, env, claim) := arg
+		check_claim(dispatch_tier(stem_child(mode)), env, claim)
+	} else { core_theory(tag, arg) }
+
+power_cert_walk := {state, node} => cert_walk_th(power_theory, state, node)
+check_power_cert := {c} => power_cert_walk(t, c)

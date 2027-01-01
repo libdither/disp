@@ -156,7 +156,7 @@ let rt_fork_opt_run := x86_load_state(append(rt_fork_opt_x86, [XInstr.Ret]))
 
 open use "../../core/kernel.disp"
 open use raw "../../core/sym_machine.disp"
-open use raw "../theories/auto.disp"
+open use raw "../prover/auto.disp"
 
 let s33 := U64.of_nat(33)
 let s2 := U64.of_nat(2)

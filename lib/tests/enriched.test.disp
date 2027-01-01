@@ -1,5 +1,5 @@
 open use "../surface.disp"
-raw open use raw "../theories/auto.disp"
+raw open use raw "../prover/auto.disp"
 open use "../base.disp"
 open use "../presheaf.disp"
 open use "../presheaf/enriched.disp"

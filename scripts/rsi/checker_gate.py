@@ -4,12 +4,12 @@
 Verifies untrusted Layer 2 checker optimization proposals against frozen Layer 0/1
 (`core/min_kernel.disp` or `core/kernel.disp`) without ever modifying Tier 1a TCB files:
 
-1. Strict proposal manifest validation: descriptive identifiers only (`lib/theories/**/*.disp`,
+1. Strict proposal manifest validation: descriptive identifiers only (`lib/checkers/**/*.disp`,
    no whitespace/symlinks/control chars, no Tier 1a/1b paths, no arbitrary shell fields, and no
    policy-threshold overrides — all admission thresholds come strictly from trusted gate config).
 2. Complete worktree diff scope enforcement independent of `--from-worker` (every changed path
-   must be a regular non-symlink file under Tier 2/3 `lib/theories/**/*.disp`, canonicalized
-   inside `wt`; non-identity translators also pin `lib/theories/checker_refinement.disp` against
+   must be a regular non-symlink file under Tier 2/3 `lib/checkers/**/*.disp`, canonicalized
+   inside `wt`; non-identity translators also pin `lib/checkers/checker_refinement.disp` against
    the detached baseline worktree `base_wt` so `same_claim_check` cannot be tampered with).
 3. Type-bound 3-phase incumbent verification (`DISP_MOD_CACHE=0` cold, `DISP_MOD_CACHE=1` clean
    cache-fill with exact `(module, decl)` parity, and `DISP_MOD_CACHE=1` true warm cache-hit):
@@ -88,26 +88,25 @@ FORBIDDEN_PROPOSAL_FIELDS = frozenset({
 WITNESS_EXPORTER_FILES = (
     "core/export_witness.py",
     "core/export.py",
-    "core/export_min.py",
     "core/lift.py",
     "core/fast_lift.py",
 )
 
 WITNESS_BUNDLE_SPECS = (
-    "lib/theories/auto.disp",
-    "lib/theories/witness_bundle.disp",
-    "lib/theories/trace_cert.disp",
-    "lib/theories/min_witness_bundle.disp",
-    "lib/theories/min_trace_cert.disp",
+    "lib/prover/auto.disp",
+    "lib/checkers/witness_bundle.disp",
+    "lib/checkers/trace_cert.disp",
+    "lib/checkers/min_witness_bundle.disp",
+    "lib/checkers/min_trace_cert.disp",
 )
 
 FROZEN_BENCH_SPECS = (
-    "lib/theories/rule_elim_bench.disp",
-    "lib/theories/prod_translator.disp",
+    "lib/checkers/rule_elim_bench.disp",
+    "lib/checkers/prod_translator.disp",
     *WITNESS_BUNDLE_SPECS,
 )
 
-TRUSTED_SAME_CLAIM_SPEC = "lib/theories/checker_refinement.disp"
+TRUSTED_SAME_CLAIM_SPEC = "lib/checkers/checker_refinement.disp"
 
 DEFAULT_CHECKER_POLICY: dict[str, Any] = {
     "pairs": 5,
@@ -120,7 +119,7 @@ DEFAULT_CHECKER_POLICY: dict[str, Any] = {
 }
 
 
-def _validate_theories_disp_path(raw: Any, field: str) -> str:
+def _validate_checkers_disp_path(raw: Any, field: str) -> str:
     if not isinstance(raw, str) or not raw:
         raise ValueError(f"{field} must be a non-empty repo-relative .disp path")
     if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in raw):
@@ -132,8 +131,8 @@ def _validate_theories_disp_path(raw: Any, field: str) -> str:
         norm = norm[2:]
     if norm == ".." or norm.startswith("../"):
         raise ValueError(f"{field} escapes repository root: {raw!r}")
-    if not (norm.startswith("lib/theories/") and norm.endswith(".disp")):
-        raise ValueError(f"{field} must reside under lib/theories/**/*.disp: {norm!r}")
+    if not (norm.startswith("lib/checkers/") and norm.endswith(".disp")):
+        raise ValueError(f"{field} must reside under lib/checkers/**/*.disp: {norm!r}")
     cls = classify_diff_paths([norm], from_worker=True)
     if cls["blocked"] or cls["human_merge_required"]:
         raise ValueError(f"{field} rejected by trust-tier policy: {norm!r}")
@@ -239,8 +238,8 @@ def validate_checker_proposal(raw: Any) -> dict[str, Any]:
     if not isinstance(proposal_id, str) or not PROPOSAL_ID_RE.match(proposal_id):
         raise ValueError(f"invalid proposal_id: {proposal_id!r}")
 
-    module = _validate_theories_disp_path(raw.get("module"), "module")
-    test_module = _validate_theories_disp_path(raw.get("test_module"), "test_module")
+    module = _validate_checkers_disp_path(raw.get("module"), "module")
+    test_module = _validate_checkers_disp_path(raw.get("test_module"), "test_module")
     if module == test_module:
         raise ValueError("test_module must be a separate driver importing module (annotations in root files are not verified)")
 
@@ -310,7 +309,7 @@ def validate_checker_worktree_scope(
     if not dry_run_main:
         for p in changed:
             try:
-                norm = _validate_theories_disp_path(p, "changed_path")
+                norm = _validate_checkers_disp_path(p, "changed_path")
             except ValueError as exc:
                 return {"ok": False, "reason": f"checker_scope_violation:{exc}"}
             if (wt / norm).exists() or (wt / norm).is_symlink():

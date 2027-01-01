@@ -2573,7 +2573,7 @@ def main(argv: list[str] | None = None) -> int:
         use_pmu_extended=bool((args.pmu_extended or args.pmu_mode == "extended") and not args.no_pmu),
         pmu_mode="extended" if args.pmu_extended else args.pmu_mode,
         strip_path=shutil.which("strip"),
-        disp_bin=resolve_disp_binary(),
+        disp_bin=resolve_disp_binary() if (langs_filter is None or "disp" in langs_filter) else None,
     )
 
     with tempfile.TemporaryDirectory(prefix="disp-bench-suite-") as tmp_str:

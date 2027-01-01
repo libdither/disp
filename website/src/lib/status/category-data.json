@@ -133,7 +133,7 @@
       "id": "RelCell",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/engine_refinement.disp",
+      "file": "lib/checkers/engine_refinement.disp",
       "equivClass": null,
       "degree": 52,
       "inCore": false
@@ -196,7 +196,7 @@
       "id": "Log",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/store_filters.disp",
+      "file": "lib/checkers/store_filters.disp",
       "equivClass": null,
       "degree": 25,
       "inCore": false
@@ -250,7 +250,7 @@
       "id": "BucketEnv",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/store_filters.disp",
+      "file": "lib/checkers/store_filters.disp",
       "equivClass": null,
       "degree": 15,
       "inCore": false
@@ -268,7 +268,7 @@
       "id": "FlatEnv",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/store_refinement.disp",
+      "file": "lib/checkers/store_refinement.disp",
       "equivClass": null,
       "degree": 12,
       "inCore": false
@@ -286,7 +286,7 @@
       "id": "TrieEnv",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/trie_checker_e2e.disp",
+      "file": "lib/checkers/trie_checker_e2e.disp",
       "equivClass": null,
       "degree": 12,
       "inCore": false
@@ -295,7 +295,7 @@
       "id": "Bits5",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/trie_fast_ops.disp",
+      "file": "lib/checkers/trie_fast_ops.disp",
       "equivClass": null,
       "degree": 11,
       "inCore": false
@@ -385,7 +385,7 @@
       "id": "ReprView",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/engine_refinement.disp",
+      "file": "lib/checkers/engine_refinement.disp",
       "equivClass": null,
       "degree": 9,
       "inCore": false
@@ -466,7 +466,7 @@
       "id": "HandlerOf",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/engine_refinement.disp",
+      "file": "lib/checkers/engine_refinement.disp",
       "equivClass": null,
       "degree": 6,
       "inCore": false
@@ -664,7 +664,7 @@
       "id": "Data",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/checker_refinement.disp",
+      "file": "lib/checkers/checker_refinement.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -682,7 +682,7 @@
       "id": "E1",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/engine_refinement.disp",
+      "file": "lib/checkers/engine_refinement.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -781,7 +781,7 @@
       "id": "RefinesType",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/engine_refinement.disp",
+      "file": "lib/checkers/engine_refinement.disp",
       "equivClass": null,
       "degree": 4,
       "inCore": false
@@ -871,7 +871,7 @@
       "id": "HandlerCell",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/engine_refinement.disp",
+      "file": "lib/checkers/engine_refinement.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -907,7 +907,7 @@
       "id": "R_opt_env",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/engine_refinement.disp",
+      "file": "lib/checkers/engine_refinement.disp",
       "equivClass": null,
       "degree": 3,
       "inCore": false
@@ -1060,7 +1060,7 @@
       "id": "EngineRun",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/engine_refinement.disp",
+      "file": "lib/checkers/engine_refinement.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1231,7 +1231,7 @@
       "id": "R_trie_env",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/trie_memo_checker.disp",
+      "file": "lib/checkers/trie_memo_checker.disp",
       "equivClass": null,
       "degree": 2,
       "inCore": false
@@ -1447,7 +1447,7 @@
       "id": "EngineCell",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/engine_refinement.disp",
+      "file": "lib/checkers/engine_refinement.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -1573,7 +1573,7 @@
       "id": "R_env",
       "kind": "ground",
       "stratum": 1,
-      "file": "lib/theories/store_refinement.disp",
+      "file": "lib/checkers/store_refinement.disp",
       "equivClass": null,
       "degree": 1,
       "inCore": false
@@ -3506,12 +3506,12 @@
         },
         {
           "name": "all_true",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "List(Bool) -> Bool"
         },
         {
           "name": "memo_check_all",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(M: Tree -> Bool) -> (slot: Tree -> Tree) -> (cs: List(Tree)) -> Bool"
         },
         {
@@ -3653,87 +3653,87 @@
       "morphisms": [
         {
           "name": "trie_e_pruned_cell",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> …(…)(…(…))(Eq)(flat_e_pruned)(trie_e_pruned)"
         },
         {
           "name": "trie_e_import_cell",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (ty: Tree) -> (val: Tree) -> …(…)(…(…))(…(…)(hash))(flat_e_import(ty)(val))(…(…)(hash)(ty)(val))"
         },
         {
           "name": "trie_leaf_step_cell_go",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (op: Tree) -> (rc: (v: Tree) -> …(…)(Eq)(f -> …(…))(…(…)(hash)(v))) -> (hc: (k: Tree) -> (T: Tree) -> …(…)(Eq)(f -> …(…))(…(…)(k)(T))) -> …(…)(…(…))(Eq)(flat_leaf_step(op))(trie_leaf_step(op)(d)(hash))"
         },
         {
           "name": "trie_leaf_step_cell",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (op: Tree) -> …(…)(…(…))(Eq)(flat_leaf_step(op))(trie_leaf_step(op)(d)(hash))"
         },
         {
           "name": "trie_run_pf_cell",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(…(…))(Eq)(…(…)(val)(pf))(…(…)(ty)(val)(pf))"
         },
         {
           "name": "trie_has_typed_cell",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> (T: Tree) -> …(…)(…(…))(Eq)(f -> …(…)(T))(…(…)(hash)(k)(T))"
         },
         {
           "name": "trie_resolve_head_sym_cell",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> …(…)(…(…))(Eq)(f -> …(…)(…(…)))(trie_env_resolve_head(d)(hash)(@sugar:pair(num)(u)))"
         },
         {
           "name": "trie_resolve_head_cell",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (v: Tree) -> …(…)(…(…))(Eq)(f -> …(…)(v))(trie_env_resolve_head(d)(hash)(v))"
         },
         {
           "name": "trie_prune_cell",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> …(…)(…(…))(…(…)(hash))(min_flat_prune)(trie_env_prune)"
         },
         {
           "name": "trie_push_subst_cell",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> (v: Tree) -> …(…)(…(…))(…(…)(hash))(min_flat_push(…(…)(…(…))))(…(…)(hash)(u)(v))"
         },
         {
           "name": "trie_push_typed_cell",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> (T: Tree) -> …(…)(…(…))(…(…)(hash))(min_flat_push(…(…)(…(…))))(…(…)(hash)(k)(T))"
         },
         {
           "name": "trie_push_eq_cell",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (a: Tree) -> (b: Tree) -> …(…)(…(…))(…(…)(hash))(min_flat_push(…(…)(…(…))))(trie_env_push_other(MIN_TAG_EQ)(@sugar:pair(a)(b)))"
         },
         {
           "name": "trie_push_pred_cell",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> (P: Tree) -> …(…)(…(…))(…(…)(hash))(min_flat_push(…(…)(…(…))))(trie_env_push_other(MIN_TAG_PRED)(@sugar:pair(k)(P)))"
         },
         {
           "name": "trie_push_univ_cell",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> (lvl: Tree) -> …(…)(…(…))(…(…)(hash))(min_flat_push(…(…)(…(…))))(trie_env_push_other(MIN_TAG_UNIV)(@sugar:pair(k)(lvl)))"
         },
         {
           "name": "trie_lookup_typed_cell",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> …(…)(…(…))(Eq)(f -> …(…)(k))(trie_env_lookup_typed(d)(hash)(k))"
         },
         {
           "name": "trie_lookup_subst_cell",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> …(…)(…(…))(Eq)(f -> …(…)(u))(trie_env_lookup_subst(d)(hash)(u))"
         },
         {
           "name": "trie_mixed_writes_cell",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> (v: Tree) -> (k: Tree) -> (T: Tree) -> (a: Tree) -> (b: Tree) -> (pk: Tree) -> (P: Tree) -> (uk: Tree) -> (lvl: Tree) -> …(…)(…(…))(…(…)(hash))(…(…)(uk)(lvl))(…(…)(P)(uk)(lvl))"
         }
       ],
@@ -3946,17 +3946,17 @@
         },
         {
           "name": "trie_env_resolve_head",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> TrieEnv -> Tree"
         },
         {
           "name": "trie_env_lookup_typed",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> TrieEnv -> Tree"
         },
         {
           "name": "trie_env_lookup_subst",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> TrieEnv -> Tree"
         },
         {
@@ -4022,82 +4022,82 @@
       "morphisms": [
         {
           "name": "engine_run_pf_cell_go",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(pf: Tree) -> (E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (p1: E1 -> Bool) -> (p2: E2 -> Bool) -> (p_cell: …(…)(R)(Eq)(p1)(p2)) -> (h1: Tree -> HandlerOf(E1)) -> (h2: Tree -> HandlerOf(E2)) -> (h_cell: (row: Tree) -> …(…)(R)(h1(row))(h2(row))) -> (row: Tree) -> (ty: Tree) -> (val: Tree) -> …(…)(R)(Eq)(…(…)(val)(pf))(…(…)(ty)(val)(pf))"
         },
         {
           "name": "push_subst_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(u: Tree) -> (v: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(v)))(bucket_push_subst(….LSubst(u)(v)))"
         },
         {
           "name": "push_memo_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(k: Tree) -> (res: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(res)))(bucket_push_memo(….LMemo(k)(res)))"
         },
         {
           "name": "push_pred_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(k: Tree) -> (P: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(P)))(bucket_push_pred(….LPred(k)(P)))"
         },
         {
           "name": "push_eq_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(a: Tree) -> (c: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(c)))(bucket_push_eqs(….LEq(a)(c)))"
         },
         {
           "name": "push_neq_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(a: Tree) -> (c: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(c)))(bucket_push_eqs(….LNeq(a)(c)))"
         },
         {
           "name": "push_typed_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(k: Tree) -> (ty: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(ty)))(bucket_push_facts(….LTyped(k)(ty)))"
         },
         {
           "name": "push_univ_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(k: Tree) -> (lvl: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(lvl)))(bucket_push_facts(….LUniv(k)(lvl)))"
         },
         {
           "name": "push_pi_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(k: Tree) -> (dom: Tree) -> (fam: Tree) -> …(…)(R_env)(R_env)(flat_push(…(…)(fam)))(bucket_push_facts(…(…)(dom)(fam)))"
         },
         {
           "name": "deep_resolve_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(v: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(v))(b -> deep_resolve(…(…))(v))"
         },
         {
           "name": "resolve_head_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(v: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(v))(b -> resolve_head(…(…))(v))"
         },
         {
           "name": "lookup_typed_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(k: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(k))(b -> …(…)(ENV_TYPED)(k))"
         },
         {
           "name": "has_pred_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(k: Tree) -> (P: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(P))(b -> …(…)(k)(P))"
         },
         {
           "name": "has_univ_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(k: Tree) -> (lvl: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(lvl))(b -> …(…)(k)(lvl))"
         },
         {
           "name": "compare_head_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(a: Tree) -> (c: Tree) -> …(…)(R_env)(Eq)(f -> …(…)(c))(b -> …(…)(a)(c))"
         },
         {
           "name": "mixed_writes_cell",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(u: Tree) -> (v: Tree) -> (mk: Tree) -> (mr: Tree) -> (pk: Tree) -> (P: Tree) -> (a: Tree) -> (c: Tree) -> (k: Tree) -> (ty: Tree) -> …(…)(R_env)(R_env)(…(…)(k)(ty))(…(…)(c)(k)(ty))"
         }
       ],
@@ -4158,7 +4158,7 @@
         },
         {
           "name": "xor5_b",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Bool -> Bool -> Bool"
         },
         {
@@ -4601,37 +4601,37 @@
       "morphisms": [
         {
           "name": "deep_tot",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> Tree -> Tree"
         },
         {
           "name": "resolve_tot",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> Tree -> Tree"
         },
         {
           "name": "lookup_tot",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> Tree -> Tree -> Tree"
         },
         {
           "name": "compare_head_tot",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> Tree -> Tree -> Tree"
         },
         {
           "name": "lookup_memo_tot",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> BucketEnv -> Tree -> Tree -> Tree"
         },
         {
           "name": "min_resolve_head",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Log -> Tree -> Tree"
         },
         {
           "name": "min_lookup_tagged",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "Log -> Tree -> Tree -> Tree"
         }
       ],
@@ -4913,32 +4913,32 @@
       "morphisms": [
         {
           "name": "trie_e_import",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree -> TrieEnv -> TrieEnv"
         },
         {
           "name": "trie_env_empty",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "Nat -> TrieEnv"
         },
         {
           "name": "trie_env_encode",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> FlatEnv -> TrieEnv"
         },
         {
           "name": "trie_env_push_subst",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree -> TrieEnv -> TrieEnv"
         },
         {
           "name": "trie_env_push_typed",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree -> TrieEnv -> TrieEnv"
         },
         {
           "name": "trie_min_writes",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> (v: Tree) -> (k: Tree) -> (T: Tree) -> (a: Tree) -> (b: Tree) -> (pk: Tree) -> (P: Tree) -> (uk: Tree) -> (lvl: Tree) -> TrieEnv -> TrieEnv"
         }
       ],
@@ -5036,32 +5036,32 @@
       "morphisms": [
         {
           "name": "bucket_push_subst",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "Tree -> BucketEnv -> BucketEnv"
         },
         {
           "name": "bucket_push_memo",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "Tree -> BucketEnv -> BucketEnv"
         },
         {
           "name": "bucket_push_pred",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "Tree -> BucketEnv -> BucketEnv"
         },
         {
           "name": "bucket_push_eqs",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "Tree -> BucketEnv -> BucketEnv"
         },
         {
           "name": "bucket_push_facts",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "Tree -> BucketEnv -> BucketEnv"
         },
         {
           "name": "bucket_mixed_writes",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(u: Tree) -> (v: Tree) -> (mk: Tree) -> (mr: Tree) -> (pk: Tree) -> (P: Tree) -> (a: Tree) -> (c: Tree) -> (k: Tree) -> (ty: Tree) -> BucketEnv -> BucketEnv"
         }
       ],
@@ -5118,22 +5118,22 @@
       "morphisms": [
         {
           "name": "cert_walk_go",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "Tree -> (E: Type_0) -> E -> Tree -> … -> … -> … -> … -> … -> …"
         },
         {
           "name": "cert_walk_with",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E: Type_0) -> E -> E -> Bool -> Tree -> … -> … -> … -> … -> … -> …"
         },
         {
           "name": "d_no_memo_go",
-          "file": "lib/theories/prod_translator.disp",
+          "file": "lib/checkers/prod_translator.disp",
           "typeSig": "Tree -> Bool -> Tree -> Tree -> … -> … -> … -> …"
         },
         {
           "name": "memo_check_step",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(M: Tree -> Bool) -> (slot: Tree -> Tree) -> Tree -> CertCache -> Pair(Bool)(CertCache)"
         },
         {
@@ -5159,27 +5159,27 @@
       "morphisms": [
         {
           "name": "bucket_subst",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "BucketEnv -> Log"
         },
         {
           "name": "bucket_memo",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "BucketEnv -> Log"
         },
         {
           "name": "bucket_pred",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "BucketEnv -> Log"
         },
         {
           "name": "bucket_eqs",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "BucketEnv -> Log"
         },
         {
           "name": "bucket_facts",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "BucketEnv -> Log"
         }
       ],
@@ -5375,27 +5375,27 @@
       "morphisms": [
         {
           "name": "filter_memo",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> Log"
         },
         {
           "name": "filter_pred",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> Log"
         },
         {
           "name": "filter_facts",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> Log"
         },
         {
           "name": "proj_tot",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> Bool -> Log"
         },
         {
           "name": "extract_tagged",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "Log -> Tree -> Log"
         }
       ],
@@ -5555,27 +5555,27 @@
       "morphisms": [
         {
           "name": "trie_cert_walk_view",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> ReprView(Tree)(Bool)"
         },
         {
           "name": "trie_has_typed_view",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> (T: Tree) -> ReprView(FlatEnv)(Bool)"
         },
         {
           "name": "trie_resolve_head_view",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (v: Tree) -> ReprView(FlatEnv)(Tree)"
         },
         {
           "name": "trie_lookup_typed_view",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (k: Tree) -> ReprView(FlatEnv)(Tree)"
         },
         {
           "name": "trie_mixed_pipeline_view",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (u: Tree) -> (v: Tree) -> (k: Tree) -> (T: Tree) -> (a: Tree) -> (b: Tree) -> (pk: Tree) -> (P: Tree) -> (uk: Tree) -> (lvl: Tree) -> (q: Tree) -> ReprView(FlatEnv)(Tree)"
         }
       ],
@@ -5699,27 +5699,27 @@
       "morphisms": [
         {
           "name": "flat_push",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "Tree -> FlatEnv -> FlatEnv"
         },
         {
           "name": "flat_mixed_writes",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(u: Tree) -> (v: Tree) -> (mk: Tree) -> (mr: Tree) -> (pk: Tree) -> (P: Tree) -> (a: Tree) -> (c: Tree) -> (k: Tree) -> (ty: Tree) -> FlatEnv -> FlatEnv"
         },
         {
           "name": "flat_e_import",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "Tree -> Tree -> FlatEnv -> FlatEnv"
         },
         {
           "name": "min_flat_push",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "Tree -> FlatEnv -> FlatEnv"
         },
         {
           "name": "flat_min_writes",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(u: Tree) -> (v: Tree) -> (k: Tree) -> (T: Tree) -> (a: Tree) -> (b: Tree) -> (pk: Tree) -> (P: Tree) -> (uk: Tree) -> (lvl: Tree) -> FlatEnv -> FlatEnv"
         }
       ],
@@ -6122,22 +6122,22 @@
       "morphisms": [
         {
           "name": "e2d",
-          "file": "lib/theories/checker_refinement.disp",
+          "file": "lib/checkers/checker_refinement.disp",
           "typeSig": "(P: Tree -> Tree) -> (x: Tree) -> Eq(P(x))(true) -> Data(delayed(P)(x))"
         },
         {
           "name": "e2d_tS",
-          "file": "lib/theories/checker_refinement.disp",
+          "file": "lib/checkers/checker_refinement.disp",
           "typeSig": "(sc: Tree -> Tree -> Bool) -> (D: Tree -> Tree) -> (c: Tree) -> Eq(…(…)(…(…)))(true) -> Data(delayed(…(…))(c))"
         },
         {
           "name": "translated_refines_m_aux",
-          "file": "lib/theories/checker_refinement.disp",
+          "file": "lib/checkers/checker_refinement.disp",
           "typeSig": "(D: Tree -> Tree) -> (M: Tree -> Tree) -> (c: Tree) -> (d: Tree) -> Eq(D(c))(d) -> Data(…(…)(c)) -> Data(…(…)(c))"
         },
         {
           "name": "translated_refines_sc_aux",
-          "file": "lib/theories/checker_refinement.disp",
+          "file": "lib/checkers/checker_refinement.disp",
           "typeSig": "(D: Tree -> Tree) -> (h_sc: (c: Tree) -> Eq(…(…))(true) -> Eq(…(…))(true)) -> (M: Tree -> Tree) -> (c: Tree) -> Data(delayed(…(…))(c)) -> Data(delayed(…(…))(c))"
         }
       ],
@@ -6153,12 +6153,12 @@
       "morphisms": [
         {
           "name": "cert_walk_repr_view",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (label: Tree) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (p1: E1 -> Bool) -> (p2: E2 -> Bool) -> (p_cell: …(…)(R)(Eq)(p1)(p2)) -> (imp1: Tree -> Tree -> E1 -> E1) -> (imp2: Tree -> Tree -> E2 -> E2) -> (imp_cell: (ty: Tree) -> (val: Tree) -> …(…)(R)(…(…)(val))(imp2(ty)(val))) -> (h1: Tree -> HandlerOf(E1)) -> (h2: Tree -> HandlerOf(E2)) -> (h_cell: (row: Tree) -> …(…)(R)(h1(row))(h2(row))) -> ReprView(Tree)(Bool)"
         },
         {
           "name": "store_pipeline_lookup_view",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(u: Tree) -> (v: Tree) -> (mk: Tree) -> (mr: Tree) -> (pk: Tree) -> (P: Tree) -> (a: Tree) -> (c: Tree) -> (k: Tree) -> (ty: Tree) -> (q: Tree) -> ReprView(FlatEnv)(Tree)"
         },
         {
@@ -6246,12 +6246,12 @@
       "morphisms": [
         {
           "name": "inc5",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Bits5 -> Bits5"
         },
         {
           "name": "lfsr5_step",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Bits5 -> Bool -> Bits5"
         },
         {
@@ -6324,17 +6324,17 @@
       "morphisms": [
         {
           "name": "cert_node_merge",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (r1: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r2: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r_cell: (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(Eq)(…(…)(pf))(…(…)(val)(pf))) -> (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> (b1: Bool) -> (b2: Bool) -> (env1: E1) -> (env2: E2) -> (d_eq: Eq(b1)(b2)) -> (d_ok: (h: Eq(b1)(true)) -> R(env1)(env2)) -> …(…)(E2)(R)(if)(if)"
         },
         {
           "name": "cert_dep_merge",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (b1: Bool) -> (b2: Bool) -> (d_eq: Eq(b1)(b2)) -> (x1: Pair(Bool)(E1)) -> (x2: Pair(Bool)(E2)) -> (x_rel: …(…)(E2)(R)(x1)(x2)) -> …(…)(E2)(R)(if)(if)"
         },
         {
           "name": "cert_walk_go_cell",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (imp1: Tree -> Tree -> E1 -> E1) -> (imp2: Tree -> Tree -> E2 -> E2) -> (imp_cell: (ty: Tree) -> (val: Tree) -> …(…)(R)(…(…)(val))(imp2(ty)(val))) -> (r1: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r2: Tree -> Tree -> Tree -> Tree -> … -> …) -> (r_cell: (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(Eq)(…(…)(pf))(…(…)(val)(pf))) -> (node: Tree) -> (is_node: Bool) -> (allowed: Tree) -> (e1: E1) -> (e2: E2) -> (r_e: R(e1)(e2)) -> …(…)(E2)(R)(…(…)(allowed)(e1))(…(…)(is_node)(allowed)(e2))"
         }
       ],
@@ -6480,17 +6480,17 @@
       "morphisms": [
         {
           "name": "has_pair_tot",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> Tree -> Tree -> Tree -> Bool"
         },
         {
           "name": "univ_tot",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "Log -> Tree -> Tree -> Bool"
         },
         {
           "name": "min_has_pair",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Log -> Tree -> Tree -> Tree -> Bool"
         }
       ],
@@ -6794,7 +6794,7 @@
       "morphisms": [
         {
           "name": "engine_run_pf_cell",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (p1: E1 -> Bool) -> (p2: E2 -> Bool) -> (p_cell: …(…)(R)(Eq)(p1)(p2)) -> (h1: Tree -> HandlerOf(E1)) -> (h2: Tree -> HandlerOf(E2)) -> (h_cell: (row: Tree) -> …(…)(R)(h1(row))(h2(row))) -> (row: Tree) -> (ty: Tree) -> (val: Tree) -> (pf: Tree) -> …(…)(R)(Eq)(…(…)(val)(pf))(…(…)(ty)(val)(pf))"
         },
         {
@@ -6898,7 +6898,7 @@
       "morphisms": [
         {
           "name": "nat_mod32",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Tree -> Bits5 -> Bits5"
         },
         {
@@ -6924,12 +6924,12 @@
       "morphisms": [
         {
           "name": "env_key_hash5_go",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Tree -> Nat -> List(Bool)"
         },
         {
           "name": "env_key_hash5",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Tree -> List(Bool)"
         },
         {
@@ -7256,12 +7256,12 @@
       "morphisms": [
         {
           "name": "flat_prune",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "FlatEnv -> FlatEnv"
         },
         {
           "name": "min_flat_prune",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "FlatEnv -> FlatEnv"
         }
       ],
@@ -7844,12 +7844,12 @@
       "morphisms": [
         {
           "name": "trie_env_empty_rel",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> R_trie_env(d)(hash)(min_flat_empty)(trie_env_empty(d))"
         },
         {
           "name": "trie_env_encode_rel",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (f: FlatEnv) -> R_trie_env(d)(hash)(f)(trie_env_encode(d)(hash)(f))"
         }
       ],
@@ -8642,12 +8642,12 @@
       "morphisms": [
         {
           "name": "no_memo_refines_param",
-          "file": "lib/theories/prod_translator.disp",
+          "file": "lib/checkers/prod_translator.disp",
           "typeSig": "(init_env: Tree) -> (step_pf: Tree -> Tree -> Tree -> Tree -> Tree) -> (import_ty: Tree -> Tree -> Tree -> Tree) -> (M: Tree -> Tree) -> RefinesType(M)(…(…)(M))(…(…)(step_pf)(import_ty))(same_claim_check)"
         },
         {
           "name": "prod_refines_param",
-          "file": "lib/theories/prod_translator.disp",
+          "file": "lib/checkers/prod_translator.disp",
           "typeSig": "(init_env: Tree) -> (step_pf: Tree -> Tree -> Tree -> Tree -> Tree) -> (import_ty: Tree -> Tree -> Tree -> Tree) -> (M: Tree -> Tree) -> RefinesType(M)(…(…)(M))(…(…)(step_pf)(import_ty))(same_claim_check)"
         }
       ],
@@ -8705,12 +8705,12 @@
       "morphisms": [
         {
           "name": "trie_e_pruned",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "TrieEnv -> Bool"
         },
         {
           "name": "trie_has_typed_go",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "TrieEnv -> (d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree -> Bool"
         }
       ],
@@ -8949,7 +8949,7 @@
       "morphisms": [
         {
           "name": "bits5_to_list",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Bits5 -> List(Bool)"
         }
       ],
@@ -9157,7 +9157,7 @@
       "morphisms": [
         {
           "name": "bucket_prune",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "BucketEnv -> BucketEnv"
         }
       ],
@@ -9173,7 +9173,7 @@
       "morphisms": [
         {
           "name": "check_eq_tot",
-          "file": "lib/theories/store_filters.disp",
+          "file": "lib/checkers/store_filters.disp",
           "typeSig": "BucketEnv -> Tree -> Tree -> Tree"
         }
       ],
@@ -9541,7 +9541,7 @@
       "morphisms": [
         {
           "name": "cert_walk_refines",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (empty1: E1) -> (empty2: E2) -> (empty_rel: R(empty1)(empty2)) -> (p1: E1 -> Bool) -> (p2: E2 -> Bool) -> (p_cell: …(…)(R)(Eq)(p1)(p2)) -> (imp1: Tree -> Tree -> E1 -> E1) -> (imp2: Tree -> Tree -> E2 -> E2) -> (imp_cell: (ty: Tree) -> (val: Tree) -> …(…)(R)(…(…)(val))(imp2(ty)(val))) -> (h1: Tree -> HandlerOf(E1)) -> (h2: Tree -> HandlerOf(E2)) -> (h_cell: (row: Tree) -> …(…)(R)(h1(row))(h2(row))) -> RefinesType(…(…))(…(…)(h2))(id_comb)(tree_eq)"
         }
       ],
@@ -9765,7 +9765,7 @@
       "morphisms": [
         {
           "name": "flat_e_pruned",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "FlatEnv -> Bool"
         }
       ],
@@ -9781,7 +9781,7 @@
       "morphisms": [
         {
           "name": "encode_env",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "FlatEnv -> BucketEnv"
         }
       ],
@@ -9797,7 +9797,7 @@
       "morphisms": [
         {
           "name": "encode_env_rel",
-          "file": "lib/theories/store_refinement.disp",
+          "file": "lib/checkers/store_refinement.disp",
           "typeSig": "(f: FlatEnv) -> R_env(f)(encode_env(f))"
         }
       ],
@@ -9877,7 +9877,7 @@
       "morphisms": [
         {
           "name": "engine_with",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E: Type_0) -> E -> Bool -> HandlerOf(E) -> Tree -> EngineRun(E)"
         }
       ],
@@ -9893,7 +9893,7 @@
       "morphisms": [
         {
           "name": "open_handler_compose_cell",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (is_ext: Tree -> Bool) -> (ext1: HandlerOf(E1)) -> (ext2: HandlerOf(E2)) -> (base1: HandlerOf(E1)) -> (base2: HandlerOf(E2)) -> (ext_cell: …(…)(E2)(R)(ext1)(ext2)) -> (base_cell: …(…)(E2)(R)(base1)(base2)) -> …(…)(E2)(R)(…(…)(ext1)(base1))(…(…)(is_ext)(ext2)(base2))"
         }
       ],
@@ -9909,7 +9909,7 @@
       "morphisms": [
         {
           "name": "open_handler_extend",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E: Type_0) -> Tree -> Bool -> HandlerOf(E) -> HandlerOf(E) -> HandlerOf(E)"
         }
       ],
@@ -10817,7 +10817,7 @@
       "morphisms": [
         {
           "name": "key_hash5_mix",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "Nat -> Tree -> Bits5 -> Bits5"
         }
       ],
@@ -10913,7 +10913,7 @@
       "morphisms": [
         {
           "name": "trie_typed_handler_cell",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> (row: Tree) -> …(…)(TrieEnv)(…(…)(hash))(flat_typed_handler(row))(trie_typed_handler(d)(hash)(row))"
         }
       ],
@@ -10929,7 +10929,7 @@
       "morphisms": [
         {
           "name": "trie_typed_handler",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> HandlerOf(TrieEnv)"
         }
       ],
@@ -11075,7 +11075,7 @@
       "morphisms": [
         {
           "name": "trie_cert_walk_refines",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "(d: Nat) -> (hash: Tree -> List(Bool)) -> RefinesType(flat_cert_checker)(…(…)(hash))(id_comb)(tree_eq)"
         }
       ],
@@ -11605,7 +11605,7 @@
       "morphisms": [
         {
           "name": "eff_engine_cell",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (p1: E1 -> Bool) -> (p2: E2 -> Bool) -> (p_cell: …(…)(R)(Eq)(p1)(p2)) -> (h1: HandlerOf(E1)) -> (h2: HandlerOf(E2)) -> (h_cell: …(…)(E2)(R)(h1)(h2)) -> (branch: Tree) -> …(…)(E2)(R)(…(…)(p1)(h1))(…(…)(E2)(p2)(h2))"
         }
       ],
@@ -12103,7 +12103,7 @@
       "morphisms": [
         {
           "name": "engine_go",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "Tree -> (E: Type_0) -> E -> Bool -> HandlerOf(E) -> EngineRun(E)"
         }
       ],
@@ -12119,7 +12119,7 @@
       "morphisms": [
         {
           "name": "flat_typed_handler",
-          "file": "lib/theories/trie_checker_e2e.disp",
+          "file": "lib/checkers/trie_checker_e2e.disp",
           "typeSig": "Tree -> HandlerOf(FlatEnv)"
         }
       ],
@@ -12201,7 +12201,7 @@
       "morphisms": [
         {
           "name": "trie_env_push_other",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "Tree -> Tree -> TrieEnv -> TrieEnv"
         }
       ],
@@ -12233,7 +12233,7 @@
       "morphisms": [
         {
           "name": "trie_resolve_head_go",
-          "file": "lib/theories/trie_fast_ops.disp",
+          "file": "lib/checkers/trie_fast_ops.disp",
           "typeSig": "TrieEnv -> (d: Nat) -> (hash: Tree -> List(Bool)) -> Tree -> Tree"
         }
       ],
@@ -12249,7 +12249,7 @@
       "morphisms": [
         {
           "name": "trie_env_prune",
-          "file": "lib/theories/trie_memo_checker.disp",
+          "file": "lib/checkers/trie_memo_checker.disp",
           "typeSig": "TrieEnv -> TrieEnv"
         }
       ],
@@ -12299,7 +12299,7 @@
       "morphisms": [
         {
           "name": "open_handler_compose_cell_go",
-          "file": "lib/theories/engine_refinement.disp",
+          "file": "lib/checkers/engine_refinement.disp",
           "typeSig": "(u: Unit) -> (E1: Type_0) -> (E2: Type_0) -> (R: E1 -> E2 -> Type_0) -> (is_ext: Tree -> Bool) -> (ext1: HandlerOf(E1)) -> (ext2: HandlerOf(E2)) -> (base1: HandlerOf(E1)) -> (base2: HandlerOf(E2)) -> (ext_cell: …(…)(E2)(R)(ext1)(ext2)) -> (base_cell: …(…)(E2)(R)(base1)(base2)) -> …(…)(E2)(R)(…(…)(ext1)(base1))(…(…)(is_ext)(ext2)(base2))"
         }
       ],

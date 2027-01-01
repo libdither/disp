@@ -1,0 +1,220 @@
+// Verified test suite for `lib/checkers/trie_checker_e2e.disp`.
+// Kernel-verifies `trie_has_typed_cell`, `trie_resolve_head_cell`, `trie_typed_handler_cell`,
+// `trie_cert_walk_view`, and `trie_cert_walk_refines` (Part 1 simplified fragment) under `--verify`,
+// and differentially tests the experimental runnable 17-op `F_trie_min` / 19-op `F_trie_prod` checkers
+// against `core/min_kernel.disp` and `core/kernel.disp`.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+open use "../virtual_double/hash_map.disp"
+open use "trie_memo_checker.disp"
+open use "trie_fast_ops.disp"
+open use "trie_checker_e2e.disp"
+
+let Min := use raw "../../core/min_kernel.disp"
+let K := use "../../core/kernel.disp"
+let Bench := use "rule_elim_bench.disp"
+let Prod := use "prod_translator.disp"
+
+let const_hash5 := {_k} => [false, false, false, false, false]
+
+// ---- 1. Verified `trie_has_typed_view` (fast hit, fast miss, shadowed multi-type fallback, collision hash) ----
+
+let shadowed_env := (false, [
+	(8, (t(7), t(200))),
+	(3, (t(7), t(999))),
+	(8, (t(7), t(100))),
+	(8, (t(3), t(50)))
+])
+
+let ht_new := trie_has_typed_view(5, env_key_hash5, t(7), t(200))
+let ht_old := trie_has_typed_view(5, env_key_hash5, t(7), t(100))
+let ht_wrong := trie_has_typed_view(5, env_key_hash5, t(7), t(999))
+let ht_miss := trie_has_typed_view(5, env_key_hash5, t(42), t(100))
+let ht_coll := trie_has_typed_view(5, const_hash5, t(7), t(100))
+
+test ht_new.spec(shadowed_env) = true
+test ht_new.value(shadowed_env) = true
+test ht_old.spec(shadowed_env) = true
+test ht_old.value(shadowed_env) = true
+test ht_wrong.spec(shadowed_env) = false
+test ht_wrong.value(shadowed_env) = false
+test ht_miss.spec(shadowed_env) = false
+test ht_miss.value(shadowed_env) = false
+test ht_coll.spec(shadowed_env) = true
+test ht_coll.value(shadowed_env) = true
+
+// ---- 2. Verified `trie_resolve_head_view` (concrete, unsubstituted fast miss, chained & shadowed subst) ----
+
+let subst_env := (false, [
+	(1, (2, t(999))),
+	(1, (5, t(111))),
+	(1, (2, t(555))),
+	(1, (1, (2, 2)))
+])
+
+let rh_conc := trie_resolve_head_view(5, env_key_hash5, t(42))
+let rh_free := trie_resolve_head_view(5, env_key_hash5, (2, 9))
+let rh_direct := trie_resolve_head_view(5, env_key_hash5, (2, 5))
+let rh_shadow := trie_resolve_head_view(5, env_key_hash5, (2, 2))
+let rh_chain := trie_resolve_head_view(5, env_key_hash5, (2, 1))
+let rh_coll := trie_resolve_head_view(5, const_hash5, (2, 2))
+
+test rh_conc.spec(subst_env) = rh_conc.value(subst_env)
+test rh_free.spec(subst_env) = (2, 9)
+test rh_free.value(subst_env) = (2, 9)
+test rh_direct.spec(subst_env) = t(111)
+test rh_direct.value(subst_env) = t(111)
+test rh_shadow.spec(subst_env) = t(555)
+test rh_shadow.value(subst_env) = t(555)
+test rh_chain.spec(subst_env) = rh_chain.value(subst_env)
+test rh_coll.spec(subst_env) = rh_coll.value(subst_env)
+
+// ---- 3. Verified `trie_cert_walk_view` (`engine_refinement.disp` + `trie_cert_walk_refines`) ----
+
+let walk_view := trie_cert_walk_view(5, env_key_hash5)
+let walk_view_coll := trie_cert_walk_view(5, const_hash5)
+
+let mk_cert := {r, ds, ty, v, pf} => (r, ds, ty, v, pf)
+
+let w_dep1 := mk_cert(K.ROW_BASE, [], K.Unit, 10, Min.eff_op((0, t), t))
+let w_dep2 := mk_cert(K.ROW_BASE, [w_dep1], K.Unit, 11, Min.eff_op((1, t), Min.eff_op((0, (t(10), t(K.Unit))), t)))
+let w_parent := mk_cert(K.ROW_BASE, [w_dep1, w_dep2], K.Unit, 12, Min.eff_op((0, (t(11), t(K.Unit))), t))
+let w_miss := mk_cert(K.ROW_BASE, [w_dep1], K.Unit, 12, Min.eff_op((0, (t(99), t(K.Unit))), t))
+let w_bad_row := mk_cert(K.ROW_BASE, [mk_cert(K.ROW_INTENSIONAL, [], K.Unit, 10, Min.eff_op((0, t), t))], K.Unit, 12, Min.eff_op((0, (t(10), t(K.Unit))), t))
+
+test walk_view.spec(w_dep1) = true
+test walk_view.value(w_dep1) = true
+test walk_view.spec(w_dep2) = true
+test walk_view.value(w_dep2) = true
+test walk_view.spec(w_parent) = true
+test walk_view.value(w_parent) = true
+test walk_view.spec(w_miss) = false
+test walk_view.value(w_miss) = false
+test walk_view.spec(w_bad_row) = false
+test walk_view.value(w_bad_row) = false
+test walk_view_coll.value(w_parent) = true
+test walk_view_coll.value(w_miss) = false
+
+// ---- 4. Experimental 17-op `F_trie_min` / 19-op `F_trie_prod` vs `Min.check_cert` & `core/kernel.disp` ----
+
+let F_trie_const := make_trie_checker(5, const_hash5)
+
+let c_nat_add_m := Prod.D_prod(Bench.cert_nat_add)
+let c_add_rhs_m := Prod.D_prod(Bench.cert_add_rhs)
+let c_ack_m := Prod.D_prod(Bench.cert_ack)
+let c_reuse_m := Prod.D_prod(Bench.cert_reuse_left)
+let c_tr_add_m := Prod.D_prod(Bench.cert_tr_add)
+let c_tr_ack_m := Prod.D_prod(Bench.cert_tr_ack)
+
+test F_trie_min(c_nat_add_m) = true
+test F_trie_min(c_add_rhs_m) = true
+test F_trie_min(c_ack_m) = true
+test F_trie_min(c_reuse_m) = true
+test F_trie_min(c_tr_add_m) = true
+test F_trie_min(c_tr_ack_m) = true
+
+test F_trie_min_d3(c_nat_add_m) = true
+test F_trie_min_h5(c_ack_m) = true
+test F_trie_const(c_add_rhs_m) = true
+
+test F_trie_prod(Bench.cert_nat_add) = true
+test F_trie_prod(Bench.cert_add_rhs) = true
+test F_trie_prod(Bench.cert_ack) = true
+test F_trie_prod(Bench.cert_reuse_left) = true
+test F_trie_prod(Bench.cert_tr_add) = true
+test F_trie_prod(Bench.cert_tr_ack) = true
+
+// ---- 5. Multi-dep certificate stress & negative / anti-cheat rejections ----
+
+let mk_nat_dep := {n} =>
+	mk_cert(K.ROW_BASE, [], Nat, n, Min.eff_op((0, 1024), t))
+
+let rec mk_nat_deps := {n} =>
+	if (is_zero(n)) { [] }
+	else { cons(mk_nat_dep(n), mk_nat_deps(nat_pred(n))) }
+
+let deps16 := mk_nat_deps(16)
+let c_multi_ok_first := mk_cert(K.ROW_BASE, deps16, Nat, 16, Min.eff_op((0, 0), t))
+let c_multi_ok_last := mk_cert(K.ROW_BASE, deps16, Nat, 1, Min.eff_op((0, 0), t))
+let c_multi_bad_val := mk_cert(K.ROW_BASE, deps16, Nat, t(t), Min.eff_op((0, 0), t))
+let c_bad_row := mk_cert(K.ROW_BASE, [Bench.cert_nat_add], Nat, 1, Min.eff_op((0, 16), t))
+let cert_pf := {c} => {
+	let (_r, _d, _ty, _v, pf) := c
+	pf
+}
+let c_tampered_add := mk_cert(K.ROW_IND, [], Min.Fn(Nat, Min.Fn(Nat, Nat)), t, cert_pf(c_nat_add_m))
+
+test Min.check_cert(c_multi_ok_first) = true
+test F_trie_min(c_multi_ok_first) = true
+test Min.check_cert(c_multi_ok_last) = true
+test F_trie_min(c_multi_ok_last) = true
+test F_trie_min_d3(c_multi_ok_last) = true
+test F_trie_const(c_multi_ok_last) = true
+
+test Min.check_cert(c_multi_bad_val) = false
+test F_trie_min(c_multi_bad_val) = false
+test F_trie_min(c_bad_row) = false
+test F_trie_prod(c_bad_row) = false
+test F_trie_min(c_tampered_add) = false
+test F_trie_min(t) = false
+test F_trie_prod(t) = false
+
+// ---- 6. Differential coverage: W (13/14), WRec (16), Intensional (17/18), Memo/Pred & malformed continuations ----
+
+let EmptyTy := {_v} => false
+let w_empty_ty := Min.W(Min.Bool, {_b} => EmptyTy)
+let pf_w_intro := Min.eff_op((13, 64), (Min.eff_op((0, 32), t), Min.eff_op((6, 64), Min.eff_op((0, 32), t))))
+let c_w_intro := mk_cert(K.ROW_INTENSIONAL, [], w_empty_ty, (true, {_x} => t), pf_w_intro)
+
+let pf_w_unpack := Min.eff_op((6, 64), Min.eff_op((14, (0, 64)), Min.eff_op((0, 64), t)))
+let c_w_unpack := mk_cert(K.ROW_INTENSIONAL, [], Min.Fn(w_empty_ty, Min.Unit), {_w} => t, pf_w_unpack)
+
+let w_bool_ty := Min.Fn(Min.W(Min.Bool, {_b} => Min.Unit), Min.Unit)
+let w_const_unit := seal(Min.w_rec_h, {_a, _f, _ih} => t)
+let pf_wrec := Min.eff_op((16, 256),
+	Min.eff_op((6, 256), Min.eff_op((6, 256), Min.eff_op((6, 256), Min.eff_op((0, 256), t)))))
+let c_wrec := mk_cert(K.ROW_INTENSIONAL, [], w_bool_ty, w_const_unit, pf_wrec)
+
+let pf_int_split := Min.eff_op((6, 64),
+	Min.eff_op((17, 0), (Min.eff_op((0, 32), t), (Min.eff_op((0, 32), t), Min.eff_op((0, 32), t)))))
+let c_int_split := mk_cert(K.ROW_INTENSIONAL, [], Min.Fn(Min.Tree, Min.Unit), {_x} => t, pf_int_split)
+
+let pf_int_eq_neq := Min.eff_op((18, (t(0), t(1))), (Min.eff_op((0, 16), t), Min.eff_op((0, 16), t)))
+let c_int_eq_neq := mk_cert(K.ROW_INTENSIONAL, [], Min.Unit, t, pf_int_eq_neq)
+let pf_int_eq_same := Min.eff_op((18, (t(0), t(0))), (Min.eff_op((0, 16), t), Min.eff_op((0, 16), t)))
+let c_int_eq_same := mk_cert(K.ROW_INTENSIONAL, [], Min.Unit, t, pf_int_eq_same)
+
+// Memo (`tag=9` from `PiOp.App`) + Pred (`tag=3` from `ty_assume_base` on `Nat`) interaction inside `te_m_step`.
+let pf_memo_pred := Min.eff_op((6, 64), Min.eff_op((6, 64),
+	Min.eff_op((7, ((2, 0), (t(Nat), t((t, Nat))), (2, 1), 64)),
+		(Min.eff_op((0, 32), t), Min.eff_op((0, 64), t)))))
+let c_memo_pred := mk_cert(K.ROW_BASE, [], Min.Fn(Min.Fn(Nat, Nat), Min.Fn(Nat, Nat)), {f, x} => f(x), pf_memo_pred)
+
+// Malformed continuations must be rejected identically by both checkers.
+let c_malformed_split := mk_cert(K.ROW_INTENSIONAL, [], Min.Fn(Min.Tree, Min.Unit), {_x} => t, Min.eff_op((6, 64), Min.eff_op((17, 0), t)))
+let c_malformed_caseeq := mk_cert(K.ROW_INTENSIONAL, [], Min.Unit, t, Min.eff_op((18, (t(0), t(1))), t))
+let c_malformed_w := mk_cert(K.ROW_INTENSIONAL, [], w_empty_ty, (true, {_x} => t), Min.eff_op((13, 64), t))
+let c_malformed_piapp := mk_cert(K.ROW_BASE, [], Min.Unit, t, Min.eff_op((7, t), t))
+
+test Min.check_cert(c_w_intro) = true
+test F_trie_min(c_w_intro) = true
+test Min.check_cert(c_w_unpack) = true
+test F_trie_min(c_w_unpack) = true
+test Min.check_cert(c_wrec) = true
+test F_trie_min(c_wrec) = true
+test Min.check_cert(c_int_split) = true
+test F_trie_min(c_int_split) = true
+test Min.check_cert(c_int_eq_neq) = true
+test F_trie_min(c_int_eq_neq) = true
+test Min.check_cert(c_int_eq_same) = true
+test F_trie_min(c_int_eq_same) = true
+test Min.check_cert(c_memo_pred) = true
+test F_trie_min(c_memo_pred) = true
+test Min.check_cert(c_malformed_split) = false
+test F_trie_min(c_malformed_split) = false
+test Min.check_cert(c_malformed_caseeq) = false
+test F_trie_min(c_malformed_caseeq) = false
+test Min.check_cert(c_malformed_w) = false
+test F_trie_min(c_malformed_w) = false
+test Min.check_cert(c_malformed_piapp) = false
+test F_trie_min(c_malformed_piapp) = false

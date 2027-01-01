@@ -18,9 +18,9 @@ Classify every changed file before scoring. Review rigor must match the file's a
 
 | Tier | What lives here | Review standard |
 |---|---|---|
-| **Tier 1 — TCB & Verification Anchors** | `core/kernel.disp`, `core/min_kernel.disp`, `core/sym_machine.disp`, `core/chk/`, `core/lean/{Semantics,Spec,MinSpec}.lean`, `core/rocq/{Semantics,Spec,MinSpec}.v`, `core/verify.sh`, `core/verify_min.sh`, `core/verify_ext.sh`, `core/export.py`, `core/export_min.py`, `core/export_witness.py`, `boot/disp-boot/` evaluator & lock checks | Zero tolerance for soundness holes, weakened specs, vacuity, or trust-boundary drift. |
+| **Tier 1 — TCB & Verification Anchors** | `core/kernel.disp`, `core/min_kernel.disp`, `core/sym_machine.disp`, `core/chk/`, `core/lean/{Semantics,Spec,MinSpec}.lean`, `core/rocq/{Semantics,Spec,MinSpec}.v`, `core/verify.sh`, `core/verify_min.sh`, `core/verify_ext.sh`, `core/export.py`, `core/export_witness.py`, `boot/disp-boot/` evaluator & lock checks | Zero tolerance for soundness holes, weakened specs, vacuity, or trust-boundary drift. |
 | **Tier 2 — Machine-Checked Proofs & Verified Libraries** | `core/lean/*.lean`, `core/rocq/*.v`, checked `lib/**/*.disp` (`open use`d under `core/kernel.disp`) | Verify theorem statements match intent, zero extra axioms / `sorry` / `Admitted`, clean structure, reasonable compile time. |
-| **Tier 3 — Untrusted Tooling, Search, Tactics & Docs** | `core/paired.py`, `lib/theories/auto.disp`, `lib/theories/tactics.disp`, `scripts/`, benchmarks, docs | Output is checked by Tier 1/2. Judge by real caller contracts, clarity, and speed — **never** apply TCB-level caps for synthetic malformed-input edge cases whose bad output would already be rejected by Tier 1/2. |
+| **Tier 3 — Untrusted Tooling, Search, Tactics & Docs** | `core/paired.py`, `lib/prover/auto.disp`, `lib/prover/tactics.disp`, `scripts/`, benchmarks, docs | Output is checked by Tier 1/2. Judge by real caller contracts, clarity, and speed — **never** apply TCB-level caps for synthetic malformed-input edge cases whose bad output would already be rejected by Tier 1/2. |
 
 ---
 

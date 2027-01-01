@@ -727,23 +727,42 @@ raw rec eff_engine := {h, branch, req} => {
 raw check_eff := {h, T, v, pf} => eff_engine(h, pf, ((empty_env, 0), goal_call(t(T), t(v)), pf))
 raw rec row_subset := {row, allowed} =>
 	match row { Leaf => true, Fork(cap, rest) => row_has(allowed, cap) && row_subset(rest, allowed), _ => false }
-raw rec cert_walk := {state, node} =>
+
+/// A theory answers four questions: 0 = may a certificate use this mode, 1 = may `mode` import `dep_mode`,
+/// 2 = does the proof hold, 3 = the environment extended by a checked import.
+/// With a leaf state, `node` is a certificate. With `t((mode, env))` it is a list of imports to add to `env`.
+raw rec cert_walk_th := {th, state, node} =>
 	if (is_leaf(state)) {
-		let (row, deps, ty, val, pf) := node
-		is_fork(node) && is_fork(node.snd) && is_fork(node.snd.snd) && is_fork(node.snd.snd.snd) &&
-		row_subset(row, ROW_INTENSIONAL) &&
-		if let Stem(env) = cert_walk(t((row, empty_env)), deps) {
-			eff_engine(dispatch_row(row), pf, ((env, 0), goal_call(t(ty), t(val)), pf))
-		} else { false }
+		let (mode, deps, claim) := node
+		is_fork(node) && is_fork(node.snd) && is_fork(claim) && is_fork(claim.snd) &&
+		th(0, mode) &&
+		if let Stem(env) = cert_walk_th(th, t((mode, empty_env)), deps) { th(2, (mode, env, claim)) }
+		else { false }
 	} else {
-		let (row, env) := state.fst
+		let (mode, env) := state.fst
 		match node {
 			Leaf => t(env),
 			Fork(dep, rest) =>
-				if (row_subset(dep.fst, row) && cert_walk(t, dep)) {
-					cert_walk(t((row, ty_import_product(dep.snd.snd.snd.fst, env, dep.snd.snd.fst))), rest)
+				if (th(1, (dep.fst, mode)) && cert_walk_th(th, t, dep)) {
+					cert_walk_th(th, t((mode, th(3, (env, dep)))), rest)
 				} else { t },
 			_ => t,
 		}
 	}
+raw check_claim := {h, env, claim} => {
+	let (ty, val, pf) := claim
+	eff_engine(h, pf, ((env, 0), goal_call(t(ty), t(val)), pf))
+}
+/// The kernel's own theory: a mode is a capability row, ordered by inclusion.
+raw core_theory := {tag, arg} =>
+	if (tag == 0) { row_subset(arg, ROW_INTENSIONAL) }
+	else if (tag == 1) { row_subset(arg.fst, arg.snd) }
+	else if (tag == 2) {
+		let (row, env, claim) := arg
+		check_claim(dispatch_row(row), env, claim)
+	} else {
+		let (env, dep) := arg
+		ty_import_product(dep.snd.snd.snd.fst, env, dep.snd.snd.fst)
+	}
+raw cert_walk := {state, node} => cert_walk_th(core_theory, state, node)
 raw check_cert := {c} => cert_walk(t, c)

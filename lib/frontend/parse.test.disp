@@ -177,11 +177,11 @@ test parse_disp_source("x : Bool := a <-> b <-> c").fst = "Err"
 // `keeps` groups a law with the declarations that must have it. The declarations stay ordinary.
 let kept := parse_disp_surface("f : A -> B keeps R => S := g
 let rec h : A -> B -> C keeps R => S(x) => T := g by p
-k : A -> B keeps R => S :=> {x} => y
+k : A -> B keeps R => S := {x} => y
 keeps (R => ({a, b} => T)) {
 	f : A -> B := g
 	let rec h : A -> B := k by p
-	k : A -> B :=> {x} => y
+	k : A -> B := {x} => y
 }
 impl N { keeps (R => S) { f : A -> B := g; h : A -> B := k } }
 keeps := t
@@ -212,6 +212,17 @@ test refused("keeps (R => S) { f : A -> B := g; open h }") = true
 test refused("keeps (R => S) { f : A := g }") = true
 test refused("keeps (R => S) { f : A -> B keeps R => S := g }") = true
 test refused("keeps (R => S) { }") = true
+
+// `:=>` requires a `:`/`::` annotation starting with named `{x : A} ->` binders (matching the website parser).
+test parse_disp_source("f : {x : A} -> B :=> x").fst = "Ok"
+test parse_disp_source("f : [A] -> {x : A} -> A :=> x").fst = "Ok"
+test parse_disp_source("f : Implicit({A} => {x : A} -> A) :=> x").fst = "Ok"
+test refused("x :=> 1") = true
+test refused("x : Nat :=> 1") = true
+test refused("f : A -> B :=> {x} => x") = true
+test refused("f : Alg(S, C) :=> {o, k} => o") = true
+test refused("k : A -> B keeps R => S :=> {x} => y") = true
+test refused("f := { let x : Nat :=> 1; x }") = true
 
 // U64 & F64 literals, `/`, `%`, `+.`/`-.`/`*.`/`/.`/`<.`/`<=.`/`>.`/`>=.`, unary `-`/`-.`
 let num_ops := parse_disp_surface("a := 42u + 0xffu * 3u / 2u % 5u

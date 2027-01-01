@@ -273,3 +273,73 @@ let inspect_ext := ProofOp.Pi_Check(256).with_k(
 test check_eff(H_FULL, Fn(Tree, Bool), is_leaf, inspect_ext) = true
 test check_eff(H_FULL, Fn(SuperUniv, Bool), is_leaf, inspect_ext) = false
 test check_eff(H_FULL, Fn(IProp, Bool), is_leaf, inspect_ext) = false
+
+// ---- Certificates: `check_power_cert` accepts a tier mode `t(tier)` or an ordinary core row ----
+let at_tier := {tier, deps, ty, val, pf} => check_power_cert(Cert.new(t(tier), deps, ty, val, pf))
+let id_ty := Fn(Unit, Unit)
+let id_val := {x} => x
+let unit_check := ProofOp.Pure_Check(64)
+let pf_id := ProofOp.Pi_Check(512).with_k(unit_check)
+let id_at := {mode} => Cert.new(mode, [], id_ty, id_val, pf_id)
+let univ_pf := ext_pf0(Tier.Super.fst, Rule.UnivIntro.fst, 64)
+
+test check_power_cert = cert_walk_th(power_theory, t)
+test check_power_cert(id_at(ROW_FULL)) = true
+test at_tier(Tier.Super.fst, [], SuperUniv, Type_0, univ_pf) = check_eff(H_SUPER, SuperUniv, Type_0, univ_pf)
+test at_tier(Tier.Vopenka.fst, [], VopenkaUniv, WoodinUniv, pf_woodin_in_vopenka) = true
+test at_tier(Tier.Woodin.fst, [], VopenkaUniv, WoodinUniv, pf_woodin_in_vopenka) = false
+test at_tier(Tier.Vopenka.fst, [], VopenkaUniv, VopenkaUniv, pf_woodin_in_vopenka) = false
+test at_tier(Tier.Vopenka.fst, [], Empty, t, eff_pure(t)) = false
+
+// Core facts flow up: this proof applies the imported identity through its signature.
+let id_sig := (v_conc(Unit), v_fork(v_leaf, v_conc(Unit)))
+let use_id := ProofOp.Pi_Check(512).with_k(ProofOp.Pi_App(v_conc(id_val), id_sig, v_sym(0), 512).with_k((unit_check, unit_check)))
+let import_id := {tier, mode} => at_tier(tier, [id_at(mode)], id_ty, id_val, use_id)
+test import_id(Tier.Super.fst, ROW_BASE) = true
+test import_id(Tier.Vopenka.fst, ROW_FULL) = true
+test at_tier(Tier.Super.fst, [], id_ty, id_val, use_id) = false
+
+// Rows beyond `ROW_FULL` stay out, even though each is a fine core certificate.
+test check_cert(id_at(ROW_ELIM)) = true
+test check_cert(id_at(ROW_INTENSIONAL)) = true
+test import_id(Tier.Vopenka.fst, ROW_ELIM) = false
+test import_id(Tier.Vopenka.fst, ROW_INTENSIONAL) = false
+
+// Tier certificates cannot be imported at all, and core checking never accepts a tier mode.
+let id_tier := id_at(t(Tier.Super.fst))
+test check_power_cert(id_tier) = true
+test check_cert(id_tier) = false
+test import_id(Tier.Vopenka.fst, t(Tier.Super.fst)) = false
+test check_power_cert(Cert.new(ROW_FULL, [id_tier], Unit, t, unit_check)) = false
+test check_power_cert(Cert.new(ROW_INTENSIONAL, [id_tier], Unit, t, unit_check)) = false
+
+// Malformed modes and records.
+test check_power_cert(id_at(t(succ(Tier.Vopenka.fst)))) = false
+test check_power_cert(id_at(t(t(t)))) = false
+test check_power_cert(id_at(t((ROW_FULL, Tier.Super.fst)))) = false
+test check_power_cert(id_at([t(t)])) = false
+test check_power_cert(t) = false
+test check_power_cert((t(Tier.Super.fst), t)) = false
+test check_power_cert((t(Tier.Super.fst), ([], id_ty))) = false
+test at_tier(Tier.Super.fst, t(t), id_ty, id_val, pf_id) = false
+
+// Why: the classical witness is erased, so it does not compute like a proof. Its type says
+// `through_lem` returns a Unit, but it returns 3; as an ordinary fact it would prove a false claim.
+let lem_ty := Fn(Fn(Fn(Unit, Empty), Empty), Unit)
+let dn := {f} => f(t)
+let through_lem := delayed(lem_witness, dn)
+test Unit(through_lem(t)) = false
+let lem_sig := (v_conc(Fn(Fn(Unit, Empty), Empty)), v_fork(v_leaf, v_conc(Unit)))
+let to_empty := (v_conc(Unit), v_fork(v_leaf, v_conc(Empty)))
+let pf_dn := ProofOp.Pi_Check(512).with_k(ProofOp.Pi_App(v_sym(1), to_empty, v_leaf, 512).with_k((unit_check, unit_check)))
+let pf_through := ProofOp.Pi_Check(512).with_k(ProofOp.Pi_App(v_conc(lem_witness), lem_sig, v_conc(dn), 512).with_k((pf_dn, unit_check)))
+let run_through := {h, env} => eff_engine(h, pf_through, Req.new(Ctx.new(env, 0), goal_call(v_conc(id_ty), v_conc(through_lem)), pf_through))
+let lem_assumed := Ty.assume_verified(empty_env, lem_ty, lem_witness)
+test run_through(H_FULL, lem_assumed) = true
+test run_through(H_CLASSICAL, lem_assumed) = true
+test run_through(H_CLASSICAL, empty_env) = false
+let lem_cert := Cert.new(t(Tier.Classical.fst), [], lem_ty, lem_witness, pf_lem_nat)
+test check_power_cert(lem_cert) = true
+test at_tier(Tier.Impred.fst, [], lem_ty, lem_witness, pf_lem_nat) = false
+test at_tier(Tier.Classical.fst, [lem_cert], id_ty, through_lem, pf_through) = false
+test check_power_cert(Cert.new(ROW_FULL, [lem_cert], id_ty, through_lem, pf_through)) = false

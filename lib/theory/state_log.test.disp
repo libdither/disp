@@ -1,0 +1,47 @@
+// Tests for `lib/theory/state_log.disp`: the state model, and logging derived from it.
+open use "../surface.disp"
+open use "core.disp"
+open use "run.disp"
+open use "state_log.disp"
+
+let prove := b_check_row(ROW_ELIM, 8, 4096)
+let BB := StateSig(Bool)
+let get := (true, t)
+let put := {s} => (false, s)
+let flip := {b} => if (b) { false } else { true }
+let sm := state_mod(Bool, Bool)
+
+// put(flip(get)); return the old state
+let tick := free_bind(BB, Bool, Bool, {s} => free_bind(BB, Unit, Bool, {_u} => free_pure(BB, Bool, s), free_perform(BB, put(flip(s)))), free_perform(BB, get))
+let run_state := run_mod(StateTh(Bool, Bool), Bool, Bool -> Pair(Bool, Bool), {r, s} => (r, s), sm)
+test run_state(tick, true) = (true, false)
+test run_state(free_bind(BB, Bool, Bool, {_b} => tick, tick), true) = (false, true)
+test prove(ModOn(StateTh(Bool, Bool), Bool -> Pair(Bool, Bool)), sm) = true
+
+// A handler that ignores writes is not a state model.
+let drop_put := {o, k, s} => if (o.fst) { k(s, s) } else { k(t, s) }
+test prove(ModOn(StateTh(Bool, Bool), Bool -> Pair(Bool, Bool)), (drop_put, sm.snd)) = false
+// Nor is a constant observation, thanks to the law for returned values.
+let const_run := {_c, _s} => (true, true)
+let const_laws := (const_run, {_r, _s} => t, {_r, _s} => t, {_k, _s} => t, {_s1, _k, _s} => t)
+test prove(ModOn(StateTh(Bool, Bool), Unit), ({_o, _k} => t, const_laws)) = false
+
+// Logging through the derived model puts the newest message first.
+let LB := LogSig(Bool)
+let WB := WList(Bool)
+let lm := log_theory_map(Bool, Bool, WB -> Pair(Bool, WB), state_mod(WB, Bool))
+let say := {m, rest} => free_bind(LB, Unit, Bool, {_u} => rest, free_perform(LB, m))
+let prog := say(true, say(false, free_pure(LB, Bool, true)))
+let run_log := run_mod(LogTh(Bool, Bool), Bool, WB -> Pair(Bool, WB), {r, s} => (r, s), lm)
+test run_log(prog, wnil).fst = true
+test run_log(prog, wnil).snd = wcons(false, wcons(true, wnil))
+test run_log(free_pure(LB, Bool, false), wcons(true, wnil)) = (false, wcons(true, wnil))
+let logged := {m} => {
+	let (log, run, _, _, _) := m
+	run(log(true, {_u, s} => (false, s)), wnil)
+}
+test logged(lm) = (false, wcons(true, wnil))
+
+// A constant observation fails `LogLaw` too, thanks to `ret` / `ret_ok`.
+let bogus_log_laws := ({_c, _s} => (true, wnil), {_r} => t, {_r, _s} => t, {_m, _k, _s} => t)
+test prove(ModOn(LogTh(Bool, Bool), Unit), ({_m, _k} => t, bogus_log_laws)) = false

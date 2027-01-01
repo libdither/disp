@@ -22,7 +22,7 @@ let rec pf_add_fast : {a : Nat, b : Nat} -> Path(Nat, add_spec(a, b), add_fast(a
 let v_add_fast : View(T_add) := View.of_path("disp-fast", T_add, add_spec, add_fast, pf_add_fast)
 
 // Check the exact workers used by the native benchmark and their pointwise equality.
-let Folds := use raw "../theories/recursor_cases.disp"
+let Folds := use raw "../prover/recursor_cases.disp"
 let add_view := View.of_path("direct recursion", T_add, Folds.add, Folds.fast, Folds.path)
 test b_check_module_row(ROW_HYBRID, 5, 2048, [
 	(t, T_add, View.spec(add_view)),

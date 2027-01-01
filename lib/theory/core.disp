@@ -1,0 +1,68 @@
+// Effect theories (operations plus laws), their models, and maps between them.
+open use "../surface.disp"
+raw let elab_settings := cons(("seed_row", ROW_DATA), elab_settings)
+
+/// A signature: operations and the response type of each.
+Sig : Type_1 := Record {
+	Op   : Type_0
+	Resp : Op -> Type_0
+}
+
+/// A free program over a signature returning `R`.
+Prog : {S : Sig, R : Type_0} -> Type_0 :=> Free(S.Op, S.Resp, R)
+
+/// One handler clause per operation, in continuation-passing style, on a carrier `C`.
+Alg : {S : Sig, C : Type_0} -> Type_0 :=>
+	{o : S.Op} -> (S.Resp(o) -> C) -> C
+
+/// A signature plus the laws an algebra must satisfy; the laws may bundle extra observations.
+Theory : Type_1 := Record {
+	sig : Sig
+	law : {C : Type_0} -> Alg(sig, C) -> Type_0
+}
+
+/// A lawful algebra on a fixed carrier.
+ModOn : {T : Theory, C : Type_0} -> Type_0 :=> Record {
+	alg : Alg(T.sig, C)
+	ok  : T.law(C, alg)
+}
+
+/// A carrier together with a lawful algebra on it.
+Mod : {T : Theory} -> Type_1 :=> Record {
+	C   : Type_0
+	mod : ModOn(T, C)
+}
+
+/// Two independent models on one carrier.
+ModPair : {T1 : Theory, T2 : Theory, C : Type_0} -> Type_0 :=> Record {
+	left  : ModOn(T1, C)
+	right : ModOn(T2, C)
+}
+
+/// Two models on one carrier, tied together by a compatibility relation.
+ModJoin : {T1 : Theory, T2 : Theory, Rel : {C : Type_0} -> ModPair(T1, T2, C) -> Type_0, C : Type_0} -> Type_0 :=> Record {
+	models : ModPair(T1, T2, C)
+	rel    : Rel(C, models)
+}
+
+/// The disjoint union of two signatures.
+SumSig : {S1 : Sig, S2 : Sig} -> Sig :=> (
+	Sigma(Bool, {b} => if (b) { S1.Op } else { S2.Op }),
+	{s} => if (s.fst) { S1.Resp(s.snd) } else { S2.Resp(s.snd) }
+)
+
+/// The combined handler of a pair of models.
+pair_alg : {T1 : Theory, T2 : Theory, C : Type_0, p : ModPair(T1, T2, C)} -> Alg(SumSig(T1.sig, T2.sig), C) :=> {s, k} =>
+	if (s.fst) { p.left.alg(s.snd, k) } else { p.right.alg(s.snd, k) }
+
+/// Turns every `T2` model into a `T1` model on the same carrier.
+TheoryMap : {T1 : Theory, T2 : Theory} -> Type_1 :=> {C : Type_0} -> ModOn(T2, C) -> ModOn(T1, C)
+/// Like `TheoryMap`, but the carrier may change.
+Interp : {T1 : Theory, T2 : Theory} -> Type_1 :=> Mod(T2) -> Mod(T1)
+map_id : {T : Theory} -> TheoryMap(T, T) :=> {_C, m} => m
+map_comp : {T1 : Theory, T2 : Theory, T3 : Theory, f : TheoryMap(T1, T2), g : TheoryMap(T2, T3)} -> TheoryMap(T1, T3) :=> {C, m3} => f(C, g(C, m3))
+interp_comp : {T1 : Theory, T2 : Theory, T3 : Theory, f : Interp(T1, T2), g : Interp(T2, T3)} -> Interp(T1, T3) :=> {m3} => f(g(m3))
+
+/// Translates each operation into a program over another signature; says nothing about laws.
+SynTrans : {S1 : Sig, S2 : Sig} -> Type_0 :=>
+	{o : S1.Op} -> Prog(S2, S1.Resp(o))

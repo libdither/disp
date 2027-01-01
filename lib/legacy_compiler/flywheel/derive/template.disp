@@ -8,7 +8,7 @@ raw open use raw "../../../raw_util.disp"
 raw open use raw "../../../../core/eff.disp"
 raw open use raw "../../../../core/sym_machine.disp"
 raw open use "../../../../core/kernel.disp"
-raw open use raw "../../../theories/auto.disp"
+raw open use raw "../../../prover/auto.disp"
 raw open use raw "../policy.disp"
 
 raw let constants := [eff_op_k(ProofOp.Pure_Check(0)), v_conc(Any), v_conc(Tree),

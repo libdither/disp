@@ -1,0 +1,266 @@
+// Verified test suite for `lib/checkers/engine_refinement.disp` instantiating `eff_engine_cell`,
+// `open_handler_compose_cell`, `engine_run_pf_cell_go`, `cert_walk_top_cell`, `ReprCell.observe_view`,
+// and `eq_to_refines_id` on `SixBucketStore` (`R_env` with a parameterized open extension handler).
+// Polymorphic `TrieEnv` (`R_trie_env`) instantiation is verified in `lib/checkers/trie_checker_e2e.disp`.
+// lint-allow-file(no-tree-type)
+open use "../surface.disp"
+let elab_settings := cons(("seed_depth", 8), elab_settings)
+open use "../virtual_double/cell.disp"
+open use "../virtual_double/repr.disp"
+open use "../../core/primitives.disp"
+open use "../../core/eff.disp"
+open use "../../core/sym_machine.disp"
+open use "../../core/kernel.disp"
+open use "store_filters.disp"
+open use "store_refinement.disp"
+open use "checker_refinement.disp"
+open use "engine_refinement.disp"
+
+// ---- 1. Instantiate on `SixBucketStore` (`FlatEnv` <-> `BucketEnv` via `R_env`) ----
+// Exercises `open_handler_extend` + `open_handler_compose_cell` (tag-2 predicate extension op
+// parameterized by `pred_ty` over base typed-lookup + tag-1 sequencing handler),
+// `engine_run_pf_cell_go`, `cert_walk_top_cell`, `ReprView`, and `RefinesType`.
+
+let Log := List(Tree)
+let FlatEnv := Pair(Tree, Log)
+let BucketEnv := Pair(Tree, Pair(Log, Pair(Log, Pair(Log, Pair(Log, Log)))))
+
+let rec is_seq_op_b : Tree -> Bool := {op} => if let Fork(tag, _arg) = op { tag == 1 } else { false }
+let rec is_ext_op_b : Tree -> Bool := {op} => if let Fork(tag, _arg) = op { tag == 2 } else { false }
+let is_stem_cell : RelCell(Tree, Tree, Bool, Bool, Eq, Eq, is_stem, is_stem) := {_a, _b, e} => seq(e, qed)
+
+let flat_empty : FlatEnv := (false, nil)
+let bucket_empty : BucketEnv := (false, nil, nil, nil, nil, nil)
+let flat_push : Tree -> FlatEnv -> FlatEnv := {entry, f} => (f.fst, cons(entry, f.snd))
+let bucket_push_facts : Tree -> BucketEnv -> BucketEnv := {entry, b} => {
+	let (p, s, m, pr, e, f) := b
+	(p, s, m, pr, e, cons(entry, f))
+}
+
+let flat_pruned : FlatEnv -> Bool := {f} => f.fst == true
+let bucket_pruned : BucketEnv -> Bool := {b} => b.fst == true
+let pruned_cell_bucket : RelCell(FlatEnv, BucketEnv, Bool, Bool, R_env, Eq, flat_pruned, bucket_pruned) :=
+	{_f, _b, r} => {
+		let (rp, _rs, _rm, _rpr, _re, _rf) := r
+		seq(rp, qed)
+	}
+
+let flat_imp_bucket : Tree -> Tree -> FlatEnv -> FlatEnv := {ty, val, f} =>
+	flat_push(Layer.LTyped(t(val), t(ty)), f)
+let bucket_imp_bucket : Tree -> Tree -> BucketEnv -> BucketEnv := {ty, val, b} =>
+	bucket_push_facts(Layer.LTyped(t(val), t(ty)), b)
+let rec imp_cell_bucket : {ty : Tree, val : Tree} ->
+	RelCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, R_env, R_env, flat_imp_bucket(ty, val), bucket_imp_bucket(ty, val)) :=
+	{ty, val} => push_typed_cell(t(val), t(ty))
+
+let rec base_leaf_flat : Tree -> FlatEnv -> Bool := {op, env} =>
+	match op {
+		Leaf => true,
+		Stem(_c) => false,
+		Fork(_tag, arg) => is_stem(env_lookup_tagged(env.snd, ENV_TYPED, arg)),
+	}
+
+let rec base_leaf_bucket : Tree -> BucketEnv -> Bool := {op, env} =>
+	match op {
+		Leaf => true,
+		Stem(_c) => false,
+		Fork(_tag, arg) => is_stem(env_lookup_tagged(bucket_facts(env), ENV_TYPED, arg)),
+	}
+
+let base_h_flat : HandlerOf(FlatEnv) := {go, env, nx, goal, op, k} =>
+	if (is_seq_op_b(op)) { go(env, nx, goal, k) } else { base_leaf_flat(op, env) }
+let base_h_bucket : HandlerOf(BucketEnv) := {go, env, nx, goal, op, k} =>
+	if (is_seq_op_b(op)) { go(env, nx, goal, k) } else { base_leaf_bucket(op, env) }
+
+let rec lookup_stem_cell : {arg : Tree} ->
+	RelCell(FlatEnv, BucketEnv, Bool, Bool, R_env, Eq,
+		{e1} => is_stem(env_lookup_tagged(e1.snd, ENV_TYPED, arg)),
+		{e2} => is_stem(env_lookup_tagged(bucket_facts(e2), ENV_TYPED, arg))) :=
+	{arg} => RelPaste(FlatEnv, BucketEnv, Tree, Tree, Bool, Bool, R_env, Eq, Eq,
+		{e1} => env_lookup_tagged(e1.snd, ENV_TYPED, arg),
+		{e2} => env_lookup_tagged(bucket_facts(e2), ENV_TYPED, arg),
+		is_stem, is_stem, lookup_typed_cell(arg), is_stem_cell)
+
+let base_leaf_cell_bucket : {op : Tree} ->
+	RelCell(FlatEnv, BucketEnv, Bool, Bool, R_env, Eq, base_leaf_flat(op), base_leaf_bucket(op)) :=
+	{op} => match op {
+		Leaf => {_e1, _e2, _re} => qed,
+		Stem(_c) => {_e1, _e2, _re} => qed,
+		Fork(_tag, arg) => lookup_stem_cell(arg),
+	}
+
+let base_h_cell_bucket : HandlerCell(FlatEnv, BucketEnv, R_env, base_h_flat, base_h_bucket) :=
+	{_go1, _go2, r_go, nx, goal, op, k} =>
+		if (is_seq_op_b(op) == true) { {e1, e2, re} => r_go(nx, goal, k, e1, e2, re) }
+		else if (is_seq_op_b(op) == false) { {e1, e2, re} => base_leaf_cell_bucket(op, e1, e2, re) }
+		else { {_e1, _e2, _re} => qed }
+
+// Parameterized open extension handler (tag-2 predicate op, modeling guarded extension dispatch)
+let ext_h_flat : Tree -> HandlerOf(FlatEnv) := {pred_ty, _go, env, _nx, _goal, op, _k} =>
+	env_has_pair(env.snd, ENV_PRED, op, pred_ty)
+let ext_h_bucket : Tree -> HandlerOf(BucketEnv) := {pred_ty, _go, env, _nx, _goal, op, _k} =>
+	env_has_pair(bucket_pred(env), ENV_PRED, op, pred_ty)
+let ext_h_cell_bucket : {pred_ty : Tree} ->
+	HandlerCell(FlatEnv, BucketEnv, R_env, ext_h_flat(pred_ty), ext_h_bucket(pred_ty)) :=
+	{pred_ty, _go1, _go2, _r_go, _nx, _goal, op, _k} => has_pred_cell(op, pred_ty)
+
+let full_h_flat : Tree -> Tree -> HandlerOf(FlatEnv) := {pred_ty, _row} =>
+	open_handler_extend(FlatEnv, is_ext_op_b, ext_h_flat(pred_ty), base_h_flat)
+let full_h_bucket : Tree -> Tree -> HandlerOf(BucketEnv) := {pred_ty, _row} =>
+	open_handler_extend(BucketEnv, is_ext_op_b, ext_h_bucket(pred_ty), base_h_bucket)
+let rec full_h_cell_bucket : {pred_ty : Tree, row : Tree} ->
+	HandlerCell(FlatEnv, BucketEnv, R_env, full_h_flat(pred_ty, row), full_h_bucket(pred_ty, row)) :=
+	{pred_ty, _row} => open_handler_compose_cell(FlatEnv, BucketEnv, R_env, is_ext_op_b,
+		ext_h_flat(pred_ty), ext_h_bucket(pred_ty), base_h_flat, base_h_bucket,
+		ext_h_cell_bucket(pred_ty), base_h_cell_bucket)
+
+let flat_env_ty : Type_0 := FlatEnv
+let bucket_env_ty : Type_0 := BucketEnv
+
+let flat_run_pf_bucket : Tree -> Tree -> Tree -> Tree -> Tree -> flat_env_ty -> Bool :=
+	{pred_ty} => engine_run_pf(flat_env_ty, flat_pruned, full_h_flat(pred_ty))
+let bucket_run_pf_bucket : Tree -> Tree -> Tree -> Tree -> Tree -> bucket_env_ty -> Bool :=
+	{pred_ty} => engine_run_pf(bucket_env_ty, bucket_pruned, full_h_bucket(pred_ty))
+let rec bucket_run_pf_cell : {pred_ty : Tree, row : Tree, ty : Tree, val : Tree, pf : Tree} ->
+	RelCell(flat_env_ty, bucket_env_ty, Bool, Bool, R_env, Eq,
+		flat_run_pf_bucket(pred_ty, row, ty, val, pf),
+		bucket_run_pf_bucket(pred_ty, row, ty, val, pf)) :=
+	{pred_ty, row, ty, val, pf} => engine_run_pf_cell_go(pf, flat_env_ty, bucket_env_ty, R_env,
+		flat_pruned, bucket_pruned, pruned_cell_bucket,
+		full_h_flat(pred_ty), full_h_bucket(pred_ty), full_h_cell_bucket(pred_ty),
+		row, ty, val)
+
+let rec bucket_walk_for_runner : {c : Tree,
+	r1 : Tree -> Tree -> Tree -> Tree -> flat_env_ty -> Bool,
+	r2 : Tree -> Tree -> Tree -> Tree -> bucket_env_ty -> Bool,
+	r_cell : {row : Tree, ty : Tree, val : Tree, pf : Tree} ->
+		RelCell(flat_env_ty, bucket_env_ty, Bool, Bool, R_env, Eq, r1(row, ty, val, pf), r2(row, ty, val, pf))} ->
+	Eq(cert_walk_go(c, flat_env_ty, flat_empty, flat_imp_bucket, r1, true, ROW_INTENSIONAL, flat_empty).fst,
+		cert_walk_go(c, bucket_env_ty, bucket_empty, bucket_imp_bucket, r2, true, ROW_INTENSIONAL, bucket_empty).fst) :=
+	{c, r1, r2, r_cell} => cert_walk_top_cell(c, flat_env_ty, bucket_env_ty, R_env,
+		flat_empty, bucket_empty, empty_env_rel,
+		flat_imp_bucket, bucket_imp_bucket, imp_cell_bucket,
+		r1, r2, r_cell)
+
+let bucket_walk_eq : {pred_ty : Tree, c : Tree} ->
+	Eq(cert_walk_go(c, flat_env_ty, flat_empty, flat_imp_bucket, flat_run_pf_bucket(pred_ty), true, ROW_INTENSIONAL, flat_empty).fst,
+		cert_walk_go(c, bucket_env_ty, bucket_empty, bucket_imp_bucket, bucket_run_pf_bucket(pred_ty), true, ROW_INTENSIONAL, bucket_empty).fst) :=
+	{pred_ty, c} => bucket_walk_for_runner(c,
+		flat_run_pf_bucket(pred_ty), bucket_run_pf_bucket(pred_ty), bucket_run_pf_cell(pred_ty))
+
+let bucket_flat_checker : Tree -> Tree -> Bool := {pred_ty, c} =>
+	cert_walk_go(c, flat_env_ty, flat_empty, flat_imp_bucket, flat_run_pf_bucket(pred_ty), true, ROW_INTENSIONAL, flat_empty).fst
+let bucket_opt_checker : Tree -> Tree -> Bool := {pred_ty, c} =>
+	cert_walk_go(c, bucket_env_ty, bucket_empty, bucket_imp_bucket, bucket_run_pf_bucket(pred_ty), true, ROW_INTENSIONAL, bucket_empty).fst
+
+let bucket_walk_view_gen : {pred_ty : Tree} -> ReprView(Tree, Bool) := {pred_ty} =>
+	ReprCell.observe_view(Tree, Tree, Bool, Bool, Bool,
+		"vdc-sixbucket-cert-walk", Eq, Eq,
+		bucket_flat_checker(pred_ty), bucket_opt_checker(pred_ty),
+		{c, _c2, e} => seq(e, bucket_walk_eq(pred_ty, c)),
+		{c} => c, {_c} => qed,
+		{b} => b, {b} => b, {_a, _b, e} => e)
+
+let bucket_walk_refines : {pred_ty : Tree} ->
+	RefinesType(bucket_flat_checker(pred_ty), bucket_opt_checker(pred_ty), id_comb, tree_eq) := {pred_ty} =>
+	eq_to_refines_id(bucket_flat_checker(pred_ty), bucket_opt_checker(pred_ty), {c} => bucket_walk_eq(pred_ty, c))
+
+// Direct instantiation of `cert_walk_cell` on `SixBucketStore`, plus `cert_walk_repr_view` and `cert_walk_refines`
+// convenience wrappers on a lightweight unit-store handler (keeps CI shard verification fast).
+let bucket_direct_cell : {pred_ty : Tree, c : Tree} ->
+	Eq(
+		check_cert_with(flat_env_ty, flat_empty, flat_pruned, flat_imp_bucket, full_h_flat(pred_ty), c),
+		check_cert_with(bucket_env_ty, bucket_empty, bucket_pruned, bucket_imp_bucket, full_h_bucket(pred_ty), c)) :=
+	{pred_ty, c} => cert_walk_cell(flat_env_ty, bucket_env_ty, R_env,
+		flat_empty, bucket_empty, empty_env_rel,
+		flat_pruned, bucket_pruned, pruned_cell_bucket,
+		flat_imp_bucket, bucket_imp_bucket, imp_cell_bucket,
+		full_h_flat(pred_ty), full_h_bucket(pred_ty), full_h_cell_bucket(pred_ty), c)
+
+let unit_pruned : Unit -> Bool := {_u} => false
+let unit_pruned_cell : RelCell(Unit, Unit, Bool, Bool, Eq, Eq, unit_pruned, unit_pruned) := {_a, _b, _e} => qed
+let unit_imp : Tree -> Tree -> Unit -> Unit := {_ty, _val, _u} => t
+let unit_imp_cell : {ty : Tree, val : Tree} -> RelCell(Unit, Unit, Unit, Unit, Eq, Eq, unit_imp(ty, val), unit_imp(ty, val)) :=
+	{_ty, _val, _a, _b, _e} => qed
+let unit_h : Tree -> HandlerOf(Unit) := {_row, _go, _u, _nx, _goal, op, _k} => is_leaf(op)
+let unit_h_cell : {row : Tree} -> HandlerCell(Unit, Unit, Eq, unit_h(row), unit_h(row)) :=
+	{_row, _go1, _go2, _r_go, _nx, _goal, _op, _k, _a, _b, _e} => qed
+
+let unit_direct_view : ReprView(Tree, Bool) :=
+	cert_walk_repr_view(Unit, Unit, Eq, "vdc-unit-direct",
+		t, t, qed,
+		unit_pruned, unit_pruned, unit_pruned_cell,
+		unit_imp, unit_imp, unit_imp_cell,
+		unit_h, unit_h, unit_h_cell)
+
+let unit_direct_refines : RefinesType(
+		check_cert_with(Unit, t, unit_pruned, unit_imp, unit_h),
+		check_cert_with(Unit, t, unit_pruned, unit_imp, unit_h),
+		id_comb, tree_eq) :=
+	cert_walk_refines(Unit, Unit, Eq,
+		t, t, qed,
+		unit_pruned, unit_pruned, unit_pruned_cell,
+		unit_imp, unit_imp, unit_imp_cell,
+		unit_h, unit_h, unit_h_cell)
+
+// ---- 2. Runtime tests verifying exact agreement on multi-dep, extension-op (both true & false) & negative certs ----
+
+let bucket_walk_view := bucket_walk_view_gen(t(Unit))
+
+let dep_seed := Cert.new(ROW_BASE, [], Unit, 42, eff_op(t, t))
+let dep_use := Cert.new(ROW_BASE, [dep_seed], Unit, 43, eff_op((1, t), eff_op((0, t(42)), t)))
+let dep_chain := Cert.new(ROW_BASE, [dep_seed, dep_use], Unit, 44, eff_op((1, t), eff_op((0, t(43)), t)))
+let dep_fail := Cert.new(ROW_BASE, [dep_seed, dep_use], Unit, 44, eff_op((0, t(99)), t))
+let dep_ext_fail := Cert.new(ROW_BASE, [dep_seed], Unit, 44, eff_op((2, t(42)), t))
+let parent_bad_row := Cert.new(ROW_BASE, [Cert.new(ROW_INTENSIONAL, [], Unit, 1, eff_op(t, t))], Unit, 2, eff_op((0, t(1)), t))
+
+// Exercise the `true` branch of the tag-2 extension handler via `eff_engine` on a seeded `LPred` store.
+let ext_op_sample := (2, t(42))
+let ext_pf_sample := eff_op(ext_op_sample, t)
+let flat_with_pred := flat_push(OpEnv.LPred(ext_op_sample, t(Unit)), flat_empty)
+let bucket_with_pred := {
+	let (p, s, m, pr, e, f) := bucket_empty
+	(p, s, m, cons(OpEnv.LPred(ext_op_sample, t(Unit)), pr), e, f)
+}
+
+test bucket_walk_view.spec(dep_seed) = true
+test bucket_walk_view.value(dep_seed) = true
+test bucket_walk_view.spec(dep_use) = true
+test bucket_walk_view.value(dep_use) = true
+test bucket_walk_view.spec(dep_chain) = true
+test bucket_walk_view.value(dep_chain) = true
+test bucket_walk_view.spec(dep_fail) = false
+test bucket_walk_view.value(dep_fail) = false
+test bucket_walk_view.spec(dep_ext_fail) = false
+test bucket_walk_view.value(dep_ext_fail) = false
+test bucket_walk_view.spec(parent_bad_row) = false
+test bucket_walk_view.value(parent_bad_row) = false
+test bucket_walk_view.spec(t) = false
+test bucket_walk_view.value(t) = false
+test engine_with(flat_env_ty, flat_pruned, full_h_flat(t(Unit), ROW_BASE), ext_pf_sample, flat_with_pred, 0, goal_call(t(Unit), t(44)), ext_pf_sample) = true
+test engine_with(bucket_env_ty, bucket_pruned, full_h_bucket(t(Unit), ROW_BASE), ext_pf_sample, bucket_with_pred, 0, goal_call(t(Unit), t(44)), ext_pf_sample) = true
+test unit_direct_view.spec(dep_seed) = true
+test unit_direct_view.value(dep_seed) = true
+test unit_direct_view.spec(dep_fail) = false
+test unit_direct_view.value(dep_fail) = false
+
+// ---- 3. Custom theory-parameterized walker (`cert_walk_th_top_cell`, mirroring power-tier stem modes) ----
+let stem_mode_ok : Tree -> Bool := {m} => is_stem(m) || core_mode_ok(m)
+let stem_mode_le : Tree -> Tree -> Bool := {dep, m} =>
+	if (is_stem(m)) { row_subset_tot(dep, ROW_FULL) } else { row_subset_tot(dep, m) }
+
+let stem_walk_eq : {pred_ty : Tree, c : Tree} ->
+	Eq(check_cert_th_with(flat_env_ty, stem_mode_ok, stem_mode_le, flat_empty, flat_pruned, flat_imp_bucket, full_h_flat(pred_ty), c),
+	   check_cert_th_with(bucket_env_ty, stem_mode_ok, stem_mode_le, bucket_empty, bucket_pruned, bucket_imp_bucket, full_h_bucket(pred_ty), c)) :=
+	{pred_ty, c} => cert_walk_th_top_cell(c, flat_env_ty, bucket_env_ty, R_env,
+		stem_mode_ok, stem_mode_le,
+		flat_empty, bucket_empty, empty_env_rel,
+		flat_imp_bucket, bucket_imp_bucket, imp_cell_bucket,
+		flat_run_pf_bucket(pred_ty), bucket_run_pf_bucket(pred_ty), bucket_run_pf_cell(pred_ty))
+
+let tier0_cert := Cert.new(t(0), [dep_seed], Unit, 45, eff_op((0, t(42)), t))
+let tier0_bad_dep := Cert.new(t(0), [Cert.new(t(0), [], Unit, 42, eff_op(t, t))], Unit, 46, eff_op((0, t(42)), t))
+test check_cert_th_with(flat_env_ty, stem_mode_ok, stem_mode_le, flat_empty, flat_pruned, flat_imp_bucket, full_h_flat(t(Unit)), tier0_cert) = true
+test check_cert_th_with(bucket_env_ty, stem_mode_ok, stem_mode_le, bucket_empty, bucket_pruned, bucket_imp_bucket, full_h_bucket(t(Unit)), tier0_cert) = true
+test check_cert_th_with(flat_env_ty, stem_mode_ok, stem_mode_le, flat_empty, flat_pruned, flat_imp_bucket, full_h_flat(t(Unit)), tier0_bad_dep) = false
+test check_cert_th_with(bucket_env_ty, stem_mode_ok, stem_mode_le, bucket_empty, bucket_pruned, bucket_imp_bucket, full_h_bucket(t(Unit)), tier0_bad_dep) = false

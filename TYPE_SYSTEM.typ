@@ -43,7 +43,7 @@
   flat-store reference kernel (`M_sym`) lives in `core/min_kernel.disp` (pinned
   by `core/min_kernel.lock.json`), backed by two standalone C11 checkers in
   `core/chk/`. The ten optional extension tiers in `core/power_kernels.disp`
-  have a separate root, `check_power`, pinned by `core/power_kernels.lock.json`.
+  have a separate root, `check_power_cert`, pinned by `core/power_kernels.lock.json`.
 ]
 
 = From an annotation to a checked claim
@@ -53,7 +53,7 @@
    supplies elaboration information only. The distinction matters even
    when the resulting program trees are identical.
 2. *Propose.* The loader can request a proof from `auto_cert_module_imports`
-   in `lib/theories/auto.disp`. The synthesizer builds a tree of `ProofOp`
+   in `lib/prover/auto.disp`. The synthesizer builds a tree of `ProofOp`
    instructions. If the author supplied an explicit proof, that proof
    occupies its own slot. Search cannot replace it on failure.
 3. *Replay.* The loader assembles the certificate. The kernel checks its
@@ -165,7 +165,7 @@ lift this to full verdict agreement between the exported `SixBucketStore` and
   `ROW_HYBRID`) omit `Cap.Intensional`, and `check_cert`'s `row_subset`
   prevents non-intensional modules from importing intensional certificates.
 - For ordinary decidable equality without `Cap.Intensional`, user space
-  (`lib/theories/auto.disp`, re-exported by `lib/surface_core.disp`) defines
+  (`lib/prover/auto.disp`, re-exported by `lib/surface_core.disp`) defines
   `EqBool` and `DecEq`. `tree_eq` itself proves `DecEq` on data types (`Bool`
   in `ROW_BASE`; `Nat`, `Tree`, `List(Nat)`, etc. in `ROW_IND`/`ROW_FULL`),
   keeping $O(1)$ native `==` without hardcoding `EqBool`/`DecEq` or equality
@@ -275,12 +275,12 @@ to equal the reconstructed `W(A, B)`. For a wrapper that emits the same
 request, search can instead introduce the function with `PiOp.Check`
 and expose the shape and child function with `WOp.Unpack`.
 
-For example, the addition fold in `lib/theories/recursor_cases.disp` returns
+For example, the addition fold in `lib/prover/recursor_cases.disp` returns
 the second operand on a leaf. A natural cannot be a stem. In the fork arm
 the proof refines the parent first, learns that the right child is a natural
 and supplies that child with a reflexivity witness to the delayed call.
 It can leave the other child unevaluated. The tests in
-`lib/theories/recursors.test.disp` exercise nested folds, including Ackermann.
+`lib/prover/recursors.test.disp` exercise nested folds, including Ackermann.
 `lib/search/refine.test.disp` uses pointwise equality to select a directly
 recursive implementation of the same addition.
 
@@ -313,6 +313,12 @@ row and recursively verifies the dependency in its own closed state.
 Only then may `Ty.assume_verified` introduce the verified claim. The
 dependency's private environment stays local. Finally, `eff_engine` checks
 the proposed proof with the handler selected by `dispatch_row`.
+
+The walk itself is `cert_walk_th`, which leaves four questions to a theory:
+whether a mode is allowed, whether one mode may import another, whether a
+claim checks, and how a checked import extends the environment. `core_theory`
+gives the answers above. `power_theory` (`core/power_kernels.disp`) adds the
+tier modes, and `check_power_cert` is the same walk with those answers.
 
 #invariant("Shared imports")[
   Suppose two modules import the same lemma. Its closed check takes the
@@ -378,7 +384,7 @@ fill carries only verified field references into the child and its cache key.
 
 == Packed proofs and guards
 
-`pack_claims` in `lib/theories/auto.disp` builds a right-nested product ending
+`pack_claims` in `lib/prover/auto.disp` builds a right-nested product ending
 in `Unit` for callers that check several obligations together. Each
 `PureOp.AndThen` makes the first claim available while checking the rest.
 On import, `Ty.assume_verified` projects the right spine of constant-family
@@ -433,8 +439,8 @@ Raising a module's row cannot turn a tier-specific witness into a core proof.
 
 Disp decouples surface syntax from the kernel through `lib/surface_core.disp` (re-exported
 by `lib/surface.disp`):
-- *Untrusted proof synthesis:* `lib/theories/auto.disp` (`auto_cert_module_imports`, `auto_cert_module_row`, `synth_goal`)
-  searches for `ProofOp` certificates, and `lib/theories/tactics.disp` provides
+- *Untrusted proof synthesis:* `lib/prover/auto.disp` (`auto_cert_module_imports`, `auto_cert_module_row`, `synth_goal`)
+  searches for `ProofOp` certificates, and `lib/prover/tactics.disp` provides
   manual proof combinators (`reify_eff`, `ind_app`, `memo_eval`).
 - *Observational equality, erased quantification & presheaf libraries:* `lib/surface_core.disp`
   defines `Equiv`, `ErasedForall`/`ErasedPi`, and type-directed `Path`. It recognizes
@@ -447,11 +453,11 @@ by `lib/surface.disp`):
   non-interference, 1-Lipschitz causal transducers, linear/separation logic, and De Morgan
   (`cubical_kan`) and Cartesian (`kan_core`/`cart_ua`) cubical `Kan` operations directly on
   top of `core/kernel.disp`.
-- *Toy theories:* `lib/theories/{stlc,bidir,cubical,linear,refinement}.disp` demonstrate embedded logics.
+- *Toy logics:* `lib/logics/{stlc,cubical,linear}.disp` and `lib/prover/{bidir,refinement}.disp` demonstrate embedded logics and elaboration passes.
 - *Laws about functions:* `lib/keeps.disp` states extra properties, such as "the public output does not depend on
   the secret input", as ordinary theorems about an unchanged function. `Keeps(A, B, R, S, f)` says that `f` sends
   `R`-related inputs to `S`-related outputs. The declaration form `f : A -> B keeps R => S := v` states the law and
-  asks `lib/theories/keeps_auto.disp` to propose a proof. That proposal is untrusted: the kernel checks it like any
+  asks `lib/prover/keeps_auto.disp` to propose a proof. That proposal is untrusted: the kernel checks it like any
   other proof, and the module is rejected if it fails. Nothing here restricts code that states no law.
 - *Declaration guards, VDC proof combinators & verified `.opt.disp` rewrites:* `lib/guards.disp`
   provides relation-generic rewrite guards (`rel_guard`, `fn_equiv_guard`, `path_guard`, `iso_guard`),
@@ -473,9 +479,13 @@ Both conclude `SemInhabits`. `Realizability.lean` and `Realizability.v`
 separate type formation from membership so vacuous interpretations are
 explicitly ruled out.
 
-`cert_walk_ok` uses a common upper bound on the height of the finite
-certificate tree, including dependencies. It establishes the invariant of
-the environment built from the checked imports. `check_cert_entries_sound`
+`cert_walk_th_sound` proves the walk sound for any `TheoryModel`: an
+environment invariant and a meaning for accepted claims that the theory's
+answers preserve. `cert_walk_th_policy` proves that a property of modes
+passes along every import path if each single import preserves it.
+`cert_walk_ok` and `import_policy` are the core instances. The tier
+certificates use the same two theorems (`power_cert_sound_uncond`,
+`power_cert_sound_rel`, `power_import_policy`). `check_cert_entries_sound`
 then gives semantic membership for each claim of a correctly packed product.
 `TransferCore` / `Transfer` / `MinTransfer` prove `CertifiedChecker`,
 `certified_transfer`, and transitive `certified_chain`, while `Witness` /
@@ -504,10 +514,10 @@ Native lowering and binary-extraction proofs live separately in `lib/x86/`,
      `reject_curry_type` and `reject_curry_inhabitant`. The strict scripts
      inspect Lean's axiom reports and Rocq's global assumptions.
 2. *Minimal reference kernel & standalone C checkers (`./core/verify_min.sh --strict`, `python core/chk/test.py`):*
-   - *Minimal Layer 1 kernel:* `core/min_kernel.disp` (749 LOC + 70 LOC `core/primitives.disp`,
-     pinned in `core/min_kernel.lock.json` via `core/export_min.py`) drops bucket specialization
+   - *Minimal Layer 1 kernel:* `core/min_kernel.disp` (768 LOC + 70 LOC `core/primitives.disp`,
+     pinned in `core/min_kernel.lock.json` via `core/export.py --min`) drops bucket specialization
      and eliminable ops (`PureOp.StepGoal`, `IndOp.MemoEval`) to shrink the audited Layer 1 TCB
-     by 40%. `core/lean/Min*.lean` and `core/rocq/Min*.v` prove `BSpec`, `RealizabilitySpec`,
+     by 39%. `core/lean/Min*.lean` and `core/rocq/Min*.v` prove `BSpec`, `RealizabilitySpec`,
      `MinTransfer`, and a 2-hop `MinWitness` chain with zero `sorry`/`Admitted`.
    - *Standalone C11 checkers:* `core/chk/ref_eval.c` (~70 LOC, runs the locked `min_kernel`
      `check_cert` tree) and `core/chk/disp_chk.c` (~950 LOC, directly implements the 17 rules in C)
@@ -521,9 +531,9 @@ Native lowering and binary-extraction proofs live separately in `lib/x86/`,
      (`extUncondProofs`, Tiers 1–4), strict tier monotonicity and strict separation across
      all 10 tiers (`H_FULL ⊊ H_SUPER ⊊ ... ⊊ H_VOPENKA`), and relative soundness
      (`extRelProofs`, Tiers 5–10) — zero `sorry`/`Admitted`, `[propext, Quot.sound]` only in
-     Lean 4 and 22/22 `Closed under the global context` in Rocq 9.
+     Lean 4 and 23/23 `Closed under the global context` in Rocq 9.
 4. *Compiled trees.* `lib/tools/core_trees.disp` exports shared definitions.
-   `core/export.py` and `core/export_min.py` reconstruct and hash the trees, check the
+   `core/export.py` reconstructs and hashes the trees (core, `--min`, `--ext`), checks the
    committed locks and generate the proof inputs. `scripts/verify-proofs.sh` runs core and
    extension strict checks; run `./core/verify_min.sh --strict`, `./core/verify.sh --paired --strict`,
    `./core/flat.sh`, and `python core/chk/test.py` for minimal-kernel, paired-store, flat-store,

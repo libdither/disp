@@ -6,12 +6,13 @@
 // soundness proofs inside `B` (`core/kernel.disp`).
 open use "surface.disp"
 open use "base.disp"
+open use "theory/checker.disp"
 
 // ---- 1. Predicate-level self-certifying kernels ----
 
 /// Soundness spec: whenever `K(P, v) == true`, `P(v) == true` really holds
 IsSoundPredKernel : ((Tree -> Bool) -> Tree -> Bool) -> Type_0 :=
-	{K} => {P : Tree -> Bool, v : Tree} -> Eq(K(P, v), true) -> Eq(P(v), true)
+	{K} => {P : Tree -> Bool} -> RefinesId(P, K(P))
 
 /// A certified custom predicate checker bundled with its internal `B`-verified soundness proof
 SoundPredKernel : Type_0 :=
@@ -46,7 +47,7 @@ IsSoundModChecker : (Tree -> Bool) -> (Tree -> Bool) -> Type_0 :=
 
 /// Soundness spec for a parametric module-checker wrapper `W` (sound over any parent `P`)
 IsSoundModWrapper : ((Tree -> Bool) -> Tree -> Bool) -> Type_0 :=
-	{W} => {P : Tree -> Bool, entries : Tree} -> Eq(W(P, entries), true) -> Eq(P(entries), true)
+	{W} => {P : Tree -> Bool} -> RefinesId(P, W(P))
 
 /// Parent references recognized by the host `seed_cert` verifier
 ParentT0 : Nat -> Nat -> Any := {d, f} => ("T0", d, f)

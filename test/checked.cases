@@ -899,12 +899,12 @@ bad_type_ascription : (Unit : Empty) := t
 
 /// reject bad_proof_ascription
 open use "lib/surface.disp"
-open use raw "lib/theories/tactics.disp"
+open use raw "lib/prover/tactics.disp"
 bad_proof_ascription : Unit := t by (p_check(128) : Empty)
 
 /// accept
 open use "lib/surface.disp"
-open use raw "lib/theories/tactics.disp"
+open use raw "lib/prover/tactics.disp"
 good_ascriptions : (Unit : Type_0) := (t : Unit) by (p_check(128) : Tree)
 
 /// reject kernel verification failed: export
@@ -1013,31 +1013,31 @@ test is_fork(Path(T, pair(t, t), pair(t, t))) = true
 
 /// reject duplicate exported field
 open use "lib/surface.disp"
-open use raw "lib/theories/tactics.disp"
+open use raw "lib/prover/tactics.disp"
 x : Unit := t
 x : Unit := t by p_check(128)
 
 /// reject duplicate exported field
 open use "lib/surface.disp"
-open use raw "lib/theories/tactics.disp"
+open use raw "lib/prover/tactics.disp"
 x : Unit := t by p_check(128)
 x : Unit := t
 
 /// reject duplicate exported field
 open use "lib/surface.disp"
-open use raw "lib/theories/tactics.disp"
+open use raw "lib/prover/tactics.disp"
 x : Unit := t by p_check(128)
 x : Unit := t by p_check(128)
 
 /// reject duplicate exported field
 open use "lib/surface.disp"
-open use raw "lib/theories/tactics.disp"
+open use raw "lib/prover/tactics.disp"
 x : Unit := t
 x : Unit := t
 
 /// accept
 open use "lib/surface.disp"
-open use raw "lib/theories/tactics.disp"
+open use raw "lib/prover/tactics.disp"
 x : Unit := t by p_check(128)
 x : Nat := t
 

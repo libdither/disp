@@ -1,0 +1,79 @@
+// Level-1 effect theories (`Theory_1` / `Mod_1` over `Type_1` carriers) and an internal model of `disp`'s core `TyOp`.
+open use "../surface.disp"
+open use "core.disp"
+raw let elab_settings := cons(("seed_row", ROW_DATA), elab_settings)
+
+/// A level-1 signature: operations and response types in `Type_1`.
+Sig_1 : Type_2 := Record {
+	Op   : Type_1
+	Resp : Op -> Type_1
+}
+
+/// One CPS handler clause per level-1 operation on a `Type_1` carrier `C`.
+Alg_1 : {S : Sig_1, C : Type_1} -> Type_1 := Alg
+
+/// A level-1 signature plus the laws an algebra must satisfy.
+Theory_1 : Type_2 := Record {
+	sig : Sig_1
+	law : {C : Type_1} -> Alg_1(sig, C) -> Type_1
+}
+
+/// A lawful level-1 algebra on a fixed `Type_1` carrier.
+ModOn_1 : {T : Theory_1, C : Type_1} -> Type_1 := ModOn
+
+/// A `Type_1` carrier together with a lawful algebra on it.
+Mod_1 : {T : Theory_1} -> Type_2 :=> Record {
+	C   : Type_1
+	mod : ModOn_1(T, C)
+}
+
+/// Request payload for `TyOp.Forall` over `Type_0`.
+ForallReq : Type_1 := Record {
+	dom : Type_0
+	fam : dom -> Type_0
+	fn  : Any
+}
+
+/// Request payload for `TyOp.InW` over `Type_0`.
+WReq : Type_1 := Record {
+	shape : Type_0
+	pos   : shape -> Type_0
+	val   : Any
+}
+
+/// Core `Type_0` type-effect requests (`Forall` and `InW`). `InUniv(0)` requires a `Type_1` proposition and lives one universe higher.
+CoreTyOp : Type_1 := Sigma(Bool, {is_pi} => if (is_pi) { ForallReq } else { WReq })
+CoreTySig : Sig_1 := (CoreTyOp, {_o} => Unit)
+
+/// Semantic algebra on `Type_0` (propositions as types): interprets `Forall` and `InW` requests as inhabitedness witnesses.
+core_ty_alg : Alg_1(CoreTySig, Type_0) := {o, _k} =>
+	if (o.fst) {
+		let (dom, fam, fn) := o.snd
+		Record { witness : Pi(dom, fam), eq : Eq(witness, fn) }
+	} else {
+		let (shape, pos, val) := o.snd
+		Record { witness : W(shape, pos), eq : Eq(witness, val) }
+	}
+
+/// Soundness laws of `CoreTyTh`: `Pi` introduction, `Pi` application, and `W` introduction.
+CoreTyLaw : {C : Type_1, alg : Alg_1(CoreTySig, C)} -> Type_1 :=> Record {
+	holds    : C -> Type_0
+	top      : C
+	pi_intro : {A : Type_0, F : A -> Type_0, f : {a : A} -> F(a)} -> holds(alg((true, (A, F, f)), {_u} => top))
+	pi_app   : {A : Type_0, F : A -> Type_0, f : Any, h : holds(alg((true, (A, F, f)), {_u} => top)), a : A} -> F(a)
+	w_intro  : {A : Type_0, B : A -> Type_0, a : A, ch : B(a) -> W(A, B)} -> holds(alg((false, (A, B, sup(a, ch))), {_u} => top))
+}
+
+CoreTyTh : Theory_1 := (CoreTySig, CoreTyLaw)
+
+/// Standard internal model of `CoreTyTh` on carrier `Type_0`.
+core_ty_mod : ModOn_1(CoreTyTh, Type_0) := (
+	core_ty_alg,
+	(
+		{P} => P,
+		Unit,
+		{_A, _F, f} => (f, t),
+		{_A, _F, _f, h, a} => h.fst(a),
+		{_A, _B, a, ch} => (sup(a, ch), t)
+	)
+)

@@ -1,0 +1,485 @@
+// Polymorphic VDC refinement across `eff_engine`, open extension handlers, and `cert_walk`.
+// Lifts any store simulation `R : E1 -> E2 -> Type_0` (e.g. `SixBucketStore` `R_env` or `TrieEnv` `R_trie_env`)
+// to full proof-tree engine and certificate-DAG equivalence (`ReprView` + `RefinesType`), including
+// open-context handler extensions (`open_handler_compose_cell`, matching `core/power_kernels.disp`).
+// lint-allow-file(no-tree-type, max-params)
+open use "../surface.disp"
+let elab_settings := cons(("seed_depth", 8), elab_settings)
+open use "../virtual_double/cell.disp"
+open use "../virtual_double/optimization.disp"
+open use "../virtual_double/repr.disp"
+open use "../../core/primitives.disp"
+open use "../../core/eff.disp"
+open use "../../core/sym_machine.disp"
+open use "../../core/kernel.disp"
+open use "../theory/checker.disp"
+open use "checker_refinement.disp"
+
+// ---- 1. Generic engine & certificate-walker shapes parameterized over store type `E` ----
+
+/// Store-parametric engine evaluator `(env, next_var, goal, pf) -> Bool`.
+EngineRun : Type_0 -> Type_0 := {E} => E -> Tree -> Tree -> Tree -> Bool
+
+/// Store-parametric proof-rule handler taking a recursive continuation `go` and frame `(env, next_var, goal, op, k)`.
+HandlerOf : Type_0 -> Type_0 := {E} => EngineRun(E) -> E -> Tree -> Tree -> Tree -> Tree -> Bool
+
+/// Store-parametric `RelCell` lifting a store simulation `R` across two `EngineRun`s.
+EngineCell : {E1 : Type_0, E2 : Type_0} -> (E1 -> E2 -> Type_0) -> EngineRun(E1) -> EngineRun(E2) -> Type_0 :=>
+	{R, f1, f2} => {nx : Tree, goal : Tree, pf : Tree} ->
+		RelCell(E1, E2, Bool, Bool, R, Eq, {e1} => f1(e1, nx, goal, pf), {e2} => f2(e2, nx, goal, pf))
+
+/// Handler simulation cell: two open proof-rule handlers agree on every R-related store
+/// whenever their recursive continuations `go1`, `go2` satisfy `EngineCell(R)`.
+HandlerCell : {E1 : Type_0, E2 : Type_0} -> (E1 -> E2 -> Type_0) -> HandlerOf(E1) -> HandlerOf(E2) -> Type_0 :=>
+	{R, h1, h2} =>
+		{go1 : EngineRun(E1), go2 : EngineRun(E2)} ->
+		EngineCell(E1, E2, R, go1, go2) ->
+		{nx : Tree, goal : Tree, op : Tree, k : Tree} ->
+		RelCell(E1, E2, Bool, Bool, R, Eq,
+			{e1} => h1(go1, e1, nx, goal, op, k),
+			{e2} => h2(go2, e2, nx, goal, op, k))
+
+/// Optional-environment relation for dependency-list walking (`(false, _)` on failure, `(true, env)` on success).
+R_opt_env : {E1 : Type_0, E2 : Type_0} -> (E1 -> E2 -> Type_0) -> Pair(Bool, E1) -> Pair(Bool, E2) -> Type_0 :=>
+	{R, o1, o2} => Pair(Eq(o1.fst, o2.fst), {h : Eq(o1.fst, true)} -> R(o1.snd, o2.snd))
+
+/// Structurally recursive proof-tree engine with `branch : Tree` first for `IndOp`.
+rec engine_go : Tree -> {E : Type_0} -> (E -> Bool) -> HandlerOf(E) -> EngineRun(E) :=
+	{branch} => {E, is_pruned, h, env, nx, goal, pf} =>
+		if (is_pruned(env)) { true }
+		else if let Fork(l, r) = branch {
+			if (branch == pf) {
+				if (is_eff_op(pf)) {
+					let (pf_hd, _pf_k) := pf
+					h(engine_go(r, E, is_pruned, h), env, nx, goal, pf_hd.snd, r)
+				} else { false }
+			} else if (pf == l) { engine_go(l, E, is_pruned, h, env, nx, goal, pf) }
+			else { engine_go(r, E, is_pruned, h, env, nx, goal, pf) }
+		} else { false }
+
+/// Store-parametric proof-tree engine matching `core/min_kernel.disp` and `core/kernel.disp` `eff_engine`.
+engine_with : {E : Type_0} -> (E -> Bool) -> HandlerOf(E) -> Tree -> EngineRun(E) :=
+	{E, is_pruned, h, branch} => engine_go(branch, E, is_pruned, h)
+
+// ---- 2. Inductive VDC cell across `eff_engine` ----
+
+/// Structural induction on `branch`: any `HandlerCell` lifts through `engine_go` to an `EngineCell`.
+rec eff_engine_cell : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	h1 : HandlerOf(E1), h2 : HandlerOf(E2),
+	h_cell : HandlerCell(E1, E2, R, h1, h2),
+	branch : Tree} ->
+	EngineCell(E1, E2, R, engine_go(branch, E1, p1, h1), engine_go(branch, E2, p2, h2)) :=
+	{E1, E2, R, p1, p2, p_cell, h1, h2, h_cell} => {
+		let rec go : {branch : Tree} ->
+			EngineCell(E1, E2, R, engine_go(branch, E1, p1, h1), engine_go(branch, E2, p2, h2)) :=
+			{branch} => match branch {
+				Leaf => {nx, goal, pf, e1, e2, re} => {
+					let ep := p_cell(e1, e2, re)
+					if (p1(e1) == true) { seq(ep, qed) }
+					else if (p1(e1) == false) { seq(ep, qed) }
+					else { qed }
+				},
+				Stem(_c) => {nx, goal, pf, e1, e2, re} => {
+					let ep := p_cell(e1, e2, re)
+					if (p1(e1) == true) { seq(ep, qed) }
+					else if (p1(e1) == false) { seq(ep, qed) }
+					else { qed }
+				},
+				Fork(l, r) => {nx, goal, pf, e1, e2, re} => {
+					let ep := p_cell(e1, e2, re)
+					if (p1(e1) == true) { seq(ep, qed) }
+					else if (p1(e1) == false) {
+						seq(ep,
+							if ((l, r) == pf) {
+								if (is_eff_op(pf)) {
+									let (pf_hd, _pf_k) := pf
+									h_cell(engine_go(r, E1, p1, h1), engine_go(r, E2, p2, h2),
+										go(r), nx, goal, pf_hd.snd, r, e1, e2, re)
+								} else { qed }
+							} else if (pf == l) { go(l, nx, goal, pf, e1, e2, re) }
+							else { go(r, nx, goal, pf, e1, e2, re) })
+					} else { qed }
+				},
+			}
+		go
+	}
+
+// ---- 3. Open-context handler extension composition (for `core/power_kernels.disp` tiers) ----
+
+/// Compose a guarded extension handler on top of a base handler (modeling `power_kernels.disp` `dispatch_tier`
+/// guarded dispatch; any extra structural fallback in concrete extension dispatchers needs its own simulation proof).
+open_handler_extend : {E : Type_0} -> (Tree -> Bool) -> HandlerOf(E) -> HandlerOf(E) -> HandlerOf(E) :=
+	{_E, is_ext, ext_h, base_h, go, env, nx, goal, op, k} =>
+		if (is_ext(op)) { ext_h(go, env, nx, goal, op, k) } else { base_h(go, env, nx, goal, op, k) }
+
+/// Opaque `fix` core of `open_handler_compose_cell` so callers compose via `PiOp.App` in O(1).
+rec open_handler_compose_cell_go : {u : Unit, E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	is_ext : Tree -> Bool,
+	ext1 : HandlerOf(E1), ext2 : HandlerOf(E2),
+	base1 : HandlerOf(E1), base2 : HandlerOf(E2),
+	ext_cell : HandlerCell(E1, E2, R, ext1, ext2),
+	base_cell : HandlerCell(E1, E2, R, base1, base2)} ->
+	HandlerCell(E1, E2, R,
+		open_handler_extend(E1, is_ext, ext1, base1),
+		open_handler_extend(E2, is_ext, ext2, base2)) :=
+	{_u, _E1, _E2, _R, is_ext, _ext1, _ext2, _base1, _base2, ext_cell, base_cell,
+		go1, go2, r_go, nx, goal, op, k} =>
+		if (is_ext(op) == true) { {e1, e2, re} => ext_cell(go1, go2, r_go, nx, goal, op, k, e1, e2, re) }
+		else if (is_ext(op) == false) { {e1, e2, re} => base_cell(go1, go2, r_go, nx, goal, op, k, e1, e2, re) }
+		else { {_e1, _e2, _re} => qed }
+
+/// Horizontal composition of `HandlerCell`s: extending a verified base handler with a verified open
+/// extension handler preserves `HandlerCell` and therefore lifts across `eff_engine_cell`.
+open_handler_compose_cell : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	is_ext : Tree -> Bool,
+	ext1 : HandlerOf(E1), ext2 : HandlerOf(E2),
+	base1 : HandlerOf(E1), base2 : HandlerOf(E2),
+	ext_cell : HandlerCell(E1, E2, R, ext1, ext2),
+	base_cell : HandlerCell(E1, E2, R, base1, base2)} ->
+	HandlerCell(E1, E2, R,
+		open_handler_extend(E1, is_ext, ext1, base1),
+		open_handler_extend(E2, is_ext, ext2, base2)) :=
+	{E1, E2, R, is_ext, ext1, ext2, base1, base2, ext_cell, base_cell} =>
+		open_handler_compose_cell_go(t, E1, E2, R, is_ext, ext1, ext2, base1, base2, ext_cell, base_cell)
+
+// ---- 4. Decoupled store-parametric `cert_walk` & vertical VDC composition with `eff_engine_cell` ----
+
+let _crow := (Cert.row : Tree -> Tree)
+let _cty := (Cert.ty : Tree -> Tree)
+let _cval := (Cert.val : Tree -> Tree)
+let _gcall := (goal_call : Tree -> Tree -> Tree)
+
+/// Structurally recursive certificate-DAG walker parameterized over a theory's mode policy
+/// (`mode_ok`, `mode_le`, mirroring `Ask.Allowed` and `Ask.Le` in `cert_walk_th`) and an abstract
+/// proof-runner `run_pf`. Uses `Pair(Bool, E)` for dep-walk state (`(true, env)` or `(false, empty_e)`).
+rec cert_walk_th_go : Tree -> {E : Type_0} ->
+	(Tree -> Bool) -> (Tree -> Tree -> Bool) ->
+	E -> (Tree -> Tree -> E -> E) -> (Tree -> Tree -> Tree -> Tree -> E -> Bool) ->
+	Bool -> Tree -> E -> Pair(Bool, E) :=
+	{node} => {E, mode_ok, mode_le, empty_e, import_e, run_pf, is_node, allowed, env} =>
+		if (is_node) {
+			if let Fork(mode, r1) = node {
+				if let Fork(deps, r2) = r1 {
+					if let Fork(ty, r3) = r2 {
+						if let Fork(val, pf) = r3 {
+							if (mode_ok(mode)) {
+								let d := cert_walk_th_go(deps, E, mode_ok, mode_le, empty_e, import_e, run_pf, false, mode, empty_e)
+								if (d.fst) { (run_pf(mode, ty, val, pf, d.snd), empty_e) }
+								else { (false, empty_e) }
+							} else { (false, empty_e) }
+						} else { (false, empty_e) }
+					} else { (false, empty_e) }
+				} else { (false, empty_e) }
+			} else { (false, empty_e) }
+		} else if let Fork(dep, rest) = node {
+			if (mode_le(Cert.row(dep), allowed)) {
+				let d := cert_walk_th_go(dep, E, mode_ok, mode_le, empty_e, import_e, run_pf, true, allowed, empty_e)
+				if (d.fst) {
+					let env1 := import_e(Cert.ty(dep), Cert.val(dep), env)
+					cert_walk_th_go(rest, E, mode_ok, mode_le, empty_e, import_e, run_pf, false, allowed, env1)
+				} else { (false, empty_e) }
+			} else { (false, empty_e) }
+		} else if (is_leaf(node)) { (true, env) }
+		else { (false, empty_e) }
+
+/// Core-kernel mode admission predicate: capability row contained in `ROW_INTENSIONAL`.
+core_mode_ok : Tree -> Bool := {row} => row_subset_tot(row, ROW_INTENSIONAL)
+
+/// Core-kernel specialization of `cert_walk_th_go` (capability rows ordered by `row_subset`).
+cert_walk_go : Tree -> {E : Type_0} ->
+	E -> (Tree -> Tree -> E -> E) -> (Tree -> Tree -> Tree -> Tree -> E -> Bool) ->
+	Bool -> Tree -> E -> Pair(Bool, E) :=
+	{node, E} => cert_walk_th_go(node, E, core_mode_ok, row_subset_tot)
+
+/// Instantiate the abstract proof-runner `run_pf` with `engine_go` for a given store `(is_pruned, dispatch_h)`.
+engine_run_pf : {E : Type_0} -> (E -> Bool) -> (Tree -> HandlerOf(E)) ->
+	Tree -> Tree -> Tree -> Tree -> E -> Bool :=
+	{E, is_pruned, dispatch_h, row, ty, val, pf, env} =>
+		engine_go(pf, E, is_pruned, dispatch_h(row), env, 0, goal_call(t(ty), t(val)), pf)
+
+/// Store-parametric closed certificate walker matching `core/min_kernel.disp` and `core/kernel.disp`.
+cert_walk_with : {E : Type_0} ->
+	E -> (E -> Bool) -> (Tree -> Tree -> E -> E) -> (Tree -> HandlerOf(E)) ->
+	Tree -> Bool -> Tree -> E -> Pair(Bool, E) :=
+	{E, empty_e, is_pruned, import_e, dispatch_h, node, is_node, allowed, env} =>
+		cert_walk_go(node, E, empty_e, import_e, engine_run_pf(E, is_pruned, dispatch_h), is_node, allowed, env)
+
+/// Top-level theory- and store-parametric certificate checker.
+check_cert_th_with : {E : Type_0} ->
+	(Tree -> Bool) -> (Tree -> Tree -> Bool) ->
+	E -> (E -> Bool) -> (Tree -> Tree -> E -> E) -> (Tree -> HandlerOf(E)) -> Tree -> Bool :=
+	{E, mode_ok, mode_le, empty_e, is_pruned, import_e, dispatch_h, c} =>
+		cert_walk_th_go(c, E, mode_ok, mode_le, empty_e, import_e, engine_run_pf(E, is_pruned, dispatch_h), true, t, empty_e).fst
+
+/// Top-level store-parametric certificate checker for the core capability-row theory.
+check_cert_with : {E : Type_0} ->
+	E -> (E -> Bool) -> (Tree -> Tree -> E -> E) -> (Tree -> HandlerOf(E)) -> Tree -> Bool :=
+	{E, empty_e, is_pruned, import_e, dispatch_h, c} =>
+		cert_walk_go(c, E, empty_e, import_e, engine_run_pf(E, is_pruned, dispatch_h), true, ROW_INTENSIONAL, empty_e).fst
+
+let cert_node_merge : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	r1 : Tree -> Tree -> Tree -> Tree -> E1 -> Bool,
+	r2 : Tree -> Tree -> Tree -> Tree -> E2 -> Bool,
+	r_cell : {row : Tree, ty : Tree, val : Tree, pf : Tree} ->
+		RelCell(E1, E2, Bool, Bool, R, Eq, r1(row, ty, val, pf), r2(row, ty, val, pf)),
+	row : Tree, ty : Tree, val : Tree, pf : Tree,
+	b1 : Bool, b2 : Bool, env1 : E1, env2 : E2,
+	d_eq : Eq(b1, b2), d_ok : {h : Eq(b1, true)} -> R(env1, env2)} ->
+	R_opt_env(E1, E2, R,
+		if (b1) { (r1(row, ty, val, pf, env1), empty1) } else { (false, empty1) },
+		if (b2) { (r2(row, ty, val, pf, env2), empty2) } else { (false, empty2) }) :=
+	{_E1, _E2, _R, _empty1, _empty2, empty_rel, _r1, _r2, r_cell, row, ty, val, pf, b1, b2, env1, env2, d_eq, d_ok} =>
+		if (b1 == true) {
+			if (b2 == true) { (r_cell(row, ty, val, pf, env1, env2, d_ok(qed)), {_h} => empty_rel) }
+			else if (b2 == false) { seq(d_eq, qed) }
+			else { qed }
+		} else if (b1 == false) {
+			if (b2 == false) { (qed, {_h} => empty_rel) }
+			else if (b2 == true) { seq(d_eq, qed) }
+			else { qed }
+		} else { qed }
+
+let cert_dep_merge : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	b1 : Bool, b2 : Bool, d_eq : Eq(b1, b2),
+	x1 : Pair(Bool, E1), x2 : Pair(Bool, E2), x_rel : R_opt_env(E1, E2, R, x1, x2)} ->
+	R_opt_env(E1, E2, R,
+		if (b1) { x1 } else { (false, empty1) },
+		if (b2) { x2 } else { (false, empty2) }) :=
+	{_E1, _E2, _R, _empty1, _empty2, empty_rel, b1, b2, d_eq, _x1, _x2, x_rel} =>
+		if (b1 == true) {
+			if (b2 == true) { x_rel }
+			else if (b2 == false) { seq(d_eq, qed) }
+			else { qed }
+		} else if (b1 == false) {
+			if (b2 == false) { (qed, {_h} => empty_rel) }
+			else if (b2 == true) { seq(d_eq, qed) }
+			else { qed }
+		} else { qed }
+
+/// Structural induction on certificate DAGs: `cert_walk_th_go` preserves `R_opt_env` for any
+/// theory's `(mode_ok, mode_le)` policy and any verified proof-runner `r_cell`.
+rec cert_walk_th_go_cell : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	mode_ok : Tree -> Bool, mode_le : Tree -> Tree -> Bool,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	r1 : Tree -> Tree -> Tree -> Tree -> E1 -> Bool,
+	r2 : Tree -> Tree -> Tree -> Tree -> E2 -> Bool,
+	r_cell : {row : Tree, ty : Tree, val : Tree, pf : Tree} ->
+		RelCell(E1, E2, Bool, Bool, R, Eq, r1(row, ty, val, pf), r2(row, ty, val, pf)),
+	node : Tree, is_node : Bool, allowed : Tree,
+	e1 : E1, e2 : E2, r_e : R(e1, e2)} ->
+	R_opt_env(E1, E2, R,
+		cert_walk_th_go(node, E1, mode_ok, mode_le, empty1, imp1, r1, is_node, allowed, e1),
+		cert_walk_th_go(node, E2, mode_ok, mode_le, empty2, imp2, r2, is_node, allowed, e2)) :=
+	{E1, E2, R, mode_ok, mode_le, empty1, empty2, empty_rel, imp1, imp2, imp_cell, r1, r2, r_cell} => {
+		let rec go : {node : Tree, is_node : Bool, allowed : Tree, e1 : E1, e2 : E2, r_e : R(e1, e2)} ->
+			R_opt_env(E1, E2, R,
+				cert_walk_th_go(node, E1, mode_ok, mode_le, empty1, imp1, r1, is_node, allowed, e1),
+				cert_walk_th_go(node, E2, mode_ok, mode_le, empty2, imp2, r2, is_node, allowed, e2)) :=
+			{node} => match node {
+				Leaf => {is_node, _allowed, _e1, _e2, r_e} =>
+					if (is_node == true) { (qed, {_h} => empty_rel) }
+					else if (is_node == false) { (qed, {_h} => r_e) }
+					else { qed },
+				Stem(_c) => {is_node, _allowed, _e1, _e2, _r_e} =>
+					if (is_node == true) { (qed, {_h} => empty_rel) }
+					else if (is_node == false) { (qed, {_h} => empty_rel) }
+					else { qed },
+				Fork(a, b) => {is_node, allowed, e1, e2, r_e} =>
+					if (is_node == true) {
+						if let Fork(deps, r2_) = b {
+							if let Fork(ty, r3_) = r2_ {
+								if let Fork(val, pf) = r3_ {
+									if (mode_ok(a)) {
+										let d1 := cert_walk_th_go(deps, E1, mode_ok, mode_le, empty1, imp1, r1, false, a, empty1)
+										let d2 := cert_walk_th_go(deps, E2, mode_ok, mode_le, empty2, imp2, r2, false, a, empty2)
+										let d_rel := go(deps, false, a, empty1, empty2, empty_rel)
+										cert_node_merge(E1, E2, R, empty1, empty2, empty_rel, r1, r2, r_cell,
+											a, ty, val, pf, d1.fst, d2.fst, d1.snd, d2.snd, d_rel.fst, d_rel.snd)
+									} else { (qed, {_h} => empty_rel) }
+								} else { (qed, {_h} => empty_rel) }
+							} else { (qed, {_h} => empty_rel) }
+						} else { (qed, {_h} => empty_rel) }
+					} else if (is_node == false) {
+						if (mode_le(Cert.row(a), allowed)) {
+							let d1 := cert_walk_th_go(a, E1, mode_ok, mode_le, empty1, imp1, r1, true, allowed, empty1)
+							let d2 := cert_walk_th_go(a, E2, mode_ok, mode_le, empty2, imp2, r2, true, allowed, empty2)
+							let (d_eq, _d_ok) := go(a, true, allowed, empty1, empty2, empty_rel)
+							let next1 := imp1(Cert.ty(a), Cert.val(a), e1)
+							let next2 := imp2(Cert.ty(a), Cert.val(a), e2)
+							let r_next := imp_cell(Cert.ty(a), Cert.val(a), e1, e2, r_e)
+							cert_dep_merge(E1, E2, R, empty1, empty2, empty_rel, d1.fst, d2.fst, d_eq,
+								cert_walk_th_go(b, E1, mode_ok, mode_le, empty1, imp1, r1, false, allowed, next1),
+								cert_walk_th_go(b, E2, mode_ok, mode_le, empty2, imp2, r2, false, allowed, next2),
+								go(b, false, allowed, next1, next2, r_next))
+						} else { (qed, {_h} => empty_rel) }
+					} else { qed },
+			}
+		go
+	}
+
+/// Core-kernel specialization of `cert_walk_th_go_cell`.
+cert_walk_go_cell : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	r1 : Tree -> Tree -> Tree -> Tree -> E1 -> Bool,
+	r2 : Tree -> Tree -> Tree -> Tree -> E2 -> Bool,
+	r_cell : {row : Tree, ty : Tree, val : Tree, pf : Tree} ->
+		RelCell(E1, E2, Bool, Bool, R, Eq, r1(row, ty, val, pf), r2(row, ty, val, pf)),
+	node : Tree, is_node : Bool, allowed : Tree,
+	e1 : E1, e2 : E2, r_e : R(e1, e2)} ->
+	R_opt_env(E1, E2, R,
+		cert_walk_go(node, E1, empty1, imp1, r1, is_node, allowed, e1),
+		cert_walk_go(node, E2, empty2, imp2, r2, is_node, allowed, e2)) :=
+	{E1, E2, R, empty1, empty2, empty_rel, imp1, imp2, imp_cell, r1, r2, r_cell, node, is_node, allowed, e1, e2, r_e} =>
+		cert_walk_th_go_cell(E1, E2, R, core_mode_ok, row_subset_tot, empty1, empty2, empty_rel,
+			imp1, imp2, imp_cell, r1, r2, r_cell, node, is_node, allowed, e1, e2, r_e)
+
+/// Proof-first opaque `fix` wrapper around `eff_engine_cell` for `engine_run_pf` so callers compose in O(1).
+rec engine_run_pf_cell_go : {pf : Tree, E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	h1 : Tree -> HandlerOf(E1), h2 : Tree -> HandlerOf(E2),
+	h_cell : {row : Tree} -> HandlerCell(E1, E2, R, h1(row), h2(row)),
+	row : Tree, ty : Tree, val : Tree} ->
+	RelCell(E1, E2, Bool, Bool, R, Eq,
+		engine_run_pf(E1, p1, h1, row, ty, val, pf),
+		engine_run_pf(E2, p2, h2, row, ty, val, pf)) :=
+	{pf, E1, E2, R, p1, p2, p_cell, h1, h2, h_cell, row, ty, val, e1, e2, re} =>
+		eff_engine_cell(E1, E2, R, p1, p2, p_cell, h1(row), h2(row), h_cell(row), pf,
+			0, goal_call(t(ty), t(val)), pf, e1, e2, re)
+
+/// Lift `eff_engine_cell` across `engine_run_pf` for all rows, types, values, and proof trees.
+engine_run_pf_cell : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	h1 : Tree -> HandlerOf(E1), h2 : Tree -> HandlerOf(E2),
+	h_cell : {row : Tree} -> HandlerCell(E1, E2, R, h1(row), h2(row)),
+	row : Tree, ty : Tree, val : Tree, pf : Tree} ->
+	RelCell(E1, E2, Bool, Bool, R, Eq,
+		engine_run_pf(E1, p1, h1, row, ty, val, pf),
+		engine_run_pf(E2, p2, h2, row, ty, val, pf)) :=
+	{E1, E2, R, p1, p2, p_cell, h1, h2, h_cell, row, ty, val, pf} =>
+		engine_run_pf_cell_go(pf, E1, E2, R, p1, p2, p_cell, h1, h2, h_cell, row, ty, val)
+
+/// Certificate-first opaque `fix` wrapper around `cert_walk_th_go_cell` for any theory `(mode_ok, mode_le)`.
+rec cert_walk_th_top_cell : {c : Tree, E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	mode_ok : Tree -> Bool, mode_le : Tree -> Tree -> Bool,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	r1 : Tree -> Tree -> Tree -> Tree -> E1 -> Bool,
+	r2 : Tree -> Tree -> Tree -> Tree -> E2 -> Bool,
+	r_cell : {row : Tree, ty : Tree, val : Tree, pf : Tree} ->
+		RelCell(E1, E2, Bool, Bool, R, Eq, r1(row, ty, val, pf), r2(row, ty, val, pf))} ->
+	Eq(cert_walk_th_go(c, E1, mode_ok, mode_le, empty1, imp1, r1, true, t, empty1).fst,
+	   cert_walk_th_go(c, E2, mode_ok, mode_le, empty2, imp2, r2, true, t, empty2).fst) :=
+	{c, E1, E2, R, mode_ok, mode_le, empty1, empty2, empty_rel, imp1, imp2, imp_cell, r1, r2, r_cell} =>
+		cert_walk_th_go_cell(E1, E2, R, mode_ok, mode_le, empty1, empty2, empty_rel,
+			imp1, imp2, imp_cell, r1, r2, r_cell,
+			c, true, t, empty1, empty2, empty_rel).fst
+
+/// Certificate-first opaque `fix` wrapper around `cert_walk_go_cell` decoupled from `eff_engine_cell`.
+rec cert_walk_top_cell : {c : Tree, E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	r1 : Tree -> Tree -> Tree -> Tree -> E1 -> Bool,
+	r2 : Tree -> Tree -> Tree -> Tree -> E2 -> Bool,
+	r_cell : {row : Tree, ty : Tree, val : Tree, pf : Tree} ->
+		RelCell(E1, E2, Bool, Bool, R, Eq, r1(row, ty, val, pf), r2(row, ty, val, pf))} ->
+	Eq(cert_walk_go(c, E1, empty1, imp1, r1, true, ROW_INTENSIONAL, empty1).fst,
+	   cert_walk_go(c, E2, empty2, imp2, r2, true, ROW_INTENSIONAL, empty2).fst) :=
+	{c, E1, E2, R, empty1, empty2, empty_rel, imp1, imp2, imp_cell, r1, r2, r_cell} =>
+		cert_walk_go_cell(E1, E2, R, empty1, empty2, empty_rel,
+			imp1, imp2, imp_cell, r1, r2, r_cell,
+			c, true, ROW_INTENSIONAL, empty1, empty2, empty_rel).fst
+
+/// Certificate-first opaque `fix` wrapper around `cert_walk_go_cell` so concrete instantiations stay O(1).
+rec cert_walk_cell_go : {c : Tree, E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	h1 : Tree -> HandlerOf(E1), h2 : Tree -> HandlerOf(E2),
+	h_cell : {row : Tree} -> HandlerCell(E1, E2, R, h1(row), h2(row))} ->
+	Eq(check_cert_with(E1, empty1, p1, imp1, h1, c),
+	   check_cert_with(E2, empty2, p2, imp2, h2, c)) :=
+	{c, E1, E2, R, empty1, empty2, empty_rel, p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell} =>
+		cert_walk_go_cell(E1, E2, R, empty1, empty2, empty_rel,
+			imp1, imp2, imp_cell,
+			engine_run_pf(E1, p1, h1), engine_run_pf(E2, p2, h2),
+			engine_run_pf_cell(E1, E2, R, p1, p2, p_cell, h1, h2, h_cell),
+			c, true, ROW_INTENSIONAL, empty1, empty2, empty_rel).fst
+
+/// End-to-end certificate checker agreement: vertically composes `eff_engine_cell` into `cert_walk_go_cell`.
+cert_walk_cell : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	h1 : Tree -> HandlerOf(E1), h2 : Tree -> HandlerOf(E2),
+	h_cell : {row : Tree} -> HandlerCell(E1, E2, R, h1(row), h2(row)),
+	c : Tree} ->
+	Eq(check_cert_with(E1, empty1, p1, imp1, h1, c),
+	   check_cert_with(E2, empty2, p2, imp2, h2, c)) :=
+	{E1, E2, R, empty1, empty2, empty_rel, p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell, c} =>
+		cert_walk_cell_go(c, E1, E2, R, empty1, empty2, empty_rel,
+			p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell)
+
+/// Verified `ReprView` exposing store-upgraded `check_cert_with` with zero new Layer 0/1 proof lines.
+cert_walk_repr_view : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	label : Tree,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	h1 : Tree -> HandlerOf(E1), h2 : Tree -> HandlerOf(E2),
+	h_cell : {row : Tree} -> HandlerCell(E1, E2, R, h1(row), h2(row))} ->
+	ReprView(Tree, Bool) :=>
+	ReprCell.observe_view(Tree, Tree, Bool, Bool, Bool,
+		label, Eq, Eq,
+		check_cert_with(E1, empty1, p1, imp1, h1),
+		check_cert_with(E2, empty2, p2, imp2, h2),
+		{c, _d, e} => seq(e, cert_walk_cell_go(c, E1, E2, R, empty1, empty2, empty_rel,
+			p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell)),
+		{c} => c, {_c} => qed,
+		{b} => b, {b} => b, {_a, _b, e} => e)
+
+/// Lift any pointwise equality `{c : Tree} -> Eq(M(c), F(c))` into `RefinesType(M, F, id_comb, tree_eq)`.
+eq_to_refines_id : {M : Tree -> Bool, F : Tree -> Bool} ->
+	({c : Tree} -> Eq(M(c), F(c))) -> RefinesType(M, F, id_comb, tree_eq) :=
+	{M, F, eq_pf, c, u} => {
+		let h_m : Eq(compose_tot(M, id_tot, c), true) :=
+			if (F(c)) { seq(eq_pf(c), qed) } else { seq(u, qed) }
+		(e2d(compose_tot(M, id_tot), c, h_m), e2d_tS(tree_eq_tot, id_tot, c, t))
+	}
+
+/// Identity-translator `RefinesType` certificate derived directly from `cert_walk_cell`.
+cert_walk_refines : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	h1 : Tree -> HandlerOf(E1), h2 : Tree -> HandlerOf(E2),
+	h_cell : {row : Tree} -> HandlerCell(E1, E2, R, h1(row), h2(row))} ->
+	RefinesType(
+		check_cert_with(E1, empty1, p1, imp1, h1),
+		check_cert_with(E2, empty2, p2, imp2, h2),
+		id_comb, tree_eq) :=
+	{E1, E2, R, empty1, empty2, empty_rel, p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell} =>
+		eq_to_refines_id(
+			check_cert_with(E1, empty1, p1, imp1, h1),
+			check_cert_with(E2, empty2, p2, imp2, h2),
+			{c} => cert_walk_cell_go(c, E1, E2, R, empty1, empty2, empty_rel,
+				p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell))

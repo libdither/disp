@@ -6,8 +6,9 @@
 *)
 
 From Corelib Require Import Init.Prelude Setoids.Setoid.
-From DispCore Require Import Tree KernelTree Lift KernelLift Spec Sem Store Model Recursors Sound.
+From DispCore Require Import Tree KernelTree Lift WalkTh KernelLift Spec Sem Store Model Recursors Sound.
 Import KernelTree KernelLift Effects Sequencing.
+Export WalkTh.
 
 (* ================================================================ *)
 (* 2. Valid Handler Stacks  *)
@@ -238,10 +239,9 @@ Proof.
     (dispatch_row_l2 larger) (dispatch_row_l3 larger) (dispatch_row_mono sub)).
 Qed.
 
-Lemma import_product_sound {N env T v} (he : EnvSat nil N env) (ok : BLo (S N) T v) :
+Lemma import_product_sound {N env T v} (he : EnvSat nil N env) (up : BUp (S N) T v) :
     EnvSat nil N (Ty_assume_verified_m env T v).
 Proof.
-  pose proof (BLo_BUp _ _ _ ok) as up. clear ok.
   unfold Ty_assume_verified_m. revert env T he up.
   induction v as [|x _|x _ y ih]; intros env T he up;
     try exact (Ty_assume_closed_sound he up).
@@ -254,37 +254,115 @@ Proof.
   exact (ih _ _ (Ty_assume_closed_sound he hx) hy).
 Qed.
 
-Definition ImportsOk (N : nat) (node : Tree) : Prop :=
-  forall row env, EnvSat nil N env ->
-    is_stem_m (cert_walk_m (TStem (TFork row env)) node) = TLeaf ->
-    EnvSat nil N (pair_fst_m (cert_walk_m (TStem (TFork row env)) node)).
+(* ---------------------------------------------------------------- *)
+(* One walker for every theory. Generic soundness and policy proofs *)
+(* live in `WalkTh.v`, shared with `ExtProofs.v` and `MinProofs.v`. *)
+(* ---------------------------------------------------------------- *)
 
-Lemma cert_walk_ok (node : Tree) (N : nat) (bound : proofSize node <= N) :
-    (cert_walk_m TLeaf node = TLeaf ->
-      BLo (S N) (pair_fst_m (pair_snd_m (pair_snd_m node)))
-        (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m node))))) /\ ImportsOk N node.
+Definition TheoryModel := WalkTh.TheoryModel t_empty_env.
+Definition ImportPath := WalkTh.ImportPath row_has_m.
+
+Lemma row_has_mem deps dep (edge : row_has_m deps dep = TLeaf) :
+  match deps with TFork hd tl => hd = dep \/ row_has_m tl dep = TLeaf | _ => False end.
 Proof.
-  induction node as [| x _ | l r il ir ideps _] using payloadInd.
-  - split; unfold ImportsOk; intros; [discriminate | assumption].
-  - split; unfold ImportsOk; intros; discriminate.
-  - split.
-    + intro h. destruct r as [| | deps rest]; try discriminate h.
-      destruct rest as [| | T rest]; try discriminate h.
-      destruct rest as [| | v pf]; try discriminate h.
-      cbn [cert_walk_m is_leaf_m is_fork_m triT selT pair_fst_m pair_snd_m] in h.
-      destruct (and_inv (proj2 (and_inv h))) as [hi hc].
-      pose proof (proj2 (ideps (size_l (size_r bound))) l t_empty_env ESEmpty hi) as he.
-      pose proof (size_r (size_r (size_r (size_r bound)))) as bn.
-      pose proof (eff_engine_sound (dispatch_row_c1 l) (dispatch_row_c2 l) _ (dispatch_row_sound l)
-        pf N bn nil _ (goal_call_m (TStem T) (TStem v)) pf hc he) as checked.
-      exact (goal_call_sound checked (DConc _ T) (DConc _ v)).
-    + intros row env he h.
-      cbn [cert_walk_m is_leaf_m is_stem_m pair_fst_m pair_snd_m triT selT] in h |- *.
-      destruct (row_subset_m (pair_fst_m l) row); try discriminate h.
-      destruct (cert_walk_m TLeaf l) eqn:hc; try discriminate h.
-      pose proof (proj1 (il (size_l bound)) eq_refl) as dep.
-      exact (proj2 (ir (size_r bound)) row _ (import_product_sound he dep) h).
+  destruct deps as [| | hd tl]; try discriminate edge.
+  cbn [row_has_m] in edge. sel_hyp edge heq later; [| right; exact later].
+  left. exact (tree_eq_inv _ _ heq).
 Qed.
+
+Section Walk.
+Context {th : Tree} {c1 : Tree -> Tree} {ask : Tree -> Tree -> Tree}.
+Let walk := cert_walk_th_m th c1 ask.
+
+Lemma walk_fields mode deps T v pf :
+  let list := walk (TStem (TFork mode t_empty_env)) deps in
+  walk TLeaf (TFork mode (TFork deps (TFork T (TFork v pf)))) =
+    selT (ask askAllowed mode) (selT (is_stem_m list)
+      (ask askCheck (TFork mode (TFork (pair_fst_m list) (TFork T (TFork v pf)))))
+      (TStem TLeaf)) (TStem TLeaf).
+Proof. reflexivity. Qed.
+
+Lemma walk_cons mode env dep rest :
+  walk (TStem (TFork mode env)) (TFork dep rest) =
+    selT (selT (ask askLe (TFork (pair_fst_m dep) mode)) (walk TLeaf dep) (TStem TLeaf))
+      (walk (TStem (TFork mode (ask askAssume (TFork env dep)))) rest) TLeaf.
+Proof. reflexivity. Qed.
+
+Lemma walk_spec : WalkTh.WalkSpec t_empty_env ask walk.
+Proof.
+  refine {| WalkTh.on_cert := walk_fields; WalkTh.on_cons := walk_cons |}.
+  - intros mode env _. reflexivity.
+  - intros mode env x h. discriminate h.
+  - intros c ok.
+    destruct c as [| | mode [| | deps [| | T [| | v pf]]]]; try discriminate ok.
+    exists mode, deps, T, v, pf. reflexivity.
+Qed.
+
+(* An accepted certificate has five fields, an allowed mode, checked imports, and a checked claim. *)
+Lemma walk_cert {c} (ok : walk TLeaf c = TLeaf) :
+  exists mode deps T v pf, c = TFork mode (TFork deps (TFork T (TFork v pf))) /\
+    ask askAllowed mode = TLeaf /\
+    is_stem_m (walk (TStem (TFork mode t_empty_env)) deps) = TLeaf /\
+    ask askCheck (TFork mode (TFork (pair_fst_m (walk (TStem (TFork mode t_empty_env)) deps))
+      (TFork T (TFork v pf)))) = TLeaf.
+Proof. exact (WalkTh.walk_cert walk_spec ok). Qed.
+
+(* An accepted import list admits its head, checks it, and extends the environment by it. *)
+Lemma walk_import {mode env dep rest}
+    (ok : is_stem_m (walk (TStem (TFork mode env)) (TFork dep rest)) = TLeaf) :
+  let next := walk (TStem (TFork mode (ask askAssume (TFork env dep)))) rest in
+  ask askLe (TFork (pair_fst_m dep) mode) = TLeaf /\ walk TLeaf dep = TLeaf /\
+    is_stem_m next = TLeaf /\ walk (TStem (TFork mode env)) (TFork dep rest) = next.
+Proof. exact (WalkTh.walk_import walk_spec ok). Qed.
+
+Theorem cert_walk_th_sound (M : TheoryModel ask) (node : Tree) :
+  (walk TLeaf node = TLeaf -> ClaimOk M (pair_fst_m node) (Cert.ty node) (Cert.val node)) /\
+  forall mode env, Inv M env -> is_stem_m (walk (TStem (TFork mode env)) node) = TLeaf ->
+    Inv M (pair_fst_m (walk (TStem (TFork mode env)) node)).
+Proof. exact (WalkTh.cert_walk_th_sound walk_spec M node). Qed.
+
+(* Every listed import is admitted by the importer's mode and is itself accepted. *)
+Lemma walk_dep {mode deps dep} (edge : row_has_m deps dep = TLeaf) : forall env,
+  is_stem_m (walk (TStem (TFork mode env)) deps) = TLeaf ->
+  ask askLe (TFork (pair_fst_m dep) mode) = TLeaf /\ walk TLeaf dep = TLeaf.
+Proof. exact (WalkTh.walk_dep walk_spec row_has_mem edge). Qed.
+
+(* A property of modes that imports inherit holds along every import path. *)
+Theorem cert_walk_th_policy {Safe : Tree -> Prop}
+    (inherit : forall dep mode, ask askLe (TFork dep mode) = TLeaf -> Safe mode -> Safe dep) {m dst}
+    (path : ImportPath m dst) (ok : walk TLeaf m = TLeaf) (safe : Safe (pair_fst_m m)) :
+  Safe (pair_fst_m dst).
+Proof. exact (WalkTh.cert_walk_th_policy walk_spec row_has_mem inherit path ok safe). Qed.
+End Walk.
+
+(* A lower bound at one size gives the upper bound at every size. *)
+Lemma BLo_BUp_all {m T v} (h : BLo m T v) (n : nat) : BUp n T v.
+Proof. exact (BUp_le (size_max_r m n) _ _ (BLo_BUp _ _ _ (BLo_le (size_max_l m n) _ _ h))). Qed.
+
+Lemma check_claim_sound {row env T v pf} (he : forall N, EnvSat nil N env)
+    (ok : check_claim_m (dispatch_row_c1 row) (dispatch_row_c2 row) (dispatch_row_m row) env
+      (TFork T (TFork v pf)) = TLeaf) : BLo (S (proofSize pf)) T v.
+Proof.
+  pose proof (eff_engine_sound (dispatch_row_c1 row) (dispatch_row_c2 row) _ (dispatch_row_sound row)
+    pf _ (le_n _) nil _ (goal_call_m (TStem T) (TStem v)) pf ok (he _)) as checked.
+  exact (goal_call_sound checked (DConc _ T) (DConc _ v)).
+Qed.
+
+(* The core theory: facts hold at every size, and an accepted claim has its type at some size. *)
+Definition coreModel : TheoryModel core_theory_m.
+Proof.
+  refine {| Inv := fun env => forall N, EnvSat nil N env; ClaimOk := fun _ T v => exists n, BLo n T v |}.
+  - intro N. exact ESEmpty.
+  - intros mode env T v pf _ he ok. exists (S (proofSize pf)). exact (check_claim_sound he ok).
+  - intros mode env dep _ he [n ok] N. exact (import_product_sound (he N) (BLo_BUp_all ok _)).
+Defined.
+
+Lemma cert_walk_ok (node : Tree) :
+  (cert_walk_m TLeaf node = TLeaf -> exists n, BLo n (Cert.ty node) (Cert.val node)) /\
+  forall row env, (forall N, EnvSat nil N env) ->
+    is_stem_m (cert_walk_m (TStem (TFork row env)) node) = TLeaf ->
+    forall N, EnvSat nil N (pair_fst_m (cert_walk_m (TStem (TFork row env)) node)).
+Proof. exact (cert_walk_th_sound coreModel node). Qed.
 
 (* Retain the evaluation witness until each product has been split. *)
 Lemma packed_claims_inhabit {entries T v n} (packed : PackedClaims entries T v)
@@ -302,9 +380,8 @@ Qed.
 Theorem check_cert_entries_sound {c entries} (h : EvalsTo KernelTree.t_check_cert c TLeaf)
     (packed : PackedClaims entries (Cert.ty c) (Cert.val c)) : AllInhabit entries.
 Proof.
-  pose proof (proj1 (cert_walk_ok c (proofSize c) (le_n _))
-    (evalsTo_det _ _ _ _ (check_cert_l1 c) h)) as ok.
-  exact (packed_claims_inhabit packed (BLo_BUp _ _ _ ok)).
+  destruct (proj1 (cert_walk_ok c) (evalsTo_det _ _ _ _ (check_cert_l1 c) h)) as [n ok].
+  exact (packed_claims_inhabit packed (BLo_BUp_all ok 1)).
 Qed.
 
 Theorem check_cert_sound_proved row deps T v proof
@@ -375,36 +452,13 @@ Proof.
   apply refuse. repeat split; exact reject.
 Qed.
 
-Inductive ImportPath : Tree -> Tree -> Prop :=
-  | PathHere (m : Tree) : ImportPath m m
-  | PathStep {row deps T v pf dep dst}
-      (edge : row_has_m deps dep = TLeaf) (path : ImportPath dep dst) :
-      ImportPath (TFork row (TFork deps (TFork T (TFork v pf)))) dst.
-
-Lemma import_checked {row deps T v pf dep}
-    (ok : cert_walk_m TLeaf (TFork row (TFork deps (TFork T (TFork v pf)))) = TLeaf)
-    (edge : row_has_m deps dep = TLeaf) :
-    row_subset_m (pair_fst_m dep) row = TLeaf /\ cert_walk_m TLeaf dep = TLeaf.
-Proof.
-  cbn [cert_walk_m is_leaf_m is_fork_m is_stem_m selT triT pair_fst_m pair_snd_m] in ok.
-  destruct (and_inv (proj2 (and_inv ok))) as [hlist _]. clear ok.
-  change (is_stem_m (cert_walk_m (TStem (TFork row t_empty_env)) deps) = TLeaf) in hlist.
-  revert hlist. generalize t_empty_env. revert edge.
-  induction deps as [| x _ | hd _ tl ih]; intros edge env hlist; try discriminate.
-  cbn [cert_walk_m is_leaf_m is_stem_m selT triT pair_fst_m pair_snd_m] in hlist.
-  destruct (row_subset_m (pair_fst_m hd) row) eqn:sub; try discriminate hlist.
-  destruct (cert_walk_m TLeaf hd) eqn:checked; try discriminate hlist.
-  cbn [row_has_m] in edge. sel_hyp edge heq rest; [|exact (ih rest _ hlist)].
-  apply tree_eq_inv in heq. subst hd. split; assumption.
-Qed.
-
 Theorem import_policy {P : Tree -> Prop} {m dst : Tree} (path : ImportPath m dst)
     (ok : cert_walk_m TLeaf m = TLeaf) (safe : RowPolicy P (pair_fst_m m)) :
     RowPolicy P (pair_fst_m dst).
 Proof.
-  induction path; [exact safe |].
-  destruct (import_checked ok edge) as [sub checked].
-  apply IHpath; [exact checked |]. intros cap has. exact (safe cap (row_has_allowed sub has)).
+  refine (cert_walk_th_policy (Safe := RowPolicy P) _ path ok safe).
+  intros dep mode sub own cap has. change (row_subset_m dep mode = TLeaf) in sub.
+  exact (own cap (row_has_allowed sub has)).
 Qed.
 
 Theorem elim_import body dst
@@ -536,6 +590,8 @@ Print Assumptions BProofs.no_inf_w.
 Print Assumptions BProofs.no_eff_pure.
 Print Assumptions BProofs.stack_monotone.
 Print Assumptions cert_walk_ok.
+Print Assumptions cert_walk_th_sound.
+Print Assumptions cert_walk_th_policy.
 Print Assumptions check_cert_entries_sound.
 Print Assumptions BProofs.check_cert_sound.
 Print Assumptions elim_rejects_recursion.

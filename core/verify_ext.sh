@@ -89,7 +89,7 @@ if [ "$RUN_LEAN" -eq 1 ]; then
   fi
   TMP_LEAN="$(mktemp -d "${TMPDIR:-/tmp}/disp-ext-lean-XXXXXX")"
   trap 'rm -rf "$TMP_LEAN"' EXIT
-  for m in Tree KernelTree Lift KernelLift Semantics Spec Sem Store Model Recursors Sound Proofs ExtTree ExtLift ExtSpec; do
+  for m in Tree KernelTree Lift WalkTh KernelLift Semantics Spec Sem Store Model Recursors Sound Proofs ExtTree ExtLift ExtSpec; do
     LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" -o "$TMP_LEAN/$m.olean" "core/lean/$m.lean"
   done
   LEAN_OUT="$(LEAN_PATH="$TMP_LEAN" "$LEAN_EXE" core/lean/ExtProofs.lean 2>&1)" || {
@@ -103,7 +103,8 @@ if [ "$RUN_LEAN" -eq 1 ]; then
     if printf '%s\n' "$LEAN_OUT" | grep -q "sorryAx"; then
       echo "ERROR: --strict failed — sorryAx present in Lean ExtProofs.lean" >&2; exit 1
     fi
-    for thm in DispCore.extUncondProofs DispCore.extRelProofs; do
+    for thm in DispCore.power_cert_sound_uncond DispCore.power_cert_sound_rel DispCore.power_import_policy \
+               DispCore.extUncondProofs DispCore.extRelProofs DispCore.extCertUncondProofs DispCore.extCertRelProofs; do
       AX="$(printf '%s\n' "$LEAN_OUT" | tr '\n' ' ' | sed -n "s/.*'$thm' depends on axioms: \[\([^]]*\)\].*/\1/p")"
       if [ -z "$AX" ] && ! printf '%s\n' "$LEAN_OUT" | grep -q "'$thm' does not depend on any axioms"; then
         echo "ERROR: --strict failed — missing axiom audit for $thm" >&2; exit 1
@@ -146,7 +147,7 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
   TMP_ROCQ="$(mktemp -d "${TMPDIR:-/tmp}/disp-ext-rocq-XXXXXX")"
   trap 'rm -rf "$TMP_ROCQ"' EXIT
   cp core/rocq/*.v "$TMP_ROCQ/"
-  for m in Tree KernelTree Lift KernelLift Semantics Spec Sem Store Model Recursors Sound Proofs ExtTree ExtLift ExtSpec; do
+  for m in Tree KernelTree Lift WalkTh KernelLift Semantics Spec Sem Store Model Recursors Sound Proofs ExtTree ExtLift ExtSpec; do
     "$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/$m.v"
   done
   ROCQ_OUT="$("$ROCQ_EXE" compile -Q "$TMP_ROCQ" DispCore -noglob "$TMP_ROCQ/ExtProofs.v" 2>&1)" || {
@@ -159,8 +160,8 @@ if [ "$RUN_ROCQ" -eq 1 ]; then
 
   if [ "$STRICT" = "1" ]; then
     CLOSED_COUNT="$(printf '%s\n' "$ROCQ_OUT" | grep -c "Closed under the global context" || true)"
-    if [ "$CLOSED_COUNT" -ne 22 ]; then
-      echo "ERROR: --strict failed — expected 22 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
+    if [ "$CLOSED_COUNT" -ne 23 ]; then
+      echo "ERROR: --strict failed — expected 23 'Closed under the global context' lines, got $CLOSED_COUNT" >&2
       exit 1
     fi
   fi

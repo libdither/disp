@@ -11,8 +11,8 @@
 
   <h3 id="beyond-basics">7.1 · What else runs today</h3>
   <p>
-    Everything else in the repository builds on the same 766-line verified core
-    (<code>core/kernel.disp</code>, alongside the 749-line minimal reference kernel
+    Everything else in the repository builds on the same 791-line verified core
+    (<code>core/kernel.disp</code>, alongside the 768-line minimal reference kernel
     <code>core/min_kernel.disp</code>) and binary-tree substrate with zero custom runtime opcodes:
   </p>
   <table class="two-col">
@@ -37,7 +37,7 @@
           <code>lib/resources.disp</code> (bounded-cost and pre/post stateful protocols),
           <code>lib/worlds.disp</code> (decidable equality &amp; finite types),
           <code>lib/guarded.disp</code> (guarded recursion), and <code>lib/eq.disp</code> /
-          <code>lib/cubical.disp</code> / <code>lib/theories/cubical.disp</code> (Leibniz
+          <code>lib/cubical.disp</code> / <code>lib/logics/cubical.disp</code> (Leibniz
           <code>Id</code>, observational <code>ObsPath</code> / <code>PathFn</code>, setoids,
           <code>Equiv</code>/<code>coe</code>, and two-point <code>PathI</code> over
           <code>Interval := Bool</code>), all verified directly by <code>core/kernel.disp</code>.

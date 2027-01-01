@@ -3,7 +3,7 @@ open use raw "store_flat.disp"
 open use raw "store_buckets.disp"
 open use raw "sym_machine.disp"
 open use "kernel.disp"
-open use raw "../lib/theories/auto.disp"
+open use raw "../lib/prover/auto.disp"
 
 let Checked := use "sym_machine.disp"
 test Checked.empty_env = empty_env

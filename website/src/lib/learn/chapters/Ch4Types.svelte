@@ -10,7 +10,7 @@
     {
       title: '1. Mint a symbolic unknown and assume Bool.',
       state: 'env: LPred(u, Bool)   (unforgeable Val.VSym handle)',
-      html: 'To check <code>bool_to_nat : Bool -&gt; Nat</code>, the untrusted cert-generator (<code>lib/theories/auto.disp</code>) emits a <code>PiOp.Check</code> step and <code>core/kernel.disp</code> introduces a fresh symbolic handle <code>u</code> with assumption layer <code>LPred(u, Bool)</code>.'
+      html: 'To check <code>bool_to_nat : Bool -&gt; Nat</code>, the untrusted cert-generator (<code>lib/prover/auto.disp</code>) emits a <code>PiOp.Check</code> step and <code>core/kernel.disp</code> introduces a fresh symbolic handle <code>u</code> with assumption layer <code>LPred(u, Bool)</code>.'
     },
     {
       title: '2. Step the body in the symbolic machine.',
@@ -40,8 +40,8 @@
   <p>
     Traditional proof assistants put a separate inference-rule engine in C++, OCaml, or Haskell
     outside the language. Disp's trusted core (<a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a>,
-    766 lines; minimal flat-store reference <a href="https://github.com/libdither/disp/blob/main/core/min_kernel.disp" target="_blank" rel="noopener">core/min_kernel.disp</a>,
-    749 lines; formal spec in <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>)
+    791 lines; minimal flat-store reference <a href="https://github.com/libdither/disp/blob/main/core/min_kernel.disp" target="_blank" rel="noopener">core/min_kernel.disp</a>,
+    768 lines; formal spec in <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>)
     is written in disp and mechanically proved sound in both Lean 4 and Rocq 9:
     <strong>it runs your program on symbolic unknowns and checks an explicit effect-tree proof.</strong>
   </p>
@@ -49,14 +49,14 @@
   <h3 id="evaluator-map">4.1 · Running code on unknowns</h3>
   <p>
     To check <code>bool_to_nat : Bool -&gt; Nat</code> from Section 1, the untrusted certificate
-    generator (<code>lib/theories/auto.disp</code>) searches for a proof script, and the tiny
+    generator (<code>lib/prover/auto.disp</code>) searches for a proof script, and the tiny
     trusted core (<code>core/kernel.disp</code>) verifies every step on a symbolic stand-in for
     "some <code>Bool</code>". Step through what happens:
   </p>
   <TraceWidget
     title="Inside one typecheck"
     codeTitle="bool_to_nat : Bool -> Nat"
-    intro="An untrusted cert-generator proposes proof ops; the 766-line verified core replays them on a symbolic tree machine."
+    intro="An untrusted cert-generator proposes proof ops; the 791-line verified core replays them on a symbolic tree machine."
     frames={checkFrames}
   />
   <p>
@@ -91,7 +91,7 @@
     <code>ROW_HYBRID</code>, <code>ROW_INTENSIONAL</code>) so a module can opt into only the
     logical strength it needs.
   </p>
-  <Deep title="How the 766-line core stays sound (and how it is proved)">
+  <Deep title="How the 791-line core stays sound (and how it is proved)">
     <p>
       Inside <code>core/sym_machine.disp</code>, concrete values are unforgeable stems
       <code>t(x)</code> while symbolic expressions use tagged <code>Val</code> variants
@@ -107,7 +107,7 @@
       Soundness is proved directly on the <strong>actual exported binary trees</strong> of
       <code>core/kernel.disp</code> (1,365 lines across active <code>core/*.disp</code>, hash-pinned
       in <code>core/kernel.lock.json</code>) and the standalone minimal reference kernel
-      <code>core/min_kernel.disp</code> (819 lines with <code>primitives.disp</code>, re-checked by
+      <code>core/min_kernel.disp</code> (838 lines with <code>primitives.disp</code>, re-checked by
       two standalone C11 checkers in
       <a href="https://github.com/libdither/disp/blob/main/core/chk/README.md" target="_blank" rel="noopener">core/chk/</a>)
       in two independent proof assistants:
@@ -121,8 +121,8 @@
         <code>./core/verify.sh --strict</code>.
       </li>
       <li>
-        <strong>Zero trust in proof search:</strong> <code>lib/theories/auto.disp</code> (and
-        domain generators like <code>lib/theories/cubical.disp</code>) can be arbitrarily clever or
+        <strong>Zero trust in proof search:</strong> <code>lib/prover/auto.disp</code> (and
+        domain generators like <code>lib/logics/cubical.disp</code>) can be arbitrarily clever or
         buggy — every generated <code>Eff</code> certificate is replayed by the pinned
         <code>t0-root</code> verifier <code>check_cert</code> in <code>core/kernel.disp</code>.
       </li>
@@ -137,7 +137,7 @@
         <tr><td>Set theory</td><td>a set</td><td>primitive membership <span class="math">v ∈ T</span></td></tr>
         <tr><td>Martin-Löf (Lean, Rocq, Agda)</td><td>a syntactic type</td><td>a derivation <span class="math">Γ ⊢ v : T</span> in a host-language kernel</td></tr>
         <tr><td>NuPRL</td><td>a predicate over untyped λ-terms</td><td>tactics over opaque λ-terms (observed only by running)</td></tr>
-        <tr><td><strong>disp</strong></td><td>a predicate or sealed wait-closure tree</td><td>untrusted cert search replayed by a 766-line Lean/Rocq-verified core inside disp</td></tr>
+        <tr><td><strong>disp</strong></td><td>a predicate or sealed wait-closure tree</td><td>untrusted cert search replayed by a 791-line Lean/Rocq-verified core inside disp</td></tr>
       </tbody>
     </table>
     <p>

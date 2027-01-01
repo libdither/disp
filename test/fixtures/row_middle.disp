@@ -1,5 +1,5 @@
 open use "lib/surface.disp"
-open use raw "lib/theories/tactics.disp"
+open use raw "lib/prover/tactics.disp"
 open use raw "core/sym_machine.disp"
 let A := use "alias_function.disp"
 let sig := pair(v_conc(Unit), v_fork(v_leaf, v_conc(Unit)))

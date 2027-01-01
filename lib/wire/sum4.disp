@@ -18,7 +18,7 @@ let sum_at : {d : Nat} -> Word(d) -> Word(d) -> Word(d) -> Word(d) -> Word(d) :=
 
 open use "../../core/kernel.disp"
 open use raw "../../core/sym_machine.disp"
-open use raw "../theories/auto.disp"
+open use raw "../prover/auto.disp"
 
 let W : Type_0 := Word32 by ProofOp.Univ_Check(128)
 

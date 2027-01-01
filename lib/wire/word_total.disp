@@ -10,7 +10,7 @@ raw open use raw "../wasm/u64.disp"
 raw open use raw "../x86/eval.disp"
 open use "../../core/kernel.disp"
 open use raw "../../core/sym_machine.disp"
-open use raw "../theories/auto.disp"
+open use raw "../prover/auto.disp"
 let elab_settings := [("seed_depth", 24), ...elab_settings]
 
 raw Fn1 := Tree -> Tree

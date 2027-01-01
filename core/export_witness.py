@@ -16,7 +16,6 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 import export as core_export
-import export_min as core_export_min
 import lift as core_lift
 
 
@@ -50,7 +49,7 @@ class WitnessTarget:
 TARGETS: dict[str, WitnessTarget] = {
     "kernel": WitnessTarget(
         name="kernel",
-        bundle_path="lib/theories/witness_bundle.disp",
+        bundle_path="lib/checkers/witness_bundle.disp",
         bundle_entry="witness_bundle",
         core_prefix="Kernel",
         core_tree_mod="KernelTree",
@@ -100,7 +99,7 @@ TARGETS: dict[str, WitnessTarget] = {
     ),
     "min": WitnessTarget(
         name="min",
-        bundle_path="lib/theories/min_witness_bundle.disp",
+        bundle_path="lib/checkers/min_witness_bundle.disp",
         bundle_entry="min_witness_bundle",
         core_prefix="Min",
         core_tree_mod="MinTree",
@@ -192,7 +191,7 @@ def unpack_list(node):
 
 
 def parse_trace(node):
-    """Parse a trace tree emitted by `lib/theories/{trace_cert,min_trace_cert}.disp`."""
+    """Parse a trace tree emitted by `lib/checkers/{trace_cert,min_trace_cert}.disp`."""
     tag_node, rest = node.children
     req, payload = rest.children
     tag = to_nat(tag_node)
@@ -225,7 +224,7 @@ def collect_trace_trees(tr, out):
 
 def load_core_export(compiler, target: WitnessTarget = TARGETS["kernel"]):
     if target.name == "min":
-        return core_export_min.build_min_export(compiler)
+        return core_export.build_min_export(compiler)
     with TemporaryDirectory(prefix="disp-core-exp-") as tmp:
         path = Path(tmp) / "core.trees"
         run = subprocess.run(
@@ -623,13 +622,17 @@ def render_steps_lean(wexp: WitnessExport, defs, traces):
             "    (henv : Ty_assume_verified_f env (pair_fst_m (pair_snd_m (pair_snd_m dep)))",
             "      (pair_fst_m (pair_snd_m (pair_snd_m (pair_snd_m dep)))) = env') :",
             "    cert_walk_m (.stem (.fork row env)) (.fork dep rest) = cert_walk_m (.stem (.fork row env')) rest := by",
-            "  rw [cert_walk_m]",
+            "  have hle : core_theory_m (.fork .leaf .leaf) (.fork (pair_fst_m dep) row) = tTrue := hsub",
+            "  have hwalk : cert_walk_th_m t_core_theory core_theory_c1 core_theory_m .leaf dep = tTrue := hdep",
+            "  have hnext : core_theory_m (.fork .leaf (.fork .leaf (.fork .leaf .leaf))) (.fork env dep) = env' :=",
+            "    (Ty_assume_verified_f_eq _ _ _).trans henv",
+            "  rw [cert_walk_m, cert_walk_th_m]",
             "  have h1 : is_leaf_m (.stem (.fork row env)) = .stem .leaf := rfl",
             "  have h2 : pair_fst_m (pair_fst_m (.stem (.fork row env))) = row := rfl",
             "  have h3 : pair_snd_m (pair_fst_m (.stem (.fork row env))) = env := rfl",
             "  rw [h1, h2, h3]",
             "  dsimp only [selT]",
-            "  rw [hsub, hdep, Ty_assume_verified_f_eq, henv]",
+            "  rw [hle, hwalk, hnext]",
             "  rfl",
             "",
         ])

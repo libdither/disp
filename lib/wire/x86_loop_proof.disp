@@ -8,7 +8,7 @@ open use raw "../x86/eval.disp"
 open use raw "x86_state.disp"
 open use "../../core/kernel.disp"
 open use raw "../../core/sym_machine.disp"
-open use raw "../theories/auto.disp"
+open use raw "../prover/auto.disp"
 open use "word_laws.disp"
 
 let elab_settings := [("seed_depth", 12), ("seed_fuel", 8192), ...elab_settings]
