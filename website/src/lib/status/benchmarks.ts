@@ -15,7 +15,7 @@ export type EvidenceRef =
   | {
       kind: 'local'
       label: string
-      cellId: string
+      cellId?: string
       sourceFile?: string
     }
 

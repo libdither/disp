@@ -2406,6 +2406,78 @@ class TestStage0SwarmInfra(unittest.TestCase):
         for c in cases:
             self.assertTrue((assurance_dir / "calibration_set" / c["source_file"]).is_file(), c["source_file"])
 
+    def test_optional_tasks_latency_stats_and_runtime_aa_scorecard(self) -> None:
+        """Optional domain tasks stay out of Pareto nTasks, latency_stats flow to suite JSON, and runtime AA dominates compile-only AA."""
+        with tempfile.TemporaryDirectory(prefix="bench_opt_lat_") as td:
+            root = Path(td)
+            runs_dir = root / "runs"
+            out_dir = root / "merged"
+            suite_out = root / "bench-suite.json"
+            mach = {"slug": "baremetal-x64", "arch": "x86_64", "cpu_model": "Test CPU", "env_class": "baremetal"}
+
+            # Campaign 1: Runtime campaign with core task (nbody) for gcc+rust AND optional task (http_loopback) for gcc ONLY, plus CLEAN A/A twins.
+            rt_rows = []
+            for blk in range(2):
+                for rnd in range(3):
+                    g_nb = _make_trial("nbody:c:gcc:opt:strict-algo", "nbody", "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.0)
+                    r_nb = _make_trial("nbody:rust:rustc:opt:strict-algo", "nbody", "rust", "rustc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=10.2)
+                    g_nb_twin = dict(g_nb, is_aa_twin=True, wall_ns=10_020_000 if rnd % 2 == 0 else 9_980_000)
+                    g_http = _make_trial("http_loopback:c:gcc:opt:strict-algo", "http_loopback", "c", "gcc", "opt", "strict-algo", block=blk, rnd=rnd, wall_ms=50.0)
+                    g_http["latency_stats"] = {"p50_us": 20.0 + rnd, "p95_us": 35.0 + rnd, "p99_us": 42.5 + rnd, "req_per_sec": 80000.0}
+                    rt_rows.extend([g_nb, g_nb_twin, r_nb, g_http])
+                rt_rows.append(_make_trial("nbody:c:gcc:opt:strict-algo", "nbody", "c", "gcc", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=100.0))
+                rt_rows.append(_make_trial("nbody:rust:rustc:opt:strict-algo", "nbody", "rust", "rustc", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=0, wall_ms=200.0))
+            _write_campaign(
+                runs_dir,
+                "baremetal-x64",
+                "20261231T010000Z-rt",
+                mach,
+                rt_rows,
+                {
+                    "nbody:c:gcc:opt:strict-algo": {"verified": True, "gz_bytes": 500},
+                    "nbody:rust:rustc:opt:strict-algo": {"verified": True, "gz_bytes": 520},
+                    "http_loopback:c:gcc:opt:strict-algo": {"verified": True, "gz_bytes": 900},
+                },
+                recorded_at="2026-12-31T01:00:00Z",
+                workload="bench",
+            )
+
+            # Campaign 2: Compile-only (--skip-runtime) stress campaign with noisy A/A twins.
+            comp_rows = []
+            for blk in range(2):
+                for rnd in range(3):
+                    c_main = _make_trial("scale_funcs:c:gcc:opt:strict-algo", "scale_funcs", "c", "gcc", "opt", "strict-algo", kind="compile", phase="cold-build", block=blk, rnd=rnd, wall_ms=100.0)
+                    c_main["scale_n"] = 32
+                    c_twin = dict(c_main, is_aa_twin=True, wall_ns=150_000_000 if rnd % 2 == 0 else 70_000_000)
+                    comp_rows.extend([c_main, c_twin])
+            _write_campaign(
+                runs_dir,
+                "baremetal-x64",
+                "20261231T020000Z-scale",
+                mach,
+                comp_rows,
+                {"scale_funcs:c:gcc:opt:strict-algo": {"verified": True}},
+                recorded_at="2026-12-31T02:00:00Z",
+                workload="bench",
+            )
+
+            aggregate.aggregate_runs(runs_dir, out_dir, force_recompute=True, bootstrap_iters=200, export_status_suite=suite_out)
+            suite = json.loads(suite_out.read_text())
+
+            # Runtime AA verdict (CLEAN) is not clobbered by compile-only stress shard.
+            self.assertEqual(suite["machineScorecard"][0]["noiseVerdict"], "CLEAN")
+
+            # Pareto evaluates core (non-optional) tasks so Rust (nbody only) has nTasks=1 == core_tasks and is eligible.
+            pareto_by_id = {p["id"]: p for p in suite["pareto"]}
+            self.assertEqual(pareto_by_id["gcc:opt"]["nTasks"], 1)
+            self.assertEqual(pareto_by_id["rustc:opt"]["nTasks"], 1)
+
+            # http_loopback is exported with optional=True and latencyStats on both cell and variant.
+            http_row = next(r for r in suite["runtimeMatrix"] if r["task"] == "http_loopback")
+            self.assertTrue(http_row.get("optional"))
+            self.assertAlmostEqual(http_row["cells"]["gcc"]["latencyStats"]["p99Us"], 43.5, places=1)
+            self.assertAlmostEqual(http_row["variants"][0]["latencyStats"]["reqPerSec"], 80000.0, places=0)
+
 
 if __name__ == "__main__":
     unittest.main()
