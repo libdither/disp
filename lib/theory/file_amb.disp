@@ -3,47 +3,55 @@ open use "../surface.disp"
 open use "../nat.disp"
 open use "core.disp"
 
-NoSig : Sig := (Empty, {_o} => Unit)
-AmbSig : Sig := (Unit, {_o} => Bool)
+NoSig : Sig := Sig { Op := Empty, Resp := {_o} => Unit }
+AmbSig : Sig := Sig { Op := Unit, Resp := {_o} => Bool }
 
 /// Counts uses of a linear resource: some computation uses it once and none uses it twice.
 FileLaw : {C : Type_0, _alg : Alg(NoSig, C)} -> Type_0 :=> Record {
 	uses        : C -> Nat
 	one         : C
-	one_ok      : Eq(uses(one), 1)
-	at_most_one : {c : C} -> Eq(nat_le(uses(c), 1), true)
+	one_ok      : uses(one) = 1
+	at_most_one : {c : C} -> nat_le(uses(c), 1) = true
 }
 
 /// Binary choice runs both branches, so their uses add up.
 AmbLaw : {C : Type_0, alg : Alg(AmbSig, C)} -> Type_0 :=> Record {
 	uses    : C -> Nat
-	adds_up : {k : Bool -> C} -> Eq(uses(alg(t, k)), Nat.add(uses(k(true)), uses(k(false))))
+	adds_up : {k : Bool -> C} -> uses(alg(t, k)) = Nat.add(uses(k(true)), uses(k(false)))
 }
 
-FileTh : Theory := (NoSig, FileLaw)
-AmbTh : Theory := (AmbSig, AmbLaw)
+FileTh : Theory := Theory { sig := NoSig, law := FileLaw }
+AmbTh : Theory := Theory { sig := AmbSig, law := AmbLaw }
 
 /// Computations that use the handle (`true`) or not, threading a state.
-file_mod : {S : Type_0, s0 : S} -> ModOn(FileTh, S -> Pair(Bool, S)) :=> (
-	t,
-	({c} => if (c(s0).fst) { 1 } else { 0 }, {s} => (true, s), t, {c} => if (c(s0).fst) { t } else { t })
-)
+file_mod : {S : Type_0, s0 : S} -> ModOn(FileTh, S -> Pair(Bool, S)) :=> ModOn {
+	alg := t
+	ok  := FileLaw {
+		uses        := {c} => if (c(s0).fst) { 1 } else { 0 }
+		one         := {s} => (true, s)
+		one_ok      := t
+		at_most_one := {c} => if (c(s0).fst) { t } else { t }
+	}
+}
 
 /// Computations that track their total uses, threading a state; a choice adds up its branches.
-amb_mod : {S : Type_0, s0 : S} -> ModOn(AmbTh, S -> Pair(Nat, S)) :=> (
-	{_o, k, s} => (Nat.add(k(true)(s0).fst, k(false)(s0).fst), s),
-	({c} => c(s0).fst, {_k} => t)
-)
+amb_mod : {S : Type_0, s0 : S} -> ModOn(AmbTh, S -> Pair(Nat, S)) :=> ModOn {
+	alg := {_o, k, s} => (Nat.add(k(true)(s0).fst, k(false)(s0).fst), s)
+	ok  := AmbLaw {
+		uses    := {c} => c(s0).fst
+		adds_up := {_k} => t
+	}
+}
 
 /// Both models count uses the same way.
 SameUses : {C : Type_0, p : ModPair(FileTh, AmbTh, C)} -> Type_0 :=>
-	{c : C} -> Eq(p.left.ok.fst(c), p.right.ok.fst(c))
+	{c : C} -> p.left.ok.uses(c) = p.right.ok.uses(c)
 
 /// Choosing between two copies of the one-use computation would use the resource twice.
 no_join : {C : Type_0, j : ModJoin(FileTh, AmbTh, SameUses, C)} -> Empty :=> {
-	let (_, one, one_ok, at_most_one) := j.models.left.ok
-	let (_, adds_up) := j.models.right.ok
+	let FileLaw { one, one_ok, at_most_one } := j.models.left.ok
+	let AmbLaw { adds_up } := j.models.right.ok
 	let k := {_b : Bool} => one
 	let body := j.models.right.alg(t, k)
-	seq(one_ok, seq(j.rel(one), seq(adds_up(k), seq(j.rel(body), at_most_one(body)))))
+	seq([one_ok, j.rel(one), adds_up(k), j.rel(body)], at_most_one(body))
 }

@@ -100,8 +100,8 @@ via `vm_compile_grammar` and exposes `disp_lex`.
   [Matched longest-first: `:=>`, `::`, `:=`, `=>`, `->`, `<-`, `<->`, `==`, `!=`, `<=.`, `>=.`, `<=`, `>=`, `<.`, `>.`, `&&`, `||`, `|>`, `++`, `--`, `...`, `+.`, `-.`, `*.`, `/.`.],
   [`:=>`, `<->`, `<=.`, `...`],
   [Single-char symbols],
-  [`(` `)` `{` `}` `[` `]` `<` `>` `,` `.` `;` `:` `=` `+` `-` `*` `/` `%` `!` `?` `|` `#`],
-  [`?`, `|`, `!`],
+  [`(` `)` `{` `}` `[` `]` `<` `>` `,` `.` `;` `:` `=` `+` `-` `*` `/` `%` `!` `?` `|` `#` `@`],
+  [`?`, `|`, `!`, `@`],
 )
 
 == `#syntax` file header
@@ -123,8 +123,11 @@ syntaxHeader ::= NEWLINE* "#syntax" (" " | "\t")+ "\"" SPEC "\"" (";"| "//" ...)
 
 ```disp
 #syntax "disp"
+#raw
 open use raw "lib/prelude.disp"
 ```
+
+An optional leading `#raw` header line wraps the entire module's top-level items in `RawBlock`, avoiding per-declaration `raw` prefixes in unverified modules.
 
 = Top-level items
 
@@ -299,7 +302,7 @@ Verified directly from the mutually recursive grammar in `lib/frontend/parse.dis
   [6], [`==` `!=` `<` `<=` `>` `>=` `<.` `<=.` `>.` `>=.`], [Left], [`==` uses `is_leaf` when either side is `0`/`t`/`[]`, else `tree_eq`; `!=` negates `==` via `If`; `<`/`<=`/`>`/`>=` use `op_lt`/`nat_lt`/`Nat.lt` or `op_le`/`nat_le`/`Nat.le` (flipping `>`/`>=`); dotted ops use `F64.lt`/`F64.le`.],
   [7], [`&&`], [Right], [Short-circuiting conjunction: `a && b` elaborates to `If(a, b, false)`.],
   [8], [`||`], [Right], [Short-circuiting disjunction: `a || b` elaborates to `If(a, true, b)`.],
-  [9], [`<->` `<->[T]`], [Non-assoc.], [Path type: `Path(T, a, b)`. Without `[T]`, infers `T` from local/annotated endpoint types. Chaining `a <-> b <-> c` is a parse error.],
+  [9], [`<->` `<->[T]` `=`], [Non-assoc.], [Path type `Path(T, a, b)` (inferring `T` without `[T]`) and propositional equality `Eq(a, b)` via `=`. Chaining `<->` or `=` is a parse error; `test lhs = rhs` parses `lhs` without top-level `=`.],
   [10], [`->`], [Right], [Function arrow (loosest): `A -> B` parses as `Arrow(A, B)` and elaborates to `Pi("_", A, B)`.],
 )
 
@@ -347,7 +350,7 @@ implicit ::= \"[\" IDENT (\":\" expr)? (\",\" IDENT (\":\" expr)?)* \"]\" \"->\"
 [A, B] -> A -> B -> A",
   note: [Braced `{ ... }` is classified by balanced lookahead: followed by `=>` it is a value lambda (`Lam` / `TypedLam`), followed by `->` it is a dependent Pi type (`Pi` / `PiEnd`). Each parameter in `{ ... } ->` is parsed independently with no right-to-left type inheritance; an omitted `: Type` in a `Pi` defaults to `("Var", "Any")`. When `Pi` is in scope, `Pi`/`PiEnd`/`Arrow` elaborate through `Pi(dom, {x} => cod)`; in bootstrap scopes without `Pi`, they fall back to `TypedLam`.
 
-  Bracket binders `[A, B] -> body` (optional `: Type` annotations are parsed and discarded) parse as `ImplicitBinder` and desugar to nested `Implicit({A} => ...)`; `:=>` skips leading and interleaved `Implicit` wrappers when peeling runtime parameters.],
+  Untyped bracket binders `[A, B] -> body` parse as `ImplicitBinder` and desugar to erased `Implicit({A} => ...)`; `:=>` skips them when peeling runtime parameters. Typed bracket binders `[S : Sig, R : Type_0] -> body` parse as `ImplPi` (elaborating identically to `Pi`), are peeled by `:=>`, and are inferred automatically at checked call sites from explicit arguments and expected types; prefix `@fn` suppresses implicit insertion to pass them explicitly.],
 )
 
 == Blocks and statements
@@ -357,12 +360,14 @@ implicit ::= \"[\" IDENT (\":\" expr)? (\",\" IDENT (\":\" expr)?)* \"]\" \"->\"
   "block ::= \"{\" stmt* expr SEMI? \"}\"
 stmt  ::= \"let\" \"rec\"? IDENT declRhs SEMI
         | \"let\" \"rec\"? tuplePat \":=\" expr SEMI
+        | \"let\" declName? \"{\" recPatField (SEP recPatField)* SEP? \"}\" \":=\" expr SEMI
         | IDENT (\"++\" | \"--\") SEMI                // followed by \";\", \"}\", or newline
         | IDENT \"<-\" expr SEMI
         | tuplePat \"<-\" expr SEMI
         | expr SEMI                                 // bare effect statement when not last
-tuplePat ::= \"(\" patElem (\",\" patElem)* \")\"
-patElem  ::= IDENT | tuplePat",
+tuplePat    ::= \"(\" patElem (\",\" patElem)* \")\"
+patElem     ::= IDENT | tuplePat
+recPatField ::= IDENT (\":=\" IDENT)?",
   "{
   let (a, (b, _)) := nested_pair
   a++
@@ -372,6 +377,8 @@ patElem  ::= IDENT | tuplePat",
 }",
   note: [A brace expression that is not a lambda, Pi, record literal, or record type parses as a block. Statements bind sequentially:
     - `let (a, (b, c)) := e` supports arbitrarily nested tuple patterns (`_` discards a slot). Flat 2-element tuples lower to `LetPair`; deeper/n-ary patterns lower to a temporary plus `.fst`/`.snd` projections.
+    - `let { x, y := yy } := e` and `let Point { x, y := yy } := e` destructure anonymous `Record { ... }` values by field name (with optional `field := local` renaming and automatic type propagation).
+    - `seq([h1, h2, ...], goal)` desugars to right-nested `seq(h1, seq(h2, ..., goal))` (`seq([], goal)` lowers to `goal`).
     - `x++` and `x--` (when followed by `;`, `}`, or newline) parse as `IncDec` and desugar to `let x := x + 1` / `let x := x - 1`.
     - `x <- e` and `(a, b) <- e` desugar to `eff_bind(e, {x} => rest)` (resolving `eff_bind` in ambient scope).
     - Any non-final expression `e` before another statement desugars to a discarded effect bind `eff_bind(e, {_} => rest)`.
@@ -443,14 +450,17 @@ listExpr  ::= \"[\" \"]\"
 #rule(
   "records & record types",
   "recordVal    ::= \"{\" \"}\" | \"{\" recField (SEP recField)* SEP? \"}\"
+               | \"{\" \"...\" expr (SEP recField)* SEP? \"}\"
 recField     ::= IDENT \":=\" expr
 recType      ::= \"{\" recTypeField (SEP recTypeField)* SEP? \"}\"
 recTypeField ::= IDENT (\":\" expr)? (\":=\" expr)?",
   "{ x := 1, y := 2 }
+Point { ...p, x := 10 }
+{ ...elab_settings, seed_row := ROW_ELIM }
 { x : Nat, y : Nat := 0 }
 Record { left : Nat, right : Nat }
 export Record.new(\"Point\") { x : Nat, y : Nat }",
-  note: [A brace starting with `IDENT :=` (where `IDENT` is not `let`, `if`, or `open`) or empty `{}` is a `Record` literal, elaborating through `make_record` and `list_const` (or directly to right-nested pairs when passed to a known record constructor).
+  note: [A brace starting with `IDENT :=` (where `IDENT` is not `let`, `if`, or `open`) or empty `{}` is a `Record` literal, elaborating through `make_record` and `list_const` (or directly to right-nested pairs when passed to a known record constructor). A brace starting with `...base` is a `RecordUpdate`: when applied to a known `Record { ... }` type or when `base` has a known `Record { ... }` type, it rebuilds the record pair replacing only the named fields; otherwise (such as `elab_settings`), it prepends `(key, val)` overrides onto `base`.
 
   A brace starting with `IDENT :` is a `RecType` literal. In `lib/frontend/expr.disp`, `RecType` elaborates directly to a schema tree:
   - In checked mode with `Record`, `Pi`, and `Type` in scope: to `CheckedDepRecSchema` when `Sigma` is in scope and any later field type mentions an earlier field name, otherwise to `CheckedRecSchema`.

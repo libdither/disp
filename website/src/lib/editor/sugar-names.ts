@@ -28,6 +28,7 @@ export type SugarName =
   | "ADT"           // `data` algebraic data type former
   | "Implicit"      // erased universal quantifier for `data` polymorphic constructors/eliminators and `[A] -> ...`
   | "Path"          // `a <-> b` / `a <->[T] b` cubical path type former
+  | "Eq"            // `a = b` propositional equality type former
   | "Pair"          // `A * B` product type former
   | "Either"        // `A + B` sum type former (dispatches to `enum_merge` on schemas)
   | "enum_merge"    // `s1 + s2` enum/effect schema merge target

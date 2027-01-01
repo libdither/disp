@@ -139,6 +139,9 @@ raw let rec mut_flatten_items := {items} =>
 
 // ---- 3. Capture-avoiding mutual call substitution
 
+raw let rec rec_pat_bind_names_mut := {fs, sh} =>
+	if (fs == []) { sh } else { [fs.head.snd, ...rec_pat_bind_names_mut(fs.tail, sh)] }
+
 raw mutual {
 	let mut_subst_list := {targets, sh, xs} =>
 		if (xs == []) { [] } else { [mut_subst_e(targets, sh, xs.head), ...mut_subst_list(targets, sh, xs.tail)] }
@@ -217,6 +220,11 @@ raw mutual {
 			let (a, b_nm) := ab
 			let (v, body) := vb
 			("LetPair", (ab, (mut_subst_e(targets, sh, v), mut_subst_e(targets, [a, b_nm, ...sh], body))))
+		} else if (tag == "LetRec") {
+			let (opt_tnm, r1) := pay
+			let (fs, vb) := r1
+			let (v, body) := vb
+			("LetRec", (opt_tnm, (fs, (mut_subst_e(targets, sh, v), mut_subst_e(targets, rec_pat_bind_names_mut(fs, sh), body)))))
 		} else if (tag == "If" || tag == "TryIf") {
 			let (c, te) := pay
 			let (th, el) := te
@@ -241,16 +249,20 @@ raw mutual {
 			("ListSpread", (mut_subst_list(targets, sh, es), mut_subst_e(targets, sh, tl_e)))
 		} else if (tag == "Record") {
 			("Record", mut_subst_rec_fields(targets, sh, pay))
+		} else if (tag == "RecordUpdate") {
+			("RecordUpdate", (mut_subst_e(targets, sh, pay.fst), mut_subst_rec_fields(targets, sh, pay.snd)))
 		} else if (tag == "Ann") {
 			let (x, ty) := pay
 			("Ann", (mut_subst_e(targets, sh, x), mut_subst_e(targets, sh, ty)))
 		} else if (tag == "Arrow") {
 			let (a, b) := pay
 			("Arrow", (mut_subst_e(targets, sh, a), mut_subst_e(targets, sh, b)))
-		} else if (tag == "Pi" || tag == "PiEnd") {
+		} else if (tag == "Pi" || tag == "PiEnd" || tag == "ImplPi") {
 			let (nm, dc) := pay
 			let (dom, cod) := dc
 			(tag, (nm, (mut_subst_e(targets, sh, dom), mut_subst_e(targets, [nm, ...sh], cod))))
+		} else if (tag == "Explicit") {
+			("Explicit", mut_subst_e(targets, sh, pay))
 		} else { e }
 	}
 }

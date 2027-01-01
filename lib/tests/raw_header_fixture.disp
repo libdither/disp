@@ -1,0 +1,6 @@
+#raw
+// Fixture verifying file-level `#raw` header (no per-declaration `raw` prefixes needed).
+open use raw "../prelude.disp"
+
+let helper := {x} => succ(x)
+add_two := {x} => helper(helper(x))

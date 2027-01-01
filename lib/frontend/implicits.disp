@@ -1,0 +1,358 @@
+// Call-site inference for typed implicit parameters (`[x : T] -> ...`) in checked mode.
+// Written 100% pure first-order `FO_IR` (zero higher-order callbacks or closures) so
+// `front_step` stays fully `@x86`-compiled, and split into small helpers so bracket
+// abstraction stays shallow and fast to compile.
+// lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-nesting-depth)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+raw open use raw "fields.disp"
+raw open use raw "expr.disp"
+
+raw let rec impl_app_spine := {e, acc} =>
+	if (is_fork(e) && e.fst == "App") {
+		let (f, x) := e.snd
+		impl_app_spine(f, cons(x, acc))
+	} else { (e, acc) }
+
+raw let rec impl_names_of := {impls} =>
+	if (impls.is_nil) { [] } else { cons(impls.head.fst, impl_names_of(impls.tail)) }
+
+raw let rec peel_n_params := {ty, n} =>
+	if (is_zero(n)) { ([], ty) }
+	else {
+		let p := ty_fn_parts(ty)
+		if (is_stem(p)) {
+			let (dom, cod) := p.fst
+			let (rest, rem) := peel_n_params(cod, nat_pred(n))
+			(cons(dom, rest), rem)
+		} else { ([], ty) }
+	}
+
+raw let rec lookup_impl_sols := {nms, sub} =>
+	if (nms.is_nil) { ("Ok", []) }
+	else {
+		let hit := raw_assoc_lookup(sub, nms.head)
+		if (not(is_stem(hit))) { ("Err", nms.head) }
+		else {
+			let rest := lookup_impl_sols(nms.tail, sub)?
+			("Ok", cons(hit.fst, rest))
+		}
+	}
+
+raw let rec ty_has_unsolved := {ty, q, sub} => {
+	let s := ty_strip(ty)
+	let (tag, pay) := s
+	if (tag == "Var") { raw_mem(q, pay) && not(is_stem(raw_assoc_lookup(sub, pay))) }
+	else if (tag == "App" || tag == "Arrow" || tag == "Ann") { ty_has_unsolved(pay.fst, q, sub) || ty_has_unsolved(pay.snd, q, sub) }
+	else if (tag == "Field") { ty_has_unsolved(pay.fst, q, sub) }
+	else if (tag == "Pi" || tag == "PiEnd" || tag == "ImplPi") {
+		let (nm, dc) := pay
+		ty_has_unsolved(dc.fst, q, sub) || ty_has_unsolved(dc.snd, q, cons((nm, s), sub))
+	} else { false }
+}
+
+raw let impl_peel_one := {ty} => {
+	let s := ty_strip(ty)
+	if (is_fork(s) && s.fst == "ImplPi") {
+		let (_, dc) := s.snd
+		t(dc)
+	} else { ty_fn_parts(s) }
+}
+
+raw let impl_arg_has_unsolved_impls := {env, bound, arg} => {
+	let (hd, _) := ty_app_spine_go(arg, [])
+	if (hd.fst == "Var" || hd.fst == "Field") {
+		let hty := fld_type_of_rec(env_bindings(env), env_types(env), env_owners(env), env_ltys(env), env_rec_meta(env), bound, hd)
+		is_stem(hty) && not(ty_peel_impls(hty.fst).fst.is_nil)
+	} else { false }
+}
+
+raw let rec impl_match_arg_list := {env, bound, params, args, q, sub} =>
+	if (params.is_nil || args.is_nil) { sub }
+	else if (impl_arg_has_unsolved_impls(env, bound, args.head)) {
+		impl_match_arg_list(env, bound, params.tail, args.tail, q, sub)
+	} else {
+		let aty := fld_type_of_rec(env_bindings(env), env_types(env), env_owners(env), env_ltys(env), env_rec_meta(env), bound, args.head)
+		let sub1 := if (is_stem(aty)) { ty_match_q(params.head, aty.fst, q, sub) } else { sub }
+		impl_match_arg_list(env, bound, params.tail, args.tail, q, sub1)
+	}
+
+raw let rec impl_add_rec_binds := {env, bound, rfs, rsub, fs} =>
+	if (fs.is_nil) { (env, bound) }
+	else {
+		let (fnm, bnm) := fs.head
+		if (bnm == "_") { impl_add_rec_binds(env, bound, rfs, rsub, fs.tail) }
+		else {
+			let hit := if (is_stem(rfs)) { fld_rec_field_lookup(rfs.fst, fnm) } else { t }
+			let env1 :=
+				if (is_stem(hit)) {
+					let (_, _, opt_fty) := hit.fst
+					let fty := if (is_stem(opt_fty) && not(rsub.is_nil)) { t(ty_subst(opt_fty.fst, rsub)) } else { opt_fty }
+					if (is_stem(fty)) { env_with_type(env, bnm, fty.fst) } else { env_bind_local(env, bnm) }
+				} else { env_bind_local(env, bnm) }
+			impl_add_rec_binds(env1, cons(bnm, bound), rfs, rsub, fs.tail)
+		}
+	}
+
+raw mutual {
+	let impl_list := {env, bound, es} =>
+		if (es.is_nil) { ("Ok", []) }
+		else {
+			let h := impl_go(env, bound, t, es.head)?
+			let tl := impl_list(env, bound, es.tail)?
+			("Ok", cons(h, tl))
+		}
+
+	let impl_args_with_params := {env, bound, params, args, q, sub} =>
+		if (args.is_nil) { ("Ok", []) }
+		else {
+			let exp :=
+				if (params.is_nil) { t }
+				else if (ty_has_unsolved(params.head, q, sub)) { t }
+				else { t(ty_subst(params.head, sub)) }
+			let ptail := if (params.is_nil) { [] } else { params.tail }
+			let h := impl_go(env, bound, exp, args.head)?
+			let tl := impl_args_with_params(env, bound, ptail, args.tail, q, sub)?
+			("Ok", cons(h, tl))
+		}
+
+	let impl_rec_fields := {env, bound, fs} =>
+		if (fs.is_nil) { ("Ok", []) }
+		else {
+			let (k, v) := fs.head
+			let v1 := impl_go(env, bound, t, v)?
+			let tl := impl_rec_fields(env, bound, fs.tail)?
+			("Ok", cons((k, v1), tl))
+		}
+
+	let impl_rectype_fields := {env, bound, fs} =>
+		if (fs.is_nil) { ("Ok", []) }
+		else {
+			let (nm, slot) := fs.head
+			if (is_fork(slot) && slot.fst == "OptTyDef") {
+				let (ot, df) := slot.snd
+				let ot_v := if (is_stem(ot)) { impl_go(env, bound, t, ot.fst)? } else { t }
+				let ot1 := if (is_stem(ot)) { t(ot_v) } else { t }
+				let env1 := if (is_stem(ot1)) { env_with_type(env_bind_local(env, nm), nm, ot1.fst) } else { env_bind_local(env, nm) }
+				let df1 := impl_go(env, bound, ot1, df)?
+				let tl := impl_rectype_fields(env1, cons(nm, bound), fs.tail)?
+				("Ok", cons((nm, ("OptTyDef", (ot1, df1))), tl))
+			} else if (is_stem(slot)) {
+				let t1 := impl_go(env, bound, t, slot.fst)?
+				let tl := impl_rectype_fields(env_with_type(env_bind_local(env, nm), nm, t1), cons(nm, bound), fs.tail)?
+				("Ok", cons((nm, t(t1)), tl))
+			} else {
+				let tl := impl_rectype_fields(env_bind_local(env, nm), cons(nm, bound), fs.tail)?
+				("Ok", cons((nm, slot), tl))
+			}
+		}
+
+	let impl_match_arms := {env, bound, exp_ty, arms} =>
+		if (arms.is_nil) { ("Ok", []) }
+		else {
+			let (pat, body) := arms.head
+			let b1 := impl_go(env, bound, exp_ty, body)?
+			let tl := impl_match_arms(env, bound, exp_ty, arms.tail)?
+			("Ok", cons((pat, b1), tl))
+		}
+
+	let impl_app := {env, bound, exp_ty, e0} => {
+		let (hd_raw, args) := impl_app_spine(e0, [])
+		let hd := ty_strip(hd_raw)
+		if (hd.fst == "Explicit") {
+			let args1 := impl_list(env, bound, args)?
+			("Ok", wrap_expr_apps(hd_raw, args1))
+		} else if (hd.fst == "Var" || hd.fst == "Field") {
+			let fty := fld_type_of_rec(env_bindings(env), env_types(env), env_owners(env), env_ltys(env), env_rec_meta(env), bound, hd)
+			let impl_pair := if (is_stem(fty)) { ty_peel_impls(fty.fst) } else { ([], t) }
+			if (not(impl_pair.fst.is_nil)) {
+				let (impls, body_ty) := impl_pair
+				let q := impl_names_of(impls)
+				let (param_tys, rem_ty) := peel_n_params(body_ty, raw_len(args))
+				let sub0 := impl_match_arg_list(env, bound, param_tys, args, q, [])
+				let sub1 := if (is_stem(exp_ty)) { ty_match_q(rem_ty, exp_ty.fst, q, sub0) } else { sub0 }
+				let args1 := impl_args_with_params(env, bound, param_tys, args, q, sub1)?
+				let sub2a := impl_match_arg_list(env, bound, param_tys, args1, q, sub0)
+				let sub2 := if (is_stem(exp_ty)) { ty_match_q(rem_ty, exp_ty.fst, q, sub2a) } else { sub2a }
+				let sols := lookup_impl_sols(q, sub2)
+				if (sols.fst == "Ok") {
+					let args2 := impl_args_with_params(env, bound, param_tys, args1, q, sub2)?
+					("Ok", wrap_expr_apps(("Explicit", hd_raw), raw_append(sols.snd, args2)))
+				} else {
+					("Err", raw_str_concat(["cannot infer implicit argument '", sols.snd, "'; pass explicitly with @"]))
+				}
+			} else {
+				let param_tys := if (is_stem(fty)) { peel_n_params(fty.fst, raw_len(args)).fst } else { [] }
+				let hd1 := impl_go(env, bound, t, hd_raw)?
+				let args1 := impl_args_with_params(env, bound, param_tys, args, [], [])?
+				("Ok", wrap_expr_apps(hd1, args1))
+			}
+		} else {
+			let hd1 := impl_go(env, bound, t, hd_raw)?
+			let args1 := impl_list(env, bound, args)?
+			("Ok", wrap_expr_apps(hd1, args1))
+		}
+	}
+
+	let impl_var_or_field := {env, bound, exp_ty, e0} => {
+		let exp_is_poly := is_stem(exp_ty) && not(ty_peel_impls(exp_ty.fst).fst.is_nil)
+		let fty := if (is_stem(exp_ty) && not(exp_is_poly)) {
+			fld_type_of_rec(env_bindings(env), env_types(env), env_owners(env), env_ltys(env), env_rec_meta(env), bound, e0)
+		} else { t }
+		let impl_pair := if (is_stem(fty)) { ty_peel_impls(fty.fst) } else { ([], t) }
+		if (not(impl_pair.fst.is_nil)) {
+			let (impls, body_ty) := impl_pair
+			let q := impl_names_of(impls)
+			let sols := lookup_impl_sols(q, ty_match_q(body_ty, exp_ty.fst, q, []))
+			if (sols.fst == "Ok") { ("Ok", wrap_expr_apps(("Explicit", e0), sols.snd)) } else { ("Ok", e0) }
+		} else if (e0.fst == "Field") {
+			let (recv, fld) := e0.snd
+			let r1 := impl_go(env, bound, t, recv)?
+			("Ok", ("Field", (r1, fld)))
+		} else { ("Ok", e0) }
+	}
+
+	let impl_lam := {env, bound, exp_ty, tag, pay} => {
+		let (nm, rest) := pay
+		let body := if (tag == "Lam") { rest } else { rest.snd }
+		let peeled := if (is_stem(exp_ty)) { impl_peel_one(exp_ty.fst) } else { t }
+		let scoped := env_bind_local(env, nm)
+		let lenv := if (tag != "Lam") { env_with_type(scoped, nm, rest.fst) }
+			else if (is_stem(peeled)) {
+				let (pdom, _) := peeled.fst
+				env_with_type(scoped, nm, pdom)
+			} else { scoped }
+		let next_exp := if (is_stem(peeled)) {
+			let (_, pcod) := peeled.fst
+			t(pcod)
+		} else { t }
+		let b1 := impl_go(lenv, cons(nm, bound), next_exp, body)?
+		("Ok", if (tag == "Lam") { ("Lam", (nm, b1)) } else { (tag, (nm, (rest.fst, b1))) })
+	}
+
+	let impl_let := {env, bound, exp_ty, pay} => {
+		let (nm, vb) := pay
+		let v1 := impl_go(env, bound, t, vb.fst)?
+		let vty := fld_type_of_rec(env_bindings(env), env_types(env), env_owners(env), env_ltys(env), env_rec_meta(env), bound, v1)
+		let lenv := if (is_stem(vty)) { env_with_type(env_bind_local(env, nm), nm, vty.fst) } else { env_bind_local(env, nm) }
+		let b1 := impl_go(lenv, cons(nm, bound), exp_ty, vb.snd)?
+		("Ok", ("Let", (nm, (v1, b1))))
+	}
+
+	let impl_typed_let := {env, bound, exp_ty, pay} => {
+		let (nm, decl, v, b) := pay
+		let lty := if (is_stem(decl)) { decl.fst } else { decl.snd }
+		let v1 := impl_go(env, bound, t(lty), v)?
+		let b1 := impl_go(env_with_type(env_bind_local(env, nm), nm, lty), cons(nm, bound), exp_ty, b)?
+		("Ok", ("TypedLet", (nm, (decl, (v1, b1)))))
+	}
+
+	let impl_let_rec := {env, bound, exp_ty, pay} => {
+		let (opt_tnm, (fs, vb)) := pay
+		let v1 := impl_go(env, bound, t, vb.fst)?
+		let bs := env_bindings(env)
+		let types := env_types(env)
+		let rmeta := env_rec_meta(env)
+		let vty := fld_type_of_rec(bs, types, env_owners(env), env_ltys(env), rmeta, bound, v1)
+		let rfs :=
+			if (is_stem(opt_tnm)) { raw_assoc_lookup(rmeta, ("__rec_fields__", opt_tnm.fst)) }
+			else { fld_rec_fields_of_type_in(bs, types, rmeta, vty) }
+		let rsub := if (is_stem(opt_tnm)) { [] } else { fld_rec_type_subst(bs, types, vty) }
+		let (env1, bound1) := impl_add_rec_binds(env, bound, rfs, rsub, fs)
+		let b1 := impl_go(env1, bound1, exp_ty, vb.snd)?
+		("Ok", ("LetRec", (opt_tnm, (fs, (v1, b1)))))
+	}
+
+	let impl_ctrl := {env, bound, exp_ty, tag, pay} =>
+		if (tag == "If" || tag == "TryIf") {
+			let (c, te) := pay
+			let c1 := impl_go(env, bound, t, c)?
+			let t1 := impl_go(env, bound, exp_ty, te.fst)?
+			let e1 := impl_go(env, bound, exp_ty, te.snd)?
+			("Ok", (tag, (c1, (t1, e1))))
+		} else if (tag == "Match") {
+			let s1 := impl_go(env, bound, t, pay.fst)?
+			let arms1 := impl_match_arms(env, bound, exp_ty, pay.snd)?
+			("Ok", ("Match", (s1, arms1)))
+		} else if (tag == "LetPair") {
+			let (ab, vb) := pay
+			let env1 := env_bind_local(env_bind_local(env, ab.fst), ab.snd)
+			let v1 := impl_go(env, bound, t, vb.fst)?
+			let b1 := impl_go(env1, cons(ab.fst, cons(ab.snd, bound)), exp_ty, vb.snd)?
+			("Ok", ("LetPair", (ab, (v1, b1))))
+		} else if (tag == "Rec") {
+			let (nm, body) := pay
+			let lenv := if (is_stem(exp_ty)) { env_with_type(env_bind_local(env, nm), nm, exp_ty.fst) } else { env_bind_local(env, nm) }
+			let b1 := impl_go(lenv, cons(nm, bound), exp_ty, body)?
+			("Ok", ("Rec", (nm, b1)))
+		} else { ("Ok", (tag, pay)) }
+
+	let impl_types := {env, bound, tag, pay} =>
+		if (tag == "Ann") {
+			let x1 := impl_go(env, bound, t(pay.snd), pay.fst)?
+			("Ok", ("Ann", (x1, pay.snd)))
+		} else if (tag == "Arrow") {
+			let a1 := impl_go(env, bound, t, pay.fst)?
+			let b1 := impl_go(env, bound, t, pay.snd)?
+			("Ok", ("Arrow", (a1, b1)))
+		} else if (tag == "Pi" || tag == "PiEnd" || tag == "ImplPi") {
+			let (nm, dc) := pay
+			let d1 := impl_go(env, bound, t, dc.fst)?
+			let c1 := impl_go(env_with_type(env_bind_local(env, nm), nm, d1), cons(nm, bound), t, dc.snd)?
+			("Ok", (tag, (nm, (d1, c1))))
+		} else if (tag == "RecType") {
+			let fs1 := impl_rectype_fields(env, bound, pay)?
+			("Ok", ("RecType", fs1))
+		} else { ("Ok", (tag, pay)) }
+
+	let impl_data := {env, bound, exp_ty, tag, pay} =>
+		if (tag == "BinOp") {
+			let (op, ab) := pay
+			let a1 := impl_go(env, bound, t, ab.fst)?
+			let b1 := impl_go(env, bound, t, ab.snd)?
+			("Ok", ("BinOp", (op, (a1, b1))))
+		} else if (tag == "Pipe") {
+			let x1 := impl_go(env, bound, t, pay.fst)?
+			let f1 := impl_go(env, bound, t, pay.snd)?
+			("Ok", ("Pipe", (x1, f1)))
+		} else if (tag == "List") {
+			let es1 := impl_list(env, bound, pay)?
+			("Ok", ("List", es1))
+		} else if (tag == "ListSpread") {
+			let es1 := impl_list(env, bound, pay.fst)?
+			let tl1 := impl_go(env, bound, t, pay.snd)?
+			("Ok", ("ListSpread", (es1, tl1)))
+		} else if (tag == "Record") {
+			let fs1 := impl_rec_fields(env, bound, pay)?
+			("Ok", ("Record", fs1))
+		} else if (tag == "RecordUpdate") {
+			let b1 := impl_go(env, bound, exp_ty, pay.fst)?
+			let fs1 := impl_rec_fields(env, bound, pay.snd)?
+			("Ok", ("RecordUpdate", (b1, fs1)))
+		} else { ("Ok", (tag, pay)) }
+
+	let impl_go := {env, bound, exp_ty, e0} => {
+		let (tag, pay) := e0
+		if (tag == "Span" || tag == "Opaque") {
+			let x := impl_go(env, bound, exp_ty, pay.snd)?
+			("Ok", (tag, (pay.fst, x)))
+		} else if (tag == "App") { impl_app(env, bound, exp_ty, e0) }
+		else if (tag == "Var" || tag == "Field") { impl_var_or_field(env, bound, exp_ty, e0) }
+		else if (tag == "Lam" || tag == "TypedLam" || tag == "ScopedLam") { impl_lam(env, bound, exp_ty, tag, pay) }
+		else if (tag == "Let") { impl_let(env, bound, exp_ty, pay) }
+		else if (tag == "TypedLet") { impl_typed_let(env, bound, exp_ty, pay) }
+		else if (tag == "LetRec") { impl_let_rec(env, bound, exp_ty, pay) }
+		else if (tag == "If" || tag == "TryIf" || tag == "Match" || tag == "LetPair" || tag == "Rec") {
+			impl_ctrl(env, bound, exp_ty, tag, pay)
+		} else if (tag == "Ann" || tag == "Arrow" || tag == "Pi" || tag == "PiEnd" || tag == "ImplPi" || tag == "RecType") {
+			impl_types(env, bound, tag, pay)
+		} else if (tag == "BinOp" || tag == "Pipe" || tag == "List" || tag == "ListSpread" || tag == "Record" || tag == "RecordUpdate") {
+			impl_data(env, bound, exp_ty, tag, pay)
+		} else { ("Ok", e0) }
+	}
+}
+
+/// Infer and insert missing `[x : T] -> ...` implicit arguments in checked expressions.
+raw elab_infer_implicits :: {env : Tree, exp_ty : Tree, expr : Tree} -> Tree :=>
+	impl_go(env, [], exp_ty, expr)

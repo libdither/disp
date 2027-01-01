@@ -26,6 +26,14 @@ raw let rec peel_pi_groups := {ty, cur_rev, groups_rev} => {
 	} else if (tag == "PiEnd") {
 		let (nm, dc) := pay
 		peel_pi_groups(dc.snd, [], [raw_rev([nm, ...cur_rev]), ...groups_rev])
+	} else if (tag == "ImplPi") {
+		let (nm, dc) := pay
+		let cod := dc.snd
+		if (is_fork(cod) && cod.fst == "ImplPi") {
+			peel_pi_groups(cod, [nm, ...cur_rev], groups_rev)
+		} else {
+			peel_pi_groups(cod, [], [raw_rev([nm, ...cur_rev]), ...groups_rev])
+		}
 	} else if (tag == "ImplicitBinder") {
 		peel_pi_groups(pay.snd, cur_rev, groups_rev)
 	} else if (tag == "App") {
@@ -291,6 +299,10 @@ raw let rec try_plug := {e, frame} => {
 	} else { try_plug(arg, ("Right", (tag, e))) }
 }
 
+raw let rec fold_seq_list := {seq_fn, hs, goal} =>
+	if (hs == []) { goal }
+	else { try_plug(try_plug(seq_fn, ("App", hs.head)), ("App", fold_seq_list(seq_fn, hs.tail, goal))) }
+
 raw mutual {
 	let desugar_expr_list := {es} =>
 		if (es == []) { [] } else { [desugar_front_expr(es.head), ...desugar_expr_list(es.tail)] }
@@ -374,7 +386,12 @@ raw mutual {
 			lower_arrow_def("__anon", is_rec, opt_ty, desugar_front_expr(raw_val))
 		} else if (tag == "App") {
 			let (f, x) := pay
-			try_plug(desugar_front_expr(f), ("App", desugar_front_expr(x)))
+			if (is_fork(f) && f.fst == "App") {
+				let (f0, arg0) := f.snd
+				if (is_fork(f0) && f0.fst == "Var" && f0.snd == "seq" && is_fork(arg0) && arg0.fst == "List") {
+					fold_seq_list(f0, desugar_expr_list(arg0.snd), desugar_front_expr(x))
+				} else { try_plug(desugar_front_expr(f), ("App", desugar_front_expr(x))) }
+			} else { try_plug(desugar_front_expr(f), ("App", desugar_front_expr(x))) }
 		} else if (tag == "Try") {
 			try_plug(desugar_front_expr(pay.snd), ("Try", pay.fst))
 		} else if (tag == "TypedLam") {
@@ -408,6 +425,14 @@ raw mutual {
 			let b_d := desugar_front_expr(b_e)
 			if (has_try(v_d)) { try_plug(v_d, ("Let", ("__try_tup", ("LetPair", (ab, (("Var", "__try_tup"), b_d)))))) }
 			else { ("LetPair", (ab, (v_d, b_d))) }
+		} else if (tag == "LetRec") {
+			let (opt_tnm, r1) := pay
+			let (fs, vb) := r1
+			let (v_e, b_e) := vb
+			let v_d := desugar_front_expr(v_e)
+			let b_d := desugar_front_expr(b_e)
+			if (has_try(v_d)) { try_plug(v_d, ("Let", ("__try_rec", ("LetRec", (opt_tnm, (fs, (("Var", "__try_rec"), b_d))))))) }
+			else { ("LetRec", (opt_tnm, (fs, (v_d, b_d)))) }
 		} else if (tag == "If") {
 			let (c, te) := pay
 			let (th, el) := te
@@ -429,6 +454,12 @@ raw mutual {
 			("ListSpread", (desugar_expr_list(es), desugar_front_expr(tl_e)))
 		} else if (tag == "Record") {
 			("Record", desugar_rec_fields(pay))
+		} else if (tag == "RecordUpdate") {
+			let (base_e, fs) := pay
+			let base_d := desugar_front_expr(base_e)
+			let fs_d := desugar_rec_fields(fs)
+			if (has_try(base_d)) { try_plug(base_d, ("Let", ("__try_ru", ("RecordUpdate", (("Var", "__try_ru"), fs_d))))) }
+			else { ("RecordUpdate", (base_d, fs_d)) }
 		} else if (tag == "RecType") {
 			("RecType", desugar_params(pay))
 		} else if (tag == "SumType") {
@@ -444,10 +475,12 @@ raw mutual {
 		} else if (tag == "Arrow") {
 			let (a, b) := pay
 			("Arrow", (desugar_front_expr(a), desugar_front_expr(b)))
-		} else if (tag == "Pi" || tag == "PiEnd") {
+		} else if (tag == "Pi" || tag == "PiEnd" || tag == "ImplPi") {
 			let (nm, dc) := pay
 			let (dom, cod) := dc
 			(tag, (nm, (desugar_front_expr(dom), desugar_front_expr(cod))))
+		} else if (tag == "Explicit") {
+			("Explicit", desugar_front_expr(pay))
 		} else { e }
 	}
 }
@@ -511,13 +544,14 @@ raw mutual {
 			let (tag, pay) := e
 			if (tag == "Rec") { true }
 			else if (tag == "Span" || tag == "Opaque" || tag == "Lam") { expr_has_rec(pay.snd) }
+			else if (tag == "Explicit") { expr_has_rec(pay) }
 			else if (tag == "Field") { expr_has_rec(pay.fst) }
 			else if (tag == "App" || tag == "Arrow" || tag == "Pipe" || tag == "Ann") {
 				expr_has_rec(pay.fst) || expr_has_rec(pay.snd)
 			} else if (tag == "ScopedLam") {
 				let (_, tb) := pay
 				expr_has_rec(tb.snd)
-			} else if (tag == "Pi" || tag == "PiEnd" || tag == "TypedLam") {
+			} else if (tag == "Pi" || tag == "PiEnd" || tag == "ImplPi" || tag == "TypedLam") {
 				let (_, dc) := pay
 				expr_has_rec(dc.fst) || expr_has_rec(dc.snd)
 			} else if (tag == "If" || tag == "TryIf") {
@@ -538,9 +572,13 @@ raw mutual {
 			} else if (tag == "LetPair") {
 				let (_, vb) := pay
 				expr_has_rec(vb.fst) || expr_has_rec(vb.snd)
+			} else if (tag == "LetRec") {
+				let (_, (_, vb)) := pay
+				expr_has_rec(vb.fst) || expr_has_rec(vb.snd)
 			} else if (tag == "List") { expr_list_has_rec(pay) }
 			else if (tag == "ListSpread") { expr_list_has_rec(pay.fst) || expr_has_rec(pay.snd) }
 			else if (tag == "Record") { expr_rec_has_rec(pay) }
+			else if (tag == "RecordUpdate") { expr_has_rec(pay.fst) || expr_rec_has_rec(pay.snd) }
 			else if (tag == "RecType") { expr_rectype_has_rec(pay) }
 			else if (tag == "SumType") { expr_sumtype_has_rec(pay) }
 			else if (tag == "Match") {

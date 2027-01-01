@@ -59,6 +59,9 @@ raw ty_quant_layer :: {ty : Tree} -> Tree :=> {
 			(hd.fst == "Implicit" || hd.fst == "Forall" || hd.fst == "ErasedForall" || hd.fst == "ErasedForall_1")
 		if (is_q && lam.fst == "Lam") { t(lam.snd) }
 		else { t }
+	} else if (tag == "ImplPi") {
+		let (nm, dc) := pay
+		t((nm, dc.snd))
 	} else if (tag == "Pi" || tag == "PiEnd") {
 		let (nm, dc) := pay
 		let dom := ty_strip(dc.fst)
@@ -140,6 +143,46 @@ raw let fld_unwrap_rt_opt_ty := {slot} =>
 		ty
 	} else { slot }
 
+/// Unwind an application spine `f(a1, ..., an)` to `(f, [a1, ..., an])`.
+raw rec ty_app_spine_go :: {e : Tree, acc : List(Tree)} -> Tree :=> {
+	let s := ty_strip(e)
+	if (is_fork(s) && s.fst == "App") {
+		let (f, x) := s.snd
+		ty_app_spine_go(f, cons(x, acc))
+	} else { (s, acc) }
+}
+
+/// Leading `Pi` / `PiEnd` / `ImplPi` parameter names of a type family declaration.
+raw rec ty_pi_param_names :: {ty : Tree} -> List(Tree) :=> {
+	let s := ty_unwrap(ty)
+	if (is_fork(s) && (s.fst == "Pi" || s.fst == "PiEnd" || s.fst == "ImplPi")) {
+		let (nm, dc) := s.snd
+		cons(nm, ty_pi_param_names(dc.snd))
+	} else { [] }
+}
+
+raw rec ty_zip_subst :: {nms : List(Tree), args : List(Tree)} -> List(Tree) :=>
+	if (nms.is_nil || args.is_nil) { [] }
+	else { cons((nms.head, args.head), ty_zip_subst(nms.tail, args.tail)) }
+
+/// Project a runtime pair tree at field `(idx, total)`.
+raw rec rt_proj_pair :: {idx : Nat, total : Nat, v : Tree} -> Tree :=>
+	if (is_zero(nat_pred(total))) { v }
+	else if (is_zero(idx)) { v.fst }
+	else { rt_proj_pair(nat_pred(idx), nat_pred(total), v.snd) }
+
+/// Find the `__rec_fields__` entry whose bound runtime value equals `target_v`.
+raw rec fld_rec_fields_by_val :: {bs : List(Tree), rec_meta : List(Tree), target_v : Tree} -> Tree :=>
+	if (rec_meta.is_nil) { t }
+	else {
+		let (k, v) := rec_meta.head
+		if (is_fork(k) && k.fst == "__rec_fields__") {
+			let b := raw_assoc_lookup(bs, k.snd)
+			if (is_stem(b) && b.fst == target_v) { t(v) }
+			else { fld_rec_fields_by_val(bs, rec_meta.tail, target_v) }
+		} else { fld_rec_fields_by_val(bs, rec_meta.tail, target_v) }
+	}
+
 /// Anonymous `Record { f1 : T1, ... }` field layout for an inline `Record { ... }` or a type alias in `rec_meta`.
 raw fld_rec_fields_of_type :: {rec_meta : List(Tree), ty_opt : Tree} -> Tree :=>
 	if (not(is_stem(ty_opt))) { t }
@@ -170,6 +213,30 @@ raw let rec fld_rec_field_lookup_go := {fs, fld, idx, total} =>
 raw fld_rec_field_lookup :: {fs : List(Tree), fld : Tree} -> Tree :=>
 	fld_rec_field_lookup_go(fs, fld, 0, raw_len(fs))
 
+/// Like `fld_rec_fields_of_type`, also resolving dependent field-projected type heads like `FileTh.law(C, alg)`.
+raw fld_rec_fields_of_type_in :: {bs : List(Tree), types : List(Tree), rec_meta : List(Tree), ty_opt : Tree} -> Tree :=> {
+	let direct := fld_rec_fields_of_type(rec_meta, ty_opt)
+	if (is_stem(direct) || not(is_stem(ty_opt))) { direct }
+	else {
+		let hd := ty_strip(ty_head(ty_unwrap(ty_opt.fst)))
+		if (is_fork(hd) && hd.fst == "Field") {
+			let (recv, fld) := hd.snd
+			let r := ty_strip(recv)
+			if (is_fork(r) && r.fst == "Var") {
+				let rv := raw_assoc_lookup(bs, r.snd)
+				let rty := if (is_stem(rv)) { raw_assoc_lookup(types, (r.snd, rv.fst)) } else { t }
+				let rfs := fld_rec_fields_of_type(rec_meta, rty)
+				let rhit := if (is_stem(rfs)) { fld_rec_field_lookup(rfs.fst, fld) } else { t }
+				if (is_stem(rhit)) {
+					let (idx, total, _) := rhit.fst
+					let field_val := rt_proj_pair(idx, total, rv.fst)
+					fld_rec_fields_by_val(bs, rec_meta, field_val)
+				} else { t }
+			} else { t }
+		} else { t }
+	}
+}
+
 /// A type's head constructor name (`List(Nat)` → `"List"`), as `t(name)`, from an optional type.
 raw ty_name :: {ty_opt : Tree} -> Tree :=>
 	if (is_stem(ty_opt)) { ty_var_name(ty_head(ty_unwrap(ty_opt.fst))) } else { t }
@@ -182,6 +249,42 @@ raw rec ty_primes_digits :: {cs : List(Nat)} -> Bool :=>
 /// A quantified name, or one that looks like a type variable (`A`, `B2`, `T'`).
 raw ty_is_var_name :: {nm : Tree, q : List(Tree)} -> Bool :=>
 	raw_mem(q, nm) || not(nm.is_nil) && nat_le(65, nm.head) && nat_le(nm.head, 90) && ty_primes_digits(nm.tail)
+
+/// Peel all leading `ImplPi` binders from `ty`: `(List(Pair(nm, dom)), body_ty)`.
+raw rec ty_peel_impls :: {ty : Tree} -> Tree :=> {
+	let s := ty_strip(ty)
+	if (is_fork(s) && s.fst == "ImplPi") {
+		let (nm, dc) := s.snd
+		let (rest, body) := ty_peel_impls(dc.snd)
+		(cons((nm, dc.fst), rest), body)
+	} else { ([], s) }
+}
+
+/// Strictly match only variables in `q` (used for call-site implicit argument inference).
+raw rec ty_match_q :: {p0 : Tree, a0 : Tree, q : List(Tree), sub : List(Tree)} -> List(Tree) :=> {
+	let p := ty_unwrap(p0)
+	let a := ty_unwrap(a0)
+	if (p.fst == "Var") {
+		if (raw_mem(q, p.snd) && not(is_stem(raw_assoc_lookup(sub, p.snd)))) { cons((p.snd, a), sub) }
+		else { sub }
+	} else if (p.fst == "App" && a.fst == "App") {
+		let (pf, px) := p.snd
+		let (af, ax) := a.snd
+		ty_match_q(px, ax, q, ty_match_q(pf, af, q, sub))
+	} else if (p.fst == "Field" && a.fst == "Field") {
+		let (pr, pfld) := p.snd
+		let (ar, afld) := a.snd
+		if (pfld == afld) { ty_match_q(pr, ar, q, sub) } else { sub }
+	} else {
+		let pf := ty_fn_parts(p)
+		let af := ty_fn_parts(a)
+		if (is_stem(pf) && is_stem(af)) {
+			let (pd, pc) := pf.fst
+			let (ad, ac) := af.fst
+			ty_match_q(pc, ac, q, ty_match_q(pd, ad, q, sub))
+		} else { sub }
+	}
+}
 
 /// Bind type variables of pattern `p0` (`List(A)`) to the matching parts of `a0` (`List(Nat)`), first binding wins.
 raw rec ty_match :: {p0 : Tree, a0 : Tree, q : List(Tree), sub : List(Tree)} -> List(Tree) :=> {
@@ -221,7 +324,9 @@ raw rec ty_subst :: {ty : Tree, sub : List(Tree)} -> Tree :=>
 			if (is_stem(h)) { h.fst } else { s }
 		} else if (tag == "App" || tag == "Arrow" || tag == "Ann") {
 			(tag, ty_subst(pay.fst, sub), ty_subst(pay.snd, sub))
-		} else if (tag == "Pi" || tag == "PiEnd") {
+		} else if (tag == "Field") {
+			("Field", ty_subst(pay.fst, sub), pay.snd)
+		} else if (tag == "Pi" || tag == "PiEnd" || tag == "ImplPi") {
 			let (nm, dc) := pay
 			(tag, nm, ty_subst(dc.fst, sub), ty_subst(dc.snd, ty_assoc_drop(sub, nm)))
 		} else if (tag == "Lam") {
@@ -257,6 +362,25 @@ raw fld_decl_type :: {bs : List(Tree), types : List(Tree), nm : Tree} -> Tree :=
 	let v := raw_assoc_lookup(bs, nm)
 	if (is_stem(v)) { raw_assoc_lookup(types, (nm, v.fst)) } else { t }
 }
+
+/// Substitution mapping prior record fields (before `target`) to `recv.field`.
+raw rec fld_rec_prior_subst :: {fs : List(Tree), target : Tree, recv : Tree, acc : List(Tree)} -> List(Tree) :=>
+	if (fs.is_nil) { acc }
+	else if (fs.head.fst == target) { acc }
+	else { fld_rec_prior_subst(fs.tail, target, recv, cons((fs.head.fst, ("Field", (recv, fs.head.fst))), acc)) }
+
+/// Substitution mapping a parameterized record's declared `Pi` parameters to the arguments in `ty_opt`.
+raw fld_rec_type_subst :: {bs : List(Tree), types : List(Tree), ty_opt : Tree} -> List(Tree) :=>
+	if (not(is_stem(ty_opt))) { [] }
+	else {
+		let (hd, args) := ty_app_spine_go(ty_unwrap(ty_opt.fst), [])
+		if (args.is_nil) { [] }
+		else {
+			let hnm := ty_head_dotted_name(hd)
+			let dty := if (is_stem(hnm)) { fld_decl_type(bs, types, hnm.fst) } else { t }
+			if (is_stem(dty)) { ty_zip_subst(ty_pi_param_names(dty.fst), args) } else { [] }
+		}
+	}
 
 raw rec fld_owners_go :: {bs : List(Tree), owners : List(Tree), f : Tree, acc : List(Tree)} -> List(Tree) :=>
 	if (owners.is_nil) { raw_rev(acc) }
@@ -328,6 +452,8 @@ raw mutual {
 		let e := ty_strip(e0)
 		let (tag, pay) := e
 		if (tag == "List" || tag == "ListSpread") { t(ty_var("List")) }
+		else if (tag == "Explicit") { ty_of(bs, types, owners, ltys, rec_meta, bound, pay) }
+		else if (tag == "RecordUpdate") { ty_of(bs, types, owners, ltys, rec_meta, bound, pay.fst) }
 		else if (tag == "Var" || tag == "Sugar") {
 			if (raw_mem(bound, pay)) {
 				let lt := raw_assoc_lookup(ltys, pay)
@@ -345,7 +471,7 @@ raw mutual {
 		else if (tag == "U64Lit") { t(ty_var("U64")) }
 		else if (tag == "F64Lit") { t(ty_var("F64")) }
 		else if (tag == "Ann") { t(pay.snd) }
-		else if (tag == "Arrow" || tag == "Pi" || tag == "PiEnd") { t(ty_var("Type")) }
+		else if (tag == "Arrow" || tag == "Pi" || tag == "PiEnd" || tag == "ImplPi") { t(ty_var("Type")) }
 		else if (tag == "If") {
 			let (then_e, else_e) := pay.snd
 			let r := ty_of(bs, types, owners, ltys, rec_meta, bound, then_e)
@@ -411,11 +537,12 @@ raw mutual {
 			if (is_stem(direct)) { direct }
 			else {
 				let rt := ty_of(bs, types, owners, ltys, rec_meta, bound, recv)
-				let rec_fs := fld_rec_fields_of_type(rec_meta, rt)
+				let rec_fs := fld_rec_fields_of_type_in(bs, types, rec_meta, rt)
 				let rec_hit := if (is_stem(rec_fs)) { fld_rec_field_lookup(rec_fs.fst, f) } else { t }
 				if (is_stem(rec_hit)) {
 					let (_, _, fty) := rec_hit.fst
-					fty
+					let rsub := fld_rec_prior_subst(rec_fs.fst, f, recv, fld_rec_type_subst(bs, types, rt))
+					if (is_stem(fty) && not(rsub.is_nil)) { t(ty_subst(fty.fst, rsub)) } else { fty }
 				} else {
 					let po := fld_pick_owner(bs, owners, ty_name(rt), f, false, false)
 					let owner_opt := po.snd
@@ -453,14 +580,22 @@ raw mutual {
 		if (is_stem(special)) { special }
 		else {
 			let ft := ty_of(bs, types, owners, ltys, rec_meta, bound, fe)
-			let ret := if (is_stem(ft)) { ty_peel(ft.fst) } else { t }
-			if (is_stem(ret)) {
-				let arg_ty := if (is_stem(ty_receiver(ft.fst))) { ty_of(bs, types, owners, ltys, rec_meta, bound, xe) } else { t }
-				ty_instantiate(ft.fst, ret.fst, arg_ty)
+			let is_exp_hd := ty_head(fe).fst == "Explicit"
+			let exp_impl := if (is_exp_hd && is_stem(ft) && ty_strip(ft.fst).fst == "ImplPi") {
+				let (inm, dc) := ty_strip(ft.fst).snd
+				t(ty_subst(dc.snd, [(inm, xe)]))
+			} else { t }
+			if (is_stem(exp_impl)) { exp_impl }
+			else {
+				let ret := if (is_stem(ft)) { ty_peel(ft.fst) } else { t }
+				if (is_stem(ret)) {
+					let arg_ty := if (is_stem(ty_receiver(ft.fst))) { ty_of(bs, types, owners, ltys, rec_meta, bound, xe) } else { t }
+					ty_instantiate(ft.fst, ret.fst, arg_ty)
+				}
+				else if (fs.fst == "Var" && (fs.snd == "Option" || fs.snd == "List")) { t(ty_var("Type")) }
+				else if (bin_nm == "Either" || bin_nm == "Result" || bin_nm == "Pair") { t(ty_var("Type")) }
+				else { t }
 			}
-			else if (fs.fst == "Var" && (fs.snd == "Option" || fs.snd == "List")) { t(ty_var("Type")) }
-			else if (bin_nm == "Either" || bin_nm == "Result" || bin_nm == "Pair") { t(ty_var("Type")) }
-			else { t }
 		}
 	}
 }
@@ -476,11 +611,19 @@ raw fld_type_of :: {bs : List(Tree), types : List(Tree), owners : List(Tree), lt
 /// Types of a definition's leading parameters, `List(Pair(name, t(type)))`, from its declared type
 /// (`{l : Line} -> Nat :=> body` lowers to `Lam(l, body)`, so `l : Line`).
 raw rec fld_param_types :: {ty : Tree, val : Tree} -> List(Tree) :=> {
-	let u := ty_unwrap(ty)
+	let s := ty_strip(ty)
 	let (tag, pay) := val
-	if (tag == "Opaque") { fld_param_types(u, pay.snd) }
+	if (tag == "Opaque") { fld_param_types(s, pay.snd) }
 	else if (tag != "Rec" && tag != "Lam") { [] }
-	else {
+	else if (is_fork(s) && s.fst == "ImplPi") {
+		let (nm, body) := pay
+		if (tag == "Rec") { cons((nm, t(s)), fld_param_types(s, body)) }
+		else {
+			let (_inm, dc) := s.snd
+			cons((nm, t(dc.fst)), fld_param_types(dc.snd, body))
+		}
+	} else {
+		let u := ty_unwrap(s)
 		let (nm, body) := pay
 		if (tag == "Rec") { cons((nm, t(u)), fld_param_types(u, body)) }
 		else {

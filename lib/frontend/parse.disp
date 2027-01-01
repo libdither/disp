@@ -298,7 +298,7 @@ raw let classify_brace := {after_open} => {
 	let after_close := skip_balanced(after_open, 0)
 	if (is_sym(after_close, "=>")) { "lam" }
 	else if (is_sym(after_close, "->")) { "pi" }
-	else if (is_sym(after_open, "}")) { "rec" }
+	else if (is_sym(after_open, "}") || is_sym(after_open, "...")) { "rec" }
 	else if (
 		!at_eof(after_open) &&
 		peek_k(after_open) == "id" &&
@@ -431,7 +431,7 @@ raw let p_checked_type := {p_e, p_law, toks} => {
 /// Whether a parsed type expression starts with a named `{x : A} ->` binder (ignoring leading `Implicit` wrappers).
 raw let rec has_leading_named_binder := {ty} => {
 	let (tag, pay) := ty
-	if (tag == "Pi" || tag == "PiEnd") { true }
+	if (tag == "Pi" || tag == "PiEnd" || tag == "ImplPi") { true }
 	else if (tag == "ImplicitBinder") { has_leading_named_binder(pay.snd) }
 	else if (tag == "App") {
 		let (fn_e, arg_e) := pay
@@ -577,9 +577,25 @@ raw let rec p_data_variants_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 
 raw let p_opt_type_ann := {p_e, toks} =>
 	if (is_sym(toks, ":")) {
-		let (_ty, rest) := p_e(toks.tail)?
-		p_ok(t, rest)
+		let (ty, rest) := p_e(toks.tail)?
+		p_ok(t(ty), rest)
 	} else { p_ok(t, toks) }
+
+raw let rec any_typed_implicit := {ps} =>
+	if (ps == []) { false }
+	else if (is_stem(ps.head.snd)) { true }
+	else { any_typed_implicit(ps.tail) }
+
+raw let rec implicit_param_names := {ps} =>
+	if (ps == []) { [] } else { [ps.head.fst, ...implicit_param_names(ps.tail)] }
+
+raw let rec p_wrap_impl_pis := {ps, body} =>
+	if (ps == []) { body }
+	else {
+		let (nm, opt_ty) := ps.head
+		let dom := if (is_stem(opt_ty)) { opt_ty.fst } else { ("Var", "Any") }
+		("ImplPi", (nm, (dom, p_wrap_impl_pis(ps.tail, body))))
+	}
 
 raw let rec p_data_params_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 	let (acc_rev, toks) := st
@@ -604,8 +620,8 @@ raw let rec p_implicit_params_loop :: {p_e : Tree} -> {st : Tree} -> Tree :=> {
 	if (peek_k(toks) != "id") { p_err("expected implicit parameter name") }
 	else {
 		let pnm := peek_t(toks)
-		let (_, rem) := p_opt_type_ann(p_e, toks.tail)?
-		let acc1 := [pnm, ...acc_rev]
+		let (opt_ty, rem) := p_opt_type_ann(p_e, toks.tail)?
+		let acc1 := [(pnm, opt_ty), ...acc_rev]
 		if (is_sym(rem, ",")) { p_implicit_params_loop((acc1, rem.tail)) }
 		else if (is_sym(rem, "]")) { p_ok(raw_rev(acc1), rem.tail) }
 		else { p_err("expected ',' or ']' in implicit binder") }
@@ -618,6 +634,24 @@ raw let p_rec_field_one := {p_e, toks} => ({
 	v_e <- p_e
 	pure((nm, v_e))
 })(toks)
+
+raw let p_rec_pat_one := {toks} => ({
+	fnm <- ident
+	has_as <- maybe_sym(":=")
+	if (has_as) {
+		bnm <- ident
+		pure((fnm, bnm))
+	} else { pure((fnm, fnm)) }
+})(toks)
+
+raw let peek_rec_pat_type := {toks} => {
+	let r := read_decl_name(toks)
+	if (r.fst == "Ok") {
+		let (tnm, rem) := r.snd
+		if (is_sym(rem, "{") && !has_nl_before(rem.head)) { ("Some", (tnm, rem.tail)) }
+		else { ("None", t) }
+	} else { ("None", t) }
+}
 
 raw let p_given_entry := {p_e, toks} => ({
 	nm <- ident
@@ -682,7 +716,7 @@ raw let is_test_decl_next := {toks} =>
 
 raw mutual {
 	let p_expr := p_path.chainr(sym("->"), {_op, a, b} => ("Arrow", (a, b)))
-	let p_path := {
+	let p_path_no_eq := {
 		lhs <- p_or
 		has_path <- maybe_sym("<->")
 		if (!has_path) { pure(lhs) }
@@ -695,6 +729,30 @@ raw mutual {
 			else if (is_stem(carrier)) {
 				pure(("App", (("App", (("App", (("Sugar", "Path"), carrier.fst)), lhs)), rhs)))
 			} else { pure(("BinOp", ("<->", (lhs, rhs)))) }
+		}
+	}
+	let p_test_lhs := p_path_no_eq.chainr(sym("->"), {_op, a, b} => ("Arrow", (a, b)))
+	let p_path := {
+		lhs <- p_or
+		has_path <- maybe_sym("<->")
+		if (has_path) {
+			explicit <- maybe_sym("[")
+			carrier <- if (explicit) { ty <- p_expr; sym("]"); pure(t(ty)) } else { pure(t) }
+			rhs <- p_or
+			tokens <- get_toks
+			if (is_sym(tokens, "<->") || is_sym(tokens, "=")) { {_} => p_err("non-associative path operator") }
+			else if (is_stem(carrier)) {
+				pure(("App", (("App", (("App", (("Sugar", "Path"), carrier.fst)), lhs)), rhs)))
+			} else { pure(("BinOp", ("<->", (lhs, rhs)))) }
+		} else {
+			has_eq <- maybe_sym("=")
+			if (!has_eq) { pure(lhs) }
+			else {
+				rhs <- p_or
+				tokens <- get_toks
+				if (is_sym(tokens, "=") || is_sym(tokens, "<->")) { {_} => p_err("non-associative equality operator") }
+				else { pure(("BinOp", ("=", (lhs, rhs)))) }
+			}
 		}
 	}
 	let p_or   := p_and.chainr(sym("||"), mk_binop)
@@ -743,6 +801,7 @@ raw mutual {
 	let p_params         := ({tk} => p_param_one(p_expr, tk)).sep_until_sym(skip_comma, "}")
 	let p_rectype_fields := ({tk} => p_rectype_field_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
 	let p_rec_fields     := ({tk} => p_rec_field_one(p_expr, tk)).sep_until_sym(skip_sep, "}")
+	let p_rec_pat_fields := p_rec_pat_one.sep_until_sym(skip_sep, "}")
 	let p_given_entries := ({tk} => p_given_entry(p_expr, tk)).sep_until_sym(skip_sep, "}")
 	let p_sum_type_expr := p_add.chainr(sym("->"), {_op, a, b} => ("Arrow", (a, b)))
 	let p_sum_variants  := ({tk} => p_sum_variant_one(p_comma_exprs, p_params, p_sum_type_expr, tk)).sep_until_sym(skip_sep, ">")
@@ -811,8 +870,16 @@ raw mutual {
 			body <- p_expr
 			pure(p_wrap_pis(ps, body))
 		} else if (kind == "rec") {
-			fs <- p_rec_fields
-			pure(("Record", fs))
+			is_sp <- maybe_sym("...")
+			if (is_sp) {
+				base_e <- p_expr
+				skip_sep
+				fs <- p_rec_fields
+				pure(("RecordUpdate", (base_e, fs)))
+			} else {
+				fs <- p_rec_fields
+				pure(("Record", fs))
+			}
 		} else if (kind == "rectype") {
 			ps <- p_rectype_fields
 			pure(("RecType", ps))
@@ -867,13 +934,20 @@ raw mutual {
 						pure(e1)
 					}
 				}
+			} else if (k == "sym" && txt == "@") {
+				eat
+				nm <- read_decl_name
+				let parts := split_dot_go(nm, [], [])
+				let target := fold_fields(ident_to_expr(parts.head), parts.tail)
+				pure(("Explicit", target))
 			} else if (k == "sym" && txt == "[") {
 				if (is_implicit_bracket(toks.tail)) {
 					eat
 					ps <- {tk} => p_implicit_params_loop(p_expr, ([], tk))
 					sym("->")
 					body <- p_expr
-					pure(("ImplicitBinder", (ps, body)))
+					if (any_typed_implicit(ps)) { pure(p_wrap_impl_pis(ps, body)) }
+					else { pure(("ImplicitBinder", (implicit_param_names(ps), body))) }
 				} else {
 					eat
 					{tk} => p_list_elems_loop(p_expr, ([], tk))
@@ -902,13 +976,34 @@ raw mutual {
 				b_e <- p_block
 				pure(("LetTup", (nms, (v_e, b_e))))
 			} else {
-				nm <- ident
-				(rels, ty, v_e) <- p_binding_rhs(p_expr, p_law, nm, is_rec)
-				_ <- if (rels.is_nil) { pure(t) } else { fail("keeps belongs on a module declaration, not a local let") }
-				skip_semi
-				b_e <- p_block
-				if (is_leaf(ty)) { pure(("Let", (nm, (v_e, b_e)))) }
-				else { pure(("TypedLet", (nm, (ty, (v_e, b_e))))) }
+				let_toks <- get_toks
+				let rp_ty := if (!is_rec) { peek_rec_pat_type(let_toks) } else { ("None", t) }
+				if (!is_rec && is_sym(let_toks, "{")) {
+					eat
+					fs <- p_rec_pat_fields
+					sym(":=")
+					v_e <- p_expr
+					skip_semi
+					b_e <- p_block
+					pure(("LetRec", (t, (fs, (v_e, b_e)))))
+				} else if (rp_ty.fst == "Some") {
+					let (tnm, after_lb) := rp_ty.snd
+					set_toks(after_lb)
+					fs <- p_rec_pat_fields
+					sym(":=")
+					v_e <- p_expr
+					skip_semi
+					b_e <- p_block
+					pure(("LetRec", (t(tnm), (fs, (v_e, b_e)))))
+				} else {
+					nm <- ident
+					(rels, ty, v_e) <- p_binding_rhs(p_expr, p_law, nm, is_rec)
+					_ <- if (rels.is_nil) { pure(t) } else { fail("keeps belongs on a module declaration, not a local let") }
+					skip_semi
+					b_e <- p_block
+					if (is_leaf(ty)) { pure(("Let", (nm, (v_e, b_e)))) }
+					else { pure(("TypedLet", (nm, (ty, (v_e, b_e))))) }
+				}
 			}
 		} else if (is_incdec_stmt(toks)) {
 			nm <- eat
@@ -1000,7 +1095,7 @@ raw mutual {
 			eat.ignore_then(p_expr).map_with({e} => ("Export", e))
 		} else if (is_kw(toks, "test") && is_test_decl_next(toks.tail)) {
 			eat
-			lhs <- p_expr
+			lhs <- p_test_lhs
 			sym("=")
 			rhs <- p_expr
 			pure(("Test", (lhs, rhs)))
@@ -1074,13 +1169,23 @@ raw mutual {
 
 /// Parse a `vm_lex` token stream into lossless `Ok(List(FrontSyntaxItem)) | Err(msg)`.
 raw parse_disp_surface_tokens :: {toks : List(Tree)} -> Tree :=> {
-	let r := p_items(toks)
+	let is_file_raw := is_sym(toks, "#") && is_kw(toks.tail, "raw")
+	let toks0 :=
+		if (is_file_raw) {
+			let rem0 := toks.tail.tail
+			if (is_sym(rem0, ";")) { rem0.tail } else { rem0 }
+		} else { toks }
+	let r := p_items(toks0)
 	let (tag, pay) := r
 	if (tag != "Ok") { r }
 	else {
 		let (its, rem) := pay
-		if (at_eof(rem)) { ("Ok", its) }
-		else { p_err("unexpected trailing tokens at module top level") }
+		if (at_eof(rem)) {
+			if (is_file_raw) {
+				if (any_keeps(its)) { p_err("keeps needs a checked declaration outside raw and mutual blocks") }
+				else { ("Ok", [("RawBlock", its)]) }
+			} else { ("Ok", its) }
+		} else { p_err("unexpected trailing tokens at module top level") }
 	}
 }
 

@@ -1,7 +1,7 @@
 // Level-1 effect theories (`Theory_1` / `Mod_1` over `Type_1` carriers) and an internal model of `disp`'s core `TyOp`.
 open use "../surface.disp"
 open use "core.disp"
-raw let elab_settings := cons(("seed_row", ROW_DATA), elab_settings)
+raw let elab_settings := { ...elab_settings, seed_row := ROW_DATA }
 
 /// A level-1 signature: operations and response types in `Type_1`.
 Sig_1 : Type_2 := Record {
@@ -43,16 +43,16 @@ WReq : Type_1 := Record {
 
 /// Core `Type_0` type-effect requests (`Forall` and `InW`). `InUniv(0)` requires a `Type_1` proposition and lives one universe higher.
 CoreTyOp : Type_1 := Sigma(Bool, {is_pi} => if (is_pi) { ForallReq } else { WReq })
-CoreTySig : Sig_1 := (CoreTyOp, {_o} => Unit)
+CoreTySig : Sig_1 := Sig_1 { Op := CoreTyOp, Resp := {_o} => Unit }
 
 /// Semantic algebra on `Type_0` (propositions as types): interprets `Forall` and `InW` requests as inhabitedness witnesses.
 core_ty_alg : Alg_1(CoreTySig, Type_0) := {o, _k} =>
 	if (o.fst) {
-		let (dom, fam, fn) := o.snd
-		Record { witness : Pi(dom, fam), eq : Eq(witness, fn) }
+		let ForallReq { dom, fam, fn } := o.snd
+		Record { witness : Pi(dom, fam), eq : witness = fn }
 	} else {
-		let (shape, pos, val) := o.snd
-		Record { witness : W(shape, pos), eq : Eq(witness, val) }
+		let WReq { shape, pos, val } := o.snd
+		Record { witness : W(shape, pos), eq : witness = val }
 	}
 
 /// Soundness laws of `CoreTyTh`: `Pi` introduction, `Pi` application, and `W` introduction.
@@ -64,16 +64,16 @@ CoreTyLaw : {C : Type_1, alg : Alg_1(CoreTySig, C)} -> Type_1 :=> Record {
 	w_intro  : {A : Type_0, B : A -> Type_0, a : A, ch : B(a) -> W(A, B)} -> holds(alg((false, (A, B, sup(a, ch))), {_u} => top))
 }
 
-CoreTyTh : Theory_1 := (CoreTySig, CoreTyLaw)
+CoreTyTh : Theory_1 := Theory_1 { sig := CoreTySig, law := CoreTyLaw }
 
 /// Standard internal model of `CoreTyTh` on carrier `Type_0`.
-core_ty_mod : ModOn_1(CoreTyTh, Type_0) := (
-	core_ty_alg,
-	(
-		{P} => P,
-		Unit,
-		{_A, _F, f} => (f, t),
-		{_A, _F, _f, h, a} => h.fst(a),
-		{_A, _B, a, ch} => (sup(a, ch), t)
-	)
-)
+core_ty_mod : ModOn_1(CoreTyTh, Type_0) := ModOn_1 {
+	alg := core_ty_alg
+	ok  := CoreTyLaw {
+		holds    := {P} => P
+		top      := Unit
+		pi_intro := {_A, _F, f} => (f, t)
+		pi_app   := {_A, _F, _f, h, a} => h.fst(a)
+		w_intro  := {_A, _B, a, ch} => (sup(a, ch), t)
+	}
+}
