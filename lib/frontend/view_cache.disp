@@ -13,7 +13,6 @@ raw open use raw "../io.disp"
 raw open use raw "../crypto/sha256.disp"
 raw open use raw "mod_cache.disp"
 
-raw let eff_bind := IO.bind
 
 raw let VC_HDR := "DISP_VIEW_CACHE_V1"
 raw let VC_ZERO64 := "0000000000000000000000000000000000000000000000000000000000000000"

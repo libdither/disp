@@ -13,7 +13,7 @@ open use "../base.disp"
 open use "../eq.disp"
 open use "transport.disp"
 
-let elab_settings := cons(("seed_depth", 10), elab_settings)
+let elab_settings := { ...elab_settings, seed_depth := 10 }
 
 impl PER {
 	/// Symmetry & transitivity laws for a partial equivalence relation (no totality assumed)
@@ -91,44 +91,44 @@ impl PER {
 	// ---- Concrete instances: `PER.Parity`, `PER.IntZ`, and genuinely partial `PER.EvenNat` ----
 
 	Parity : RelType := (Nat, parity_rel)
-	parity_is_per : PER.IsPER(PER.Parity) := ({_x, _y, e} => seq(e, qed), {_x, _y, _z, e1, e2} => seq(e1, seq(e2, qed)))
+	parity_is_per : PER.IsPER(PER.Parity) := ({_x, _y, e} => seq(e, qed), {_x, _y, _z, e1, e2} => seq([e1, e2], qed))
 	parity_total : PER.IsTotal(PER.Parity) := {_x} => qed
 	parity_succ_morph : PER.Morph(PER.Parity, PER.Parity) := (succ, {_x, _y, e} => seq(e, qed))
 
 	// Minimal `Nat` addition laws for `PER.IntZ`
-	rec add_succ_r : {a : Nat, b : Nat} -> Eq(nat_add(a, succ(b)), succ(nat_add(a, b))) :=>
+	rec add_succ_r : {a : Nat, b : Nat} -> nat_add(a, succ(b)) = succ(nat_add(a, b)) :=>
 		if (is_zero(a)) { qed } else { PER.add_succ_r(nat_pred(a), b) }
-	rec add_comm : {a : Nat, b : Nat} -> Eq(nat_add(a, b), nat_add(b, a)) :=>
+	rec add_comm : {a : Nat, b : Nat} -> nat_add(a, b) = nat_add(b, a) :=>
 		if (is_zero(a)) { seq(add_zero_r(b), qed) }
-		else { seq(PER.add_comm(nat_pred(a), b), seq(PER.add_succ_r(b, nat_pred(a)), qed)) }
-	rec add_assoc : {a : Nat, b : Nat, c : Nat} -> Eq(nat_add(nat_add(a, b), c), nat_add(a, nat_add(b, c))) :=>
+		else { seq([PER.add_comm(nat_pred(a), b), PER.add_succ_r(b, nat_pred(a))], qed) }
+	rec add_assoc : {a : Nat, b : Nat, c : Nat} -> nat_add(nat_add(a, b), c) = nat_add(a, nat_add(b, c)) :=>
 		if (is_zero(a)) { qed } else { PER.add_assoc(nat_pred(a), b, c) }
-	rec add_left_comm : {a : Nat, b : Nat, c : Nat} -> Eq(nat_add(a, nat_add(b, c)), nat_add(b, nat_add(a, c))) :=>
+	rec add_left_comm : {a : Nat, b : Nat, c : Nat} -> nat_add(a, nat_add(b, c)) = nat_add(b, nat_add(a, c)) :=>
 		if (is_zero(a)) { qed }
-		else { seq(PER.add_succ_r(b, nat_add(nat_pred(a), c)), seq(PER.add_left_comm(nat_pred(a), b, c), qed)) }
+		else { seq([PER.add_succ_r(b, nat_add(nat_pred(a), c)), PER.add_left_comm(nat_pred(a), b, c)], qed) }
 	add_swap_mid : {w : Nat, x : Nat, y : Nat, z : Nat} ->
-		Eq(nat_add(nat_add(w, x), nat_add(y, z)), nat_add(nat_add(w, y), nat_add(x, z))) :=>
-		seq(PER.add_assoc(w, x, nat_add(y, z)), seq(PER.add_left_comm(x, y, z), seq(PER.add_assoc(w, y, nat_add(x, z)), qed)))
-	let cong_pred : {x : Nat, y : Nat} -> Eq(x, y) -> Eq(nat_pred(x), nat_pred(y)) :=> {e} => seq(e, qed)
-	let succ_inj : {a : Nat, b : Nat} -> Eq(succ(a), succ(b)) -> Eq(a, b) :=> {e} => cong_pred(succ(a), succ(b), e)
+		nat_add(nat_add(w, x), nat_add(y, z)) = nat_add(nat_add(w, y), nat_add(x, z)) :=>
+		seq([PER.add_assoc(w, x, nat_add(y, z)), PER.add_left_comm(x, y, z), PER.add_assoc(w, y, nat_add(x, z))], qed)
+	let cong_pred : {x : Nat, y : Nat} -> x = y -> nat_pred(x) = nat_pred(y) :=> {e} => seq(e, qed)
+	let succ_inj : {a : Nat, b : Nat} -> succ(a) = succ(b) -> a = b :=> {e} => cong_pred(succ(a), succ(b), e)
 
 	intz_base : {p1 : Nat, n1 : Nat, n2 : Nat, p3 : Nat, n3 : Nat} ->
-		Eq(nat_add(p1, n2), n1) -> Eq(n3, nat_add(p3, n2)) -> Eq(nat_add(p1, n3), nat_add(p3, n1)) :=>
-		{r1, r2} => seq(r2, seq(PER.add_left_comm(p1, p3, n2), seq(r1, qed)))
+		nat_add(p1, n2) = n1 -> n3 = nat_add(p3, n2) -> nat_add(p1, n3) = nat_add(p3, n1) :=>
+		{r1, r2} => seq([r2, PER.add_left_comm(p1, p3, n2), r1], qed)
 	intz_step : {p1 : Nat, n1 : Nat, p3 : Nat, n3 : Nat} ->
-		Eq(nat_add(p1, succ(n3)), nat_add(p3, succ(n1))) -> Eq(nat_add(p1, n3), nat_add(p3, n1)) :=>
+		nat_add(p1, succ(n3)) = nat_add(p3, succ(n1)) -> nat_add(p1, n3) = nat_add(p3, n1) :=>
 		{ih} => succ_inj(nat_add(p1, n3), nat_add(p3, n1),
-			seq(PER.add_succ_r(p1, n3), seq(PER.add_succ_r(p3, n1), seq(ih, qed))))
+			seq([PER.add_succ_r(p1, n3), PER.add_succ_r(p3, n1), ih], qed))
 	intz_shift1 : {k : Nat, p1 : Nat, n1 : Nat, n2 : Nat} ->
-		Eq(nat_add(p1, n2), succ(nat_add(k, n1))) -> Eq(nat_add(p1, n2), nat_add(k, succ(n1))) :=>
-		{r1} => seq(r1, seq(PER.add_succ_r(k, n1), qed))
+		nat_add(p1, n2) = succ(nat_add(k, n1)) -> nat_add(p1, n2) = nat_add(k, succ(n1)) :=>
+		{r1} => seq([r1, PER.add_succ_r(k, n1)], qed)
 	intz_shift2 : {k : Nat, n2 : Nat, p3 : Nat, n3 : Nat} ->
-		Eq(succ(nat_add(k, n3)), nat_add(p3, n2)) -> Eq(nat_add(k, succ(n3)), nat_add(p3, n2)) :=>
-		{r2} => seq(PER.add_succ_r(k, n3), seq(r2, qed))
+		succ(nat_add(k, n3)) = nat_add(p3, n2) -> nat_add(k, succ(n3)) = nat_add(p3, n2) :=>
+		{r2} => seq([PER.add_succ_r(k, n3), r2], qed)
 
 	rec intz_trans_raw : {p2 : Nat} -> ({p1 : Nat, n1 : Nat, n2 : Nat, p3 : Nat, n3 : Nat} ->
-		Eq(nat_add(p1, n2), nat_add(p2, n1)) -> Eq(nat_add(p2, n3), nat_add(p3, n2)) ->
-		Eq(nat_add(p1, n3), nat_add(p3, n1))) := {p2} =>
+		nat_add(p1, n2) = nat_add(p2, n1) -> nat_add(p2, n3) = nat_add(p3, n2) ->
+		nat_add(p1, n3) = nat_add(p3, n1)) := {p2} =>
 		if (is_zero(p2)) { {p1, n1, n2, p3, n3, r1, r2} => PER.intz_base(p1, n1, n2, p3, n3, r1, r2) }
 		else { {p1, n1, n2, p3, n3, r1, r2} =>
 			PER.intz_step(p1, n1, p3, n3,
@@ -137,7 +137,7 @@ impl PER {
 					PER.intz_shift2(nat_pred(p2), n2, p3, n3, r2)))
 		}
 
-	IntZ : RelType := (Pair(Nat, Nat), {a, b} => Eq(nat_add(a.fst, b.snd), nat_add(b.fst, a.snd)))
+	IntZ : RelType := (Pair(Nat, Nat), {a, b} => nat_add(a.fst, b.snd) = nat_add(b.fst, a.snd))
 
 	intz_is_per : PER.IsPER(PER.IntZ) := (
 		{_a, _b, e} => seq(e, qed),
@@ -147,12 +147,12 @@ impl PER {
 
 	intz_neg_morph : PER.Morph(PER.IntZ, PER.IntZ) :=
 		({a} => (a.snd, a.fst), {a, b, e} =>
-			seq(PER.add_comm(a.snd, b.fst), seq(PER.add_comm(b.snd, a.fst), seq(e, qed))))
+			seq([PER.add_comm(a.snd, b.fst), PER.add_comm(b.snd, a.fst), e], qed))
 
 	intz_add_resp_raw : {p1 : Nat, n1 : Nat, p2 : Nat, n2 : Nat, q1 : Nat, m1 : Nat, q2 : Nat, m2 : Nat} ->
-		Eq(nat_add(p1, m1), nat_add(q1, n1)) -> Eq(nat_add(p2, m2), nat_add(q2, n2)) ->
-		Eq(nat_add(nat_add(p1, p2), nat_add(m1, m2)), nat_add(nat_add(q1, q2), nat_add(n1, n2))) :=>
-		{e1, e2} => seq(PER.add_swap_mid(p1, p2, m1, m2), seq(PER.add_swap_mid(q1, q2, n1, n2), seq(e1, seq(e2, qed))))
+		nat_add(p1, m1) = nat_add(q1, n1) -> nat_add(p2, m2) = nat_add(q2, n2) ->
+		nat_add(nat_add(p1, p2), nat_add(m1, m2)) = nat_add(nat_add(q1, q2), nat_add(n1, n2)) :=>
+		{e1, e2} => seq([PER.add_swap_mid(p1, p2, m1, m2), PER.add_swap_mid(q1, q2, n1, n2), e1, e2], qed)
 
 	intz_add_morph : PER.Morph(PER.pair_per(PER.IntZ, PER.IntZ), PER.IntZ) := (
 		{p} => { let ((p1, n1), (p2, n2)) := p; (nat_add(p1, p2), nat_add(n1, n2)) },
@@ -164,14 +164,14 @@ impl PER {
 	)
 
 	/// Genuinely partial (non-total) PER supported only on even naturals
-	EvenNat : RelType := (Nat, {x, y} => Record { eq : Eq(x, y), ev_x : Eq(is_even(x), true), ev_y : Eq(is_even(y), true) })
+	EvenNat : RelType := (Nat, {x, y} => Record { eq : x = y, ev_x : is_even(x) = true, ev_y : is_even(y) = true })
 
 	even_nat_is_per : PER.IsPER(PER.EvenNat) := (
 		{_x, _y, r} => { let (eq, ex, ey) := r; (seq(eq, qed), ey, ex) },
 		{_x, _y, _z, r1, r2} => {
 			let (eq1, ex1, _) := r1
 			let (eq2, _, ez2) := r2
-			(seq(eq1, seq(eq2, qed)), ex1, ez2)
+			(seq([eq1, eq2], qed), ex1, ez2)
 		}
 	)
 
@@ -343,7 +343,7 @@ impl PER {
 
 	parity_disc_rel_equiv : RelEquiv(PER.Parity, PER.disc(Nat)) := ({n} => n, {n} => n, {_a} => qed, {_b} => qed)
 
-	parity_disc_no_resp : ({x : Nat, y : Nat} -> parity_rel(x, y) -> Eq(x, y)) -> Empty :=
+	parity_disc_no_resp : ({x : Nat, y : Nat} -> parity_rel(x, y) -> x = y) -> Empty :=
 		{resp} => seq(resp(0, 2, qed), qed)
 
 	/// The witness restricts calls to the support. Relations ignore its representation.

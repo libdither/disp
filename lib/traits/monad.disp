@@ -11,7 +11,7 @@ open given {
 	pure : ErasedForall({A} => A -> M(A))
 	flat_map : ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> M(B)) -> M(B)))
 	map_impl : ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> B) -> M(B))) := MonadF.map(M, pure, flat_map)
-	map_law : {mx : M(Any)} -> {f : Any -> Any} -> Eq(map_impl(mx, f), flat_map(mx, {x} => pure(f(x)))) := {_mx, _f} => t
+	map_law : {mx : M(Any)} -> {f : Any -> Any} -> map_impl(mx, f) = flat_map(mx, {x} => pure(f(x))) := {_mx, _f} => t
 }
 
 guard(fn2_equiv_guard(M(Any), Any -> Any)) map : ErasedForall({A} => ErasedForall({B} => M(A) -> (A -> B) -> M(B))) :=

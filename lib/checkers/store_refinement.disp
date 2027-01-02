@@ -1,7 +1,7 @@
 // Modular virtual-double-category refinement between SixBucketStore and FlatStore.
 // lint-allow-file(no-tree-type, max-params)
 open use "../surface.disp"
-let elab_settings := cons(("seed_depth", 8), elab_settings)
+let elab_settings := { ...elab_settings, seed_depth := 8 }
 open use "../virtual_double/cell.disp"
 open use "../virtual_double/optimization.disp"
 open use "../virtual_double/repr.disp"
@@ -43,12 +43,12 @@ encode_env : FlatEnv -> BucketEnv := {f} =>
 R_env : FlatEnv -> BucketEnv -> Type_0 := {f, b} => {
 	let (fp, flog) := f
 	let (bp, bs, bm, bpr, be, bf) := b
-	Pair(Eq(fp, bp),
-	Pair(Eq(proj_tot(flog, true), bs),
-	Pair(Eq(filter_memo(flog), bm),
-	Pair(Eq(filter_pred(flog), bpr),
-	Pair(Eq(proj_tot(flog, false), be),
-	Eq(filter_facts(flog), bf))))))
+	Pair(fp = bp,
+	Pair(proj_tot(flog, true) = bs,
+	Pair(filter_memo(flog) = bm,
+	Pair(filter_pred(flog) = bpr,
+	Pair(proj_tot(flog, false) = be,
+	filter_facts(flog) = bf)))))
 }
 
 // ---- FlatStore vs SixBucketStore concrete store primitives ----
@@ -189,18 +189,18 @@ facts_bucket_cell : RelCell(FlatEnv, BucketEnv, Log, Log, R_env, Eq,
 	}
 
 /// History-equality comparison (`same_subst` and `same_eqs`) via bucket projection + congruence.
-eq_cong : {a1 : Log, a2 : Log, b1 : Log, b2 : Log} -> Eq(a1, b1) -> Eq(a2, b2) -> Eq(a1 == a2, b1 == b2) :=
-	{_a1, _a2, _b1, _b2, e1, e2} => seq(e1, seq(e2, t))
+eq_cong : {a1 : Log, a2 : Log, b1 : Log, b2 : Log} -> a1 = b1 -> a2 = b2 -> a1 == a2 = b1 == b2 :=
+	{_a1, _a2, _b1, _b2, e1, e2} => seq([e1, e2], t)
 
 same_subst_rel : {f1 : FlatEnv, s1 : Log, f2 : FlatEnv, s2 : Log} ->
-	Eq(proj_tot(f1.snd, true), s1) -> Eq(proj_tot(f2.snd, true), s2) ->
-	Eq(proj_tot(f1.snd, true) == proj_tot(f2.snd, true), s1 == s2) :=
+	proj_tot(f1.snd, true) = s1 -> proj_tot(f2.snd, true) = s2 ->
+	proj_tot(f1.snd, true) == proj_tot(f2.snd, true) = s1 == s2 :=
 	{f1, s1, f2, s2, e1, e2} =>
 		eq_cong(proj_tot(f1.snd, true), proj_tot(f2.snd, true), s1, s2, e1, e2)
 
 same_eqs_rel : {f1 : FlatEnv, e1_log : Log, f2 : FlatEnv, e2_log : Log} ->
-	Eq(proj_tot(f1.snd, false), e1_log) -> Eq(proj_tot(f2.snd, false), e2_log) ->
-	Eq(proj_tot(f1.snd, false) == proj_tot(f2.snd, false), e1_log == e2_log) :=
+	proj_tot(f1.snd, false) = e1_log -> proj_tot(f2.snd, false) = e2_log ->
+	proj_tot(f1.snd, false) == proj_tot(f2.snd, false) = e1_log == e2_log :=
 	{f1, e1_log, f2, e2_log, e1, e2} =>
 		eq_cong(proj_tot(f1.snd, false), proj_tot(f2.snd, false), e1_log, e2_log, e1, e2)
 
@@ -272,8 +272,8 @@ compare_head_cell : {a : Tree, c : Tree} ->
 	}
 
 lookup_memo_eq : {env : BucketEnv, fn : Tree, arg : Tree, f : FlatEnv, b_memo : Log} ->
-	Eq(filter_memo(f.snd), b_memo) ->
-	Eq(env_lookup_memo(f.snd, env, fn, arg), env_lookup_memo(b_memo, env, fn, arg)) :=
+	filter_memo(f.snd) = b_memo ->
+	env_lookup_memo(f.snd, env, fn, arg) = env_lookup_memo(b_memo, env, fn, arg) :=
 	{env, fn, arg, f, b_memo, e} => FuseCells(Log, Log, Tree, Tree, filter_memo, {o} => o,
 		{xs} => env_lookup_memo(xs, env, fn, arg), {bs} => env_lookup_memo(bs, env, fn, arg),
 		{xs} => lookup_memo_filter(xs, env, fn, arg), f.snd, b_memo, e)
@@ -329,8 +329,8 @@ mixed_writes_cell : {u : Tree, v : Tree, mk : Tree, mr : Tree, pk : Tree, P : Tr
 
 /// ObserveCell: any mixed write trace followed by any lookup returns the same answer in FlatStore and SixBucketStore.
 store_pipeline_lookup_agree : {u : Tree, v : Tree, mk : Tree, mr : Tree, pk : Tree, P : Tree, a : Tree, c : Tree, k : Tree, ty : Tree, q : Tree, f : FlatEnv} ->
-	Eq(env_lookup_tagged(flat_mixed_writes(u, v, mk, mr, pk, P, a, c, k, ty, f).snd, ENV_TYPED, q),
-		env_lookup_tagged(bucket_facts(bucket_mixed_writes(u, v, mk, mr, pk, P, a, c, k, ty, encode_env(f))), ENV_TYPED, q)) :=
+	env_lookup_tagged(flat_mixed_writes(u, v, mk, mr, pk, P, a, c, k, ty, f).snd, ENV_TYPED, q) =
+		env_lookup_tagged(bucket_facts(bucket_mixed_writes(u, v, mk, mr, pk, P, a, c, k, ty, encode_env(f))), ENV_TYPED, q) :=
 	{u, v, mk, mr, pk, P, a, c, k, ty, q, f} =>
 		ObserveCell(FlatEnv, BucketEnv, FlatEnv, BucketEnv, Tree,
 			R_env, R_env,

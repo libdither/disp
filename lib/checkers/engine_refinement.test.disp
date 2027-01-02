@@ -4,7 +4,7 @@
 // Polymorphic `TrieEnv` (`R_trie_env`) instantiation is verified in `lib/checkers/trie_checker_e2e.disp`.
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
-let elab_settings := cons(("seed_depth", 8), elab_settings)
+let elab_settings := { ...elab_settings, seed_depth := 8 }
 open use "../virtual_double/cell.disp"
 open use "../virtual_double/repr.disp"
 open use "../../core/primitives.disp"

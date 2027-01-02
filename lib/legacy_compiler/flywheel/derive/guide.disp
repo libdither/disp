@@ -12,7 +12,6 @@ raw open use raw "certificate.disp"
 raw open use raw "memory.disp"
 raw open use raw "template.disp"
 
-raw let eff_bind := IO.bind
 raw let kind := "proof-strategies-v2"
 raw let pointer := {state} => "proofs-" ++ state
 raw let domain := {state, law} => "proof-template-v2:" ++ state ++ ":" ++ law

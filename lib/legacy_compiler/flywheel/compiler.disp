@@ -13,7 +13,6 @@ raw open use raw "compiler_store.disp"
 raw open use raw "policy.disp"
 raw open use raw "evidence.disp"
 
-raw let eff_bind := IO.bind
 raw let myself := "/proc/self/exe"
 
 raw let timed := {exe, args} => {

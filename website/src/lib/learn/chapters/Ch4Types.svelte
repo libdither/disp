@@ -105,7 +105,7 @@
       The core engine is op-agnostic and enforces one iron rule: <code>eff_pure(_)</code>
       <strong>never closes a goal</strong>. Every branch must terminate in a verified handler rule.
       Soundness is proved directly on the <strong>actual exported binary trees</strong> of
-      <code>core/kernel.disp</code> (1,365 lines across active <code>core/*.disp</code>, hash-pinned
+      <code>core/kernel.disp</code> (1,390 lines across active <code>core/*.disp</code>, hash-pinned
       in <code>core/kernel.lock.json</code>) and the standalone minimal reference kernel
       <code>core/min_kernel.disp</code> (838 lines with <code>primitives.disp</code>, re-checked by
       two standalone C11 checkers in

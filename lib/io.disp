@@ -366,3 +366,6 @@ raw impl IO {
 	/// Pure deterministic replay evaluator (delegates to `Eff.handle_replay`).
 	handle_replay : Any := Eff.handle_replay
 }
+
+/// Bind combinator for `<-` do-notation in `IO` modules.
+raw eff_bind : Implicit({A} => Implicit({B} => IO(A) -> (A -> IO(B)) -> IO(B))) := IO.bind

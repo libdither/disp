@@ -8,12 +8,11 @@ raw open use raw "../list.disp"
 raw open use raw "../record.disp"
 raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
-raw open use raw "../io.disp"
 raw open use raw "../data/parser.disp"
 raw open use raw "../frontend/parse.disp"
 raw open use raw "trial.disp"
+raw open use raw "../io.disp"
 
-raw let eff_bind := IO.bind
 raw let nl := [10]
 raw let tab := [9]
 raw let quote := [34]

@@ -35,13 +35,13 @@ let size_step_cell : MemoCell(Tree, Nat, SizeCache, size_inv, size_of, size_memo
 		tree_cache_get(Nat), tree_cache_put(Nat), tree_cache_put_law(Nat, size_of))
 
 let batch_size_cell : {ks : List(Tree), _u : Unit, tbl : SizeCache, inv : size_inv(unit, tbl)} ->
-	Eq(batch_size_spec(ks), batch_size_go(ks, tbl)) :=
+	batch_size_spec(ks) = batch_size_go(ks, tbl) :=
 	MemoCell.map(Tree, Nat, SizeCache, size_inv, size_of, size_memo_step,
 		size_step_cell, batch_size_spec, batch_size_go,
 		qed, {_k, _ks} => qed, {_tbl} => qed, {_k, _ks, _tbl} => qed)
 
 /// 6-line marginal proof via `MemoCell.pure_step` + `MemoCell.map`.
-batch_size_correct : {ks : List(Tree)} -> Eq(batch_size_spec(ks), batch_size_fast(ks)) :=>
+batch_size_correct : {ks : List(Tree)} -> batch_size_spec(ks) = batch_size_fast(ks) :=>
 	batch_size_cell(ks, unit, [], tree_cache_empty(Nat, size_of))
 
 // ---- Client 2: Slot-bucketed batch memoization (`BucketCache` + `MemoCell.map`) ----
@@ -73,13 +73,13 @@ let bsize_step_cell : MemoCell(Tree, Nat, BucketSizeCache, bsize_inv, size_of, b
 		bucket_cache_put_law(Nat, fork_slot, size_of))
 
 let batch_bsize_cell : {ks : List(Tree), _u : Unit, tbl : BucketSizeCache, inv : bsize_inv(unit, tbl)} ->
-	Eq(batch_size_spec(ks), batch_bsize_go(ks, tbl)) :=
+	batch_size_spec(ks) = batch_bsize_go(ks, tbl) :=
 	MemoCell.map(Tree, Nat, BucketSizeCache, bsize_inv, size_of, bsize_memo_step,
 		bsize_step_cell, batch_size_spec, batch_bsize_go,
 		qed, {_k, _ks} => qed, {_tbl} => qed, {_k, _ks, _tbl} => qed)
 
 /// 6-line marginal proof via `bucket_cache_put_law` + `MemoCell.pure_step` + `MemoCell.map`.
-batch_bsize_correct : {ks : List(Tree)} -> Eq(batch_size_spec(ks), batch_bsize_fast(ks)) :=>
+batch_bsize_correct : {ks : List(Tree)} -> batch_size_spec(ks) = batch_bsize_fast(ks) :=>
 	batch_bsize_cell(ks, unit, [], bucket_cache_empty(Nat, fork_slot, size_of))
 
 // ---- Client 3: Static precomputed lookup-table projection (`MemoCell.table_project`) ----
@@ -109,7 +109,7 @@ raw tri2_fast : {n : Nat} -> Nat :=> {
 }
 
 /// 2-line marginal proof via `MemoCell.table_project`.
-tri2_fast_correct : {n : Nat} -> Eq(tri2_spec(n), tri2_fast(n)) :=>
+tri2_fast_correct : {n : Nat} -> tri2_spec(n) = tri2_fast(n) :=>
 	MemoCell.table_project(Nat, Nat, NatCache, tri2_spec, nat_cache_get(Nat), tri2_table, tri2_table_sound, n)
 
 // ---- Client 4: 2-stage cache-threading pipeline (`MemoCell.compose` + `MemoCell.observe_one`) ----
@@ -144,7 +144,7 @@ let dbl_inc_cell : MemoCell(Nat, Nat, NatCache, dbl_inv,
 		Nat.dbl, inc, dbl_memo_step, inc_step, dbl_step_cell, inc_cell)
 
 /// 5-line marginal proof via `MemoCell.compose` + `MemoCell.observe_one`.
-dbl_inc_correct : {n : Nat} -> Eq(dbl_inc_spec(n), dbl_inc_fast(n)) :=>
+dbl_inc_correct : {n : Nat} -> dbl_inc_spec(n) = dbl_inc_fast(n) :=>
 	MemoCell.observe_one(Nat, Nat, NatCache, dbl_inv,
 		memo_pipe_spec(Nat, Nat, Nat, Nat.dbl, inc),
 		memo_pipe_step(Nat, Nat, Nat, NatCache, dbl_memo_step, inc_step),

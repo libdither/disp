@@ -22,7 +22,6 @@ raw open use raw "accumulate.disp"
 raw open use "../../search/scorer.disp"
 raw open use raw "../../search/trial.disp"
 
-raw let eff_bind := IO.bind
 
 // ---- 1. Compact U64 / Nat / Tree Printing Utilities ----
 

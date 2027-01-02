@@ -16,7 +16,6 @@ raw open use raw "../lib/search/trial.disp"
 raw open use raw "../lib/wasm/u64.disp"
 raw open use raw "../lib/legacy_compiler/fo_x86.disp"
 
-raw let eff_bind := IO.bind
 raw let fail := {msg} => {
 	_ <- IO.eprint(msg)
 	IO.exit(1)

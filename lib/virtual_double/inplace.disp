@@ -56,9 +56,9 @@ rec run_memory : {ops : List(BufOp), B : Type_0, W : Type_0} -> BufApi(B, W) -> 
 		} }
 
 /// A single-use program gives the same buffer and the same reads in place as it does purely.
-rec inplace_ok : {ops : List(BufOp)} -> Eq(single_use(ops), true) ->
+rec inplace_ok : {ops : List(BufOp)} -> single_use(ops) = true ->
 	{B : Type_0, W : Type_0, api : BufApi(B, W), mem : B, old : List(B), out : List(W)} ->
-	Eq(run_pure(ops, B, W, api, mem, old, out), run_memory(ops, B, W, api, mem, out)) := {ops} =>
+	run_pure(ops, B, W, api, mem, old, out) = run_memory(ops, B, W, api, mem, out) := {ops} =>
 		if (is_leaf(ops)) { {_ok, _B, _W, _api, _mem, _old, _out} => qed }
 		else { {ok, B, W, api, mem, old, out} => {
 			let (write, version, ix, val) := ops.fst

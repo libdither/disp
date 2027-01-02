@@ -9,7 +9,6 @@ raw open use raw "../../search/trial.disp"
 raw open use raw "generation.disp"
 raw open use raw "meta_driver.disp"
 
-raw let eff_bind := IO.bind
 
 raw rec meta_same_artifacts := {a, b} =>
 	if (a.is_nil || b.is_nil) { a.is_nil && b.is_nil }

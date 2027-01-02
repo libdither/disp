@@ -12,7 +12,6 @@ raw open use raw "../wasm/u64.disp"
 raw open use raw "../io.disp"
 raw open use raw "../crypto/sha256.disp"
 
-raw let eff_bind := IO.bind
 
 raw let MC_HDR := "DISP_MOD_CACHE_V2"
 raw let MC_ZERO64 := "0000000000000000000000000000000000000000000000000000000000000000"

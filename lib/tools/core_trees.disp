@@ -8,7 +8,6 @@ raw open use raw "../search/trial.disp"
 raw open use raw "../frontend/frontend.disp"
 raw open use raw "../frontend/loader.disp"
 
-raw let eff_bind := IO.bind
 raw let fail := {msg} => {
 	_ <- IO.eprint(msg)
 	IO.exit(1)

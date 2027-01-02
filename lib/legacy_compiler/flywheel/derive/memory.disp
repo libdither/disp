@@ -12,7 +12,6 @@ raw open use raw "grammar.disp"
 raw open use raw "selector.disp"
 raw open use raw "transport.disp"
 
-raw let eff_bind := IO.bind
 raw let kind := "derived-equations-v1"
 raw let pointer := "equations"
 

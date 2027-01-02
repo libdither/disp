@@ -19,7 +19,6 @@ raw open use raw "certificate.disp"
 raw open use raw "template.disp"
 raw open use raw "attempt.disp"
 
-raw let eff_bind := IO.bind
 raw let on_time := {deadline} => {
 	now <- Cost.native
 	if (U64.lt_u(now, deadline)) { IO.pure(t) } else { Archive.fail("expired") }

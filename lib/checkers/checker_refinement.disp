@@ -1,7 +1,7 @@
 // Verified checker refinements (Phase B2 Hop 1 + Phase C1 Hop 2 non-identity Poly translator).
 // lint-allow-file(no-tree-type, max-params)
 open use "../surface.disp"
-let elab_settings := cons(("seed_depth", 10), elab_settings)
+let elab_settings := { ...elab_settings, seed_depth := 10 }
 open use "../../core/primitives.disp"
 open use "../../core/sym_machine.disp"
 open use "../../core/kernel.disp"
@@ -28,20 +28,19 @@ row_subset_tot : Tree -> Tree -> Bool := row_subset
 
 /// Helper: row_subset(r, r) holds for any valid Fork/Leaf capability list.
 rec row_has_head_or : {r : Tree, a : Tree, cap : Tree} ->
-	Eq(row_has(r, cap), true) -> Eq(row_has(cons(a, r), cap), true) :=
+	row_has(r, cap) = true -> row_has(cons(a, r), cap) = true :=
 	{r, a, cap, h} => if (a == cap) { t } else { seq(h, t) }
 
 rec row_subset_cons : {xs : Tree, a : Tree, ys : Tree} ->
-	Eq(row_subset(xs, ys), true) -> Eq(row_subset(xs, cons(a, ys)), true) :=
+	row_subset(xs, ys) = true -> row_subset(xs, cons(a, ys)) = true :=
 	{xs, a, ys, h} =>
 		if let Leaf = xs { t }
 		else if let Fork(cap, rest) = xs {
-			seq(row_has_head_or(ys, a, cap, seq(h, t)),
-				seq(row_subset_cons(rest, a, ys, seq(h, t)), t))
+			seq([row_has_head_or(ys, a, cap, seq(h, t)), row_subset_cons(rest, a, ys, seq(h, t))], t)
 		} else { seq(h, t) }
 
 rec row_subset_refl : {r : Tree} ->
-	Eq(row_subset(r, ROW_INTENSIONAL), true) -> Eq(row_subset(r, r), true) :=
+	row_subset(r, ROW_INTENSIONAL) = true -> row_subset(r, r) = true :=
 	{r, h} =>
 		if let Leaf = r { t }
 		else if let Fork(cap, rest) = r {
@@ -80,7 +79,7 @@ same_claim_check : Tree -> Tree -> Bool := {c, d} =>
 cert_shape : Tree -> Bool := {c} =>
 	is_cert_node(c) && row_subset(c.fst, ROW_INTENSIONAL)
 
-cert_shape_row : {c : Tree} -> Eq(cert_shape(c), true) -> Eq(row_subset(c.fst, ROW_INTENSIONAL), true) :=
+cert_shape_row : {c : Tree} -> cert_shape(c) = true -> row_subset(c.fst, ROW_INTENSIONAL) = true :=
 	{c, h} =>
 		if (is_cert_node(c)) { seq(h, t) }
 		else { seq(h, t) }
@@ -90,19 +89,19 @@ let _cs := (cert_shape : Tree -> Bool)
 let guarded := {ok, P, x} => if (ok(x)) { P(x) } else { false }
 
 guarded_refines : {ok : Tree -> Bool, P : Tree -> Tree, c : Tree} ->
-	Data(delayed(guarded(ok, P), c)) -> Eq(P(c), true) :=
+	Data(delayed(guarded(ok, P), c)) -> P(c) = true :=
 	{ok, P, c, u} =>
 		if (ok(c)) { if (P(c)) { t } else { seq(u, t) } } else { seq(u, t) }
 
 guarded_ok : {ok : Tree -> Bool, P : Tree -> Tree, c : Tree} ->
-	Data(delayed(guarded(ok, P), c)) -> Eq(ok(c), true) :=
+	Data(delayed(guarded(ok, P), c)) -> ok(c) = true :=
 	{ok, P, c, u} =>
 		if (ok(c)) { t } else { seq(u, t) }
 
 /// Generic guarded-translator refinement combinator: any guarded(ok, compose(M, D)) whose header
 /// check `ok` implies `sc(c, D(c))` refines any total certified checker `M`.
 guarded_to_refines : {ok : Tree -> Bool, D : Tree -> Tree, sc : Tree -> Tree -> Bool,
-	h_sc : {c : Tree} -> Eq(ok(c), true) -> Eq(sc(c, D(c)), true),
+	h_sc : {c : Tree} -> ok(c) = true -> sc(c, D(c)) = true,
 	M : Tree -> Tree} ->
 	RefinesType(M, guarded(ok, compose(M, D)), D, sc) :=>
 	{c, u} => (
@@ -164,7 +163,7 @@ apply_to : Tree -> (Tree -> Tree) -> Tree := {x, f} => f(x)
 make_batch := {M, c} => if (batch_header_ok(c)) { apply_to(D_batch(c), M) } else { false }
 
 d_batch_same_claim : {c : Tree} ->
-	Eq(batch_header_ok(c), true) -> Eq(same_claim_check(c, D_batch(c)), true) :=
+	batch_header_ok(c) = true -> same_claim_check(c, D_batch(c)) = true :=
 	{c, h} =>
 		if (is_cert_node(c)) { seq(h, t) }
 		else { seq(h, t) }
@@ -177,15 +176,15 @@ let _db := (D_batch : Tree -> Tree)
 make_translated := {D, M, c} => if (cert_header_ok(c)) { apply_to(D(c), M) } else { false }
 
 translated_refines_m_aux : {D : Tree -> Tree, M : Tree -> Tree, c : Tree, d : Tree} ->
-	Eq(D(c), d) ->
+	D(c) = d ->
 	Data(delayed(make_translated(D, M), c)) -> Data(delayed(compose(M, D), c)) :=
 	{D, M, c, d, ed, u} =>
 		if (cert_header_ok(c)) {
-			if (M(d)) { seq(ed, t) } else { seq(ed, seq(u, t)) }
+			if (M(d)) { seq(ed, t) } else { seq([ed, u], t) }
 		} else { seq(u, t) }
 
 translated_refines_sc_aux : {D : Tree -> Tree,
-	h_sc : {c : Tree} -> Eq(cert_header_ok(c), true) -> Eq(same_claim_check(c, D(c)), true),
+	h_sc : {c : Tree} -> cert_header_ok(c) = true -> same_claim_check(c, D(c)) = true,
 	M : Tree -> Tree, c : Tree} ->
 	Data(delayed(make_translated(D, M), c)) -> Data(delayed(tS(same_claim_check, D), c)) :=
 	{D, h_sc, M, c, u} =>
@@ -195,7 +194,7 @@ translated_refines_sc_aux : {D : Tree -> Tree,
 /// Parametric translator refinement theorem: lifts any claim-preserving total translator `D`
 /// into a `RefinesType(M, make_translated(D, M), D, same_claim_check)` proof for any `M`.
 translated_refines_param : {D : Tree -> Tree,
-	h_sc : {c : Tree} -> Eq(cert_header_ok(c), true) -> Eq(same_claim_check(c, D(c)), true),
+	h_sc : {c : Tree} -> cert_header_ok(c) = true -> same_claim_check(c, D(c)) = true,
 	M : Tree -> Tree} ->
 	RefinesType(M, make_translated(D, M), D, same_claim_check) :=
 	{D, h_sc, M, c, u} => (

@@ -14,7 +14,6 @@ raw open use raw "meta_driver.disp"
 raw open use raw "strategy.disp"
 raw open use raw "transfer.disp"
 
-raw let eff_bind := IO.bind
 raw let nl := [10]
 
 raw let rec identities := {dir, targets, seen, acc} =>

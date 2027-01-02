@@ -13,7 +13,6 @@ raw open use raw "strategy.disp"
 raw open use raw "generation.disp"
 raw open use raw "archive.disp"
 
-raw let eff_bind := IO.bind
 
 raw let describe := {tgt, winner, time} => raw_str_concat([
 	MetaTarget.name(tgt), " choices=", MetaWinner.lbl(winner),

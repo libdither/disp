@@ -7,7 +7,6 @@ raw open use raw "../raw_util.disp"
 raw open use raw "../wasm/u64.disp"
 raw open use raw "../io.disp"
 
-raw let eff_bind := IO.bind
 raw let ten := U64.of_nat(10)
 raw let decimal_limit := U64.divmod_u(U64.max, ten)
 

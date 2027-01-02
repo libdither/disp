@@ -15,12 +15,12 @@ raw lookup_row : Rows -> Tree -> Tree := raw_assoc_lookup
 
 /// Empty-map lookup law on a `Tree`-backed map: every query against `empty` misses (`t`).
 MapEmpty : {empty : Tree, get : Tree -> Tree -> Tree} -> Type_0 :=>
-	{k : Tree} -> Eq(get(empty, k), t)
+	{k : Tree} -> get(empty, k) = t
 
 /// Single-insertion map law on a `Tree`-backed map: `put` shadows matching keys and preserves all others.
 MapLaw : {get : Tree -> Tree -> Tree, put : Tree -> Tree -> Tree} -> Type_0 :=>
 	{m : Tree, row : Tree, k : Tree} ->
-		Eq(get(put(m, row), k), if (row.fst == k) { t(row.snd) } else { get(m, k) })
+		get(put(m, row), k) = (if (row.fst == k) { t(row.snd) } else { get(m, k) })
 
 /// Leaf-bucket lookup on arbitrary `Tree` buckets (total via `triage`; `t(v)` on hit, `t` on miss).
 raw let rec leaf_get : Tree -> Tree -> Tree := {m, k} =>
@@ -31,7 +31,7 @@ raw let leaf_put : Tree -> Tree -> Tree := {rows, row} => cons(row, rows)
 
 /// Representation relation: verified map `m : Tree` represents association list `rows`.
 HashMapRel : {get : Tree -> Tree -> Tree} -> Rows -> Tree -> Type_0 :=>
-	{rows, m} => {k : Tree} -> Eq(lookup_row(rows, k), get(m, k))
+	{rows, m} => {k : Tree} -> lookup_row(rows, k) = get(m, k)
 
 /// Build any verified map from `rows` preserving first-occurrence precedence.
 raw rec hash_map_build : {rows : Rows, empty : Tree, put : Tree -> Tree -> Tree} -> Tree :=>
@@ -87,7 +87,7 @@ trie_hash_put : {d : Nat, hash : Tree -> List(Bool), m : Tree, row : Tree} -> Tr
 
 /// Empty depth-`d` binary hash-trie misses every key along every bit path.
 rec trie_empty_ok : {d : Nat, bs : List(Bool), k : Tree} ->
-	Eq(trie_get_n(d, bs, trie_empty(d), k), t) :=
+	trie_get_n(d, bs, trie_empty(d), k) = t :=
 	{d} => if (is_zero(d)) { {_bs, _k} => qed }
 	else {
 		{bs, k} =>
@@ -97,7 +97,7 @@ rec trie_empty_ok : {d : Nat, bs : List(Bool), k : Tree} ->
 
 /// Same-path lookup-after-insert law when `row.fst == k`.
 rec trie_law_hit : {d : Nat, bs : List(Bool), m : Tree, row : Tree, k : Tree} ->
-	if (row.fst == k) { Eq(trie_get_n(d, bs, trie_put_n(d, bs, m, row), k), t(row.snd)) }
+	if (row.fst == k) { trie_get_n(d, bs, trie_put_n(d, bs, m, row), k) = t(row.snd) }
 	else { Unit } :=
 	{d} => if (is_zero(d)) {
 		{_bs, _m, row, k} => if (row.fst == k) { qed } else { unit }
@@ -112,7 +112,7 @@ rec trie_law_hit : {d : Nat, bs : List(Bool), m : Tree, row : Tree, k : Tree} ->
 /// Distinct-key lookup-after-insert preservation along arbitrary bit paths `br` and `bk`.
 rec trie_law_neq : {d : Nat, br : List(Bool), bk : List(Bool), m : Tree, row : Tree, k : Tree} ->
 	if (row.fst == k) { Unit }
-	else { Eq(trie_get_n(d, bk, trie_put_n(d, br, m, row), k), trie_get_n(d, bk, m, k)) } :=
+	else { trie_get_n(d, bk, trie_put_n(d, br, m, row), k) = trie_get_n(d, bk, m, k) } :=
 	{d} => if (is_zero(d)) {
 		{_br, _bk, _m, row, k} => if (row.fst == k) { unit } else { qed }
 	} else {

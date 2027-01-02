@@ -13,7 +13,6 @@ raw open use raw "../lib/legacy_compiler/flywheel/certified_extract.disp"
 raw open use "../lib/legacy_compiler/fo_compiler.disp"
 raw open use raw "../lib/wasm/emit.disp"
 
-raw let eff_bind := IO.bind
 raw let fail := {message} => {
 	_ <- IO.eprint(message)
 	IO.exit(1)

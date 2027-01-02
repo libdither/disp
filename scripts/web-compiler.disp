@@ -10,7 +10,6 @@ raw open use raw "../lib/frontend/state.disp"
 raw open use raw "../lib/frontend/loader.disp"
 raw open use raw "../lib/frontend/bracket.disp"
 
-raw let eff_bind := IO.bind
 
 raw let observe := {summary, before, after} => {
 	let (kind, name) := summary

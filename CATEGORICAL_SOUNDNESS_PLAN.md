@@ -19,7 +19,7 @@ Therefore the minimal trusted core is necessarily a **pair** $(S, M)$: a declara
 | Layer | Artifact | Where it lives | How often it is audited | What it does |
 |---|---|---|---|---|
 | **Layer 0 — Semantic Spec $S$** | Reflective PCA + two-judgment realizability + `Pi`/`Sigma`/`W`/`Universe` | [`core/lean/Semantics.lean`](core/lean/Semantics.lean), [`Spec.lean`](core/lean/Spec.lean), [`Realizability.lean`](core/lean/Realizability.lean) (459 LOC) and Rocq mirrors (452 LOC) | **Once** (never edited for checker optimizations) | Defines mathematical truth for human audit. Init-only (zero Mathlib, zero external Rocq libraries). |
-| **Layer 1 — Reference Kernel $M$** | One minimal executable `.disp` checker + one-time soundness & `CertifiedTransfer` proofs | Minimal $M_{\text{sym}}$: [`core/primitives.disp`](core/primitives.disp) (70) + [`core/min_kernel.disp`](core/min_kernel.disp) (768) = **838 LOC** (legacy production [`core/kernel.disp`](core/kernel.disp) stack: 1,365 LOC) + Lean/Rocq proofs & standalone C checkers ([`core/chk/`](core/chk/README.md)) | **Once** in Lean 4 & Rocq 9 (`BSpec`, `RealizabilitySpec`, `import_policy`, `CertifiedTransfer`) | Executes certificate checks in `disp` and anchors the external soundness & policy guarantee. |
+| **Layer 1 — Reference Kernel $M$** | One minimal executable `.disp` checker + one-time soundness & `CertifiedTransfer` proofs | Minimal $M_{\text{sym}}$: [`core/primitives.disp`](core/primitives.disp) (70) + [`core/min_kernel.disp`](core/min_kernel.disp) (768) = **838 LOC** (production [`core/kernel.disp`](core/kernel.disp) stack: 1,390 LOC) + Lean/Rocq proofs & standalone C checkers ([`core/chk/`](core/chk/README.md)) | **Once** in Lean 4 & Rocq 9 (`BSpec`, `RealizabilitySpec`, `import_policy`, `CertifiedTransfer`) | Executes certificate checks in `disp` and anchors the external soundness & policy guarantee. |
 | **Layer 2 — Untrusted Fast Checkers $F_1, F_2, \dots$** | Optimized `.disp` checkers with arbitrary stores, memoization, proof encodings, or derived rules | `.disp` modules / optimizer candidates | **Per candidate inside `disp`** (zero new Lean/Rocq proof lines per $F_i$) | Runs fast in production; each $F$ carries a relative-soundness proof checked by $M$ or an already-certified $F_k$. |
 
 ### The relative-soundness obligation and transitive chaining
@@ -47,7 +47,7 @@ Tree Calculus checker refinement and native code generation are **independent ax
 
 Keeping these axes separate means an optimizer or swarm can evolve checker algorithms/proof formats and CPU/GPU backends independently without cross-contaminating proofs.
 
-**Scope note on power extensions:** [`core/power_kernels.disp`](core/power_kernels.disp) (221 LOC, 10 large-cardinal/impredicative tiers `H_SUPER` … `H_VOPENKA`) calls `eff_engine(H_FULL, ...)` directly in open extension contexts (lines 107 and 206), outside `check_cert`. Closed-certificate `CertifiedTransfer` does not automatically cover open extension calls; those keep their verified handler path until separately bridged.
+**Scope note on power extensions:** [`core/power_kernels.disp`](core/power_kernels.disp) (236 LOC, 10 large-cardinal/impredicative tiers `H_SUPER` … `H_VOPENKA`) calls `eff_engine(H_FULL, ...)` directly in open extension contexts (lines 107 and 206), outside `check_cert`. Closed-certificate `CertifiedTransfer` does not automatically cover open extension calls; those keep their verified handler path until separately bridged.
 
 ---
 
@@ -60,7 +60,7 @@ Measured directly on `origin/main` ([`1a84d0efab03`](https://github.com/libdithe
 | Component | Files | LOC |
 |---|---|---:|
 | Active executable core (`.disp`) | [`core/primitives.disp`](core/primitives.disp) (70) + [`core/eff.disp`](core/eff.disp) (132) + [`core/store_buckets.disp`](core/store_buckets.disp) (11) + [`core/sym_machine.disp`](core/sym_machine.disp) (386) + [`core/kernel.disp`](core/kernel.disp) (791) | **1,390** |
-| Flat store swap / optional extensions (`.disp`) | [`core/store_flat.disp`](core/store_flat.disp) (25); [`core/power_kernels.disp`](core/power_kernels.disp) (221) | 25 / 221 |
+| Flat store swap / optional extensions (`.disp`) | [`core/store_flat.disp`](core/store_flat.disp) (25); [`core/power_kernels.disp`](core/power_kernels.disp) (236) | 25 / 236 |
 | Handwritten Lean 4 core (`core/lean/`, excl. generated `KernelTree`/`KernelLift`/`Flat*`/`Handlers`) | Spec & Semantics (`Spec` 198, `Sem` 432, `Realizability` 248 = 878) + Lifting & Machine (`Tree` 647, `Lift` 72, `Model` 2,248 = 2,967) + Soundness & Store (`Sound` 2,049, `Proofs` 576, `Store` 133, `Recursors` 212 = 2,970) + Paired Replay & Bridge (`StoreReplay` 226, `Replay` 129, `Paired` 182, `Equivalence` 68 = 605) | **7,420** |
 | Handwritten Rocq 9 core (`core/rocq/`, excl. generated files) | Spec & Semantics (`Spec` 177, `Sem` 439, `Realizability` 265 = 881) + Lifting & Machine (`Tree` 646, `Lift` 81, `Model` 2,062 = 2,789) + Soundness & Store (`Sound` 1,754, `Proofs` 546, `Store` 107, `Recursors` 203 = 2,610) + Paired Replay & Bridge (`StoreReplay` 234, `Replay` 124, `Paired` 165, `Equivalence` 71 = 594) | **6,874** |
 | Optional power-tier proofs (`ExtSpec` + `ExtProofs`) | Lean 4: 385 + 2,779 = 3,164 (grand total **10,584**); Rocq 9: 379 + 2,868 = 3,247 (grand total **10,121**) | 3,164 / 3,247 |

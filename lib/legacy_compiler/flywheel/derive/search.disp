@@ -24,7 +24,6 @@ raw open use raw "attempt.disp"
 raw open use raw "template.disp"
 raw open use raw "transport.disp"
 
-raw let eff_bind := IO.bind
 raw let rec prefix := {xs, n} =>
 	if (xs.is_nil || is_zero(n)) { [] } else { [xs.head, ...prefix(xs.tail, nat_pred(n))] }
 
