@@ -1,0 +1,335 @@
+// Store-complete multi-op `HandlerCell` and theory-parametric `cert_walk_th` refinement over `TrieFull`,
+// exercising all 4 fast lookups (`resolve_head`, `has_typed`, `lookup_memo`, `has_pred`) and all 4 mutations
+// (`push_subst`, `push_typed`, `push_other` for `Memo`/`Pred`, `prune`).
+// Continuation ops compose cleanly via VDC horizontal cell pasting (`RelPaste`):
+// a pure state-mutator `RelCell` (`trie_tf_mut_cell`) pasted with the engine continuation `r_go`.
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+let elab_settings := { ...elab_settings, seed_depth := 8 }
+open use "../virtual_double/cell.disp"
+open use "../virtual_double/repr.disp"
+open use "../../core/primitives.disp"
+open use "min_kernel_typed.disp"
+open use "trie_memo_checker.disp"
+open use "trie_fast_ops.disp"
+open use "trie_full_store.disp"
+open use "engine_refinement.disp"
+open use "../theory/checker.disp"
+
+let Log := List(Tree)
+let FlatEnv := Pair(Bool, Log)
+
+let flat_tf_import : Tree -> Tree -> FlatEnv -> FlatEnv := {ty, val, f} =>
+	min_flat_push((MIN_TAG_TYPED, (t(val), t(ty))), f)
+let trie_tf_import : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> TrieFull -> TrieFull :=>
+	{ty, val, s} => trie_full_push_typed(d, hash, t(val), t(ty), s)
+let rec trie_tf_import_cell : {d : Nat, hash : Tree -> List(Bool), ty : Tree, val : Tree} ->
+	RelCell(FlatEnv, TrieFull, FlatEnv, TrieFull, R_trie_full(d, hash), R_trie_full(d, hash),
+		flat_tf_import(ty, val), trie_tf_import(d, hash, ty, val)) :=>
+	trie_full_push_typed_cell(d, hash, t(val), t(ty))
+
+let rec is_tf_leaf_op : Tree -> Bool := {op} =>
+	if let Fork(tag, _arg) = op { is_leaf(tag) || tag == 5 || tag == 6 } else { false }
+
+let rec is_tf_cont_op : Tree -> Bool := {op} =>
+	if let Fork(tag, arg) = op {
+		tag == 1 || tag == 7 || ((tag == 2 || tag == 3 || tag == 4) && is_fork(arg))
+	} else { false }
+
+let rec flat_op0 : Tree -> FlatEnv -> Bool := {arg, env} =>
+	match arg {
+		Leaf => true,
+		Stem(_c) => false,
+		Fork(v0, T0) => min_has_pair(env.snd, MIN_TAG_TYPED,
+			min_resolve_head(env.snd, v0), min_resolve_head(env.snd, T0)),
+	}
+
+let rec trie_op0 : Tree -> {d : Nat, hash : Tree -> List(Bool)} -> TrieFull -> Bool :=
+	{arg, d, hash, s} =>
+		match arg {
+			Leaf => true,
+			Stem(_c) => false,
+			Fork(v0, T0) => trie_full_has_typed(d, hash,
+				trie_full_res_h(d, hash, v0, s), trie_full_res_h(d, hash, T0, s), s),
+		}
+
+let rec flat_op5 : Tree -> FlatEnv -> Bool := {arg, env} =>
+	match arg {
+		Leaf => false,
+		Stem(_c) => false,
+		Fork(x, P) => min_env_has_pair(env.snd, MIN_TAG_PRED, x, P),
+	}
+
+let rec trie_op5 : Tree -> TrieFull -> Bool := {arg, s} =>
+	match arg {
+		Leaf => false,
+		Stem(_c) => false,
+		Fork(x, P) => trie_full_has_pred(x, P, s),
+	}
+
+let rec flat_op6 : Tree -> FlatEnv -> Bool := {arg, env} =>
+	match arg {
+		Leaf => false,
+		Stem(_c) => false,
+		Fork(f, x) => is_stem(min_lookup_memo(env.snd, env, f, x)),
+	}
+
+let rec trie_op6 : Tree -> TrieFull -> Bool := {arg, s} =>
+	match arg {
+		Leaf => false,
+		Stem(_c) => false,
+		Fork(f, x) => is_stem(trie_full_lookup_memo(f, x, s)),
+	}
+
+let rec flat_tf_leaf_step : Tree -> FlatEnv -> Bool := {op, env} =>
+	match op {
+		Leaf => false,
+		Stem(_c) => false,
+		Fork(tag, arg) =>
+			if (is_leaf(tag)) { flat_op0(arg, env) }
+			else if (tag == 5) { flat_op5(arg, env) }
+			else if (tag == 6) { flat_op6(arg, env) }
+			else { false },
+	}
+
+let rec trie_tf_leaf_step : Tree -> {d : Nat, hash : Tree -> List(Bool)} -> TrieFull -> Bool :=
+	{op, d, hash, s} =>
+		match op {
+			Leaf => false,
+			Stem(_c) => false,
+			Fork(tag, arg) =>
+				if (is_leaf(tag)) { trie_op0(arg, d, hash, s) }
+				else if (tag == 5) { trie_op5(arg, s) }
+				else if (tag == 6) { trie_op6(arg, s) }
+				else { false },
+		}
+
+// Pure state mutators for continuation ops (1=seq, 2=push_subst, 3=push_pred, 4=push_memo, 7=prune).
+let rec flat_tf_mut : Tree -> FlatEnv -> FlatEnv := {op, env} =>
+	match op {
+		Leaf => env,
+		Stem(_c) => env,
+		Fork(tag, arg) =>
+			if (tag == 1) { env }
+			else if (tag == 2) {
+				match arg {
+					Leaf => env,
+					Stem(_c2) => env,
+					Fork(u, v) => min_flat_push((MIN_TAG_SUBST, (u, v)), env),
+				}
+			} else if (tag == 3) { min_flat_push((MIN_TAG_PRED, arg), env) }
+			else if (tag == 4) { min_flat_push((MIN_TAG_MEMO, arg), env) }
+			else if (tag == 7) { min_flat_prune(env) }
+			else { env },
+	}
+
+let rec trie_tf_mut : Tree -> {d : Nat, hash : Tree -> List(Bool)} -> TrieFull -> TrieFull :=
+	{op, d, hash, s} =>
+		match op {
+			Leaf => s,
+			Stem(_c) => s,
+			Fork(tag, arg) =>
+				if (tag == 1) { s }
+				else if (tag == 2) {
+					match arg {
+						Leaf => s,
+						Stem(_c2) => s,
+						Fork(u, v) => trie_full_push_subst(d, hash, u, v, s),
+					}
+				} else if (tag == 3) { trie_full_push_other(MIN_TAG_PRED, arg, s) }
+				else if (tag == 4) { trie_full_push_other(MIN_TAG_MEMO, arg, s) }
+				else if (tag == 7) { trie_full_prune(s) }
+				else { s },
+		}
+
+/// Store-complete multi-op handler over `FlatEnv` exercising `resolve_head`, `has_typed`,
+/// `lookup_memo`, `has_pred`, `push_subst`, `push_other` (memo/pred), and `prune`.
+/// Op tags: 0=close(typed), 1=seq, 2=push_subst, 3=push_pred, 4=push_memo, 5=check_pred, 6=check_memo, 7=prune.
+flat_full_handler : Tree -> HandlerOf(FlatEnv) := {_row, go, env, nx, goal, op, k} =>
+	if (is_tf_leaf_op(op)) { flat_tf_leaf_step(op, env) }
+	else if (is_tf_cont_op(op)) { go(flat_tf_mut(op, env), nx, goal, k) }
+	else { false }
+
+/// Store-complete multi-op handler over `TrieFull` mirroring `flat_full_handler`.
+trie_full_handler : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> HandlerOf(TrieFull) :=>
+	{_row, go, s, nx, goal, op, k} =>
+		if (is_tf_leaf_op(op)) { trie_tf_leaf_step(op, d, hash, s) }
+		else if (is_tf_cont_op(op)) { go(trie_tf_mut(op, d, hash, s), nx, goal, k) }
+		else { false }
+
+let kong2_tf : {f : Tree -> Tree -> Bool, g : Tree -> Tree -> Bool,
+	a1 : Tree, a2 : Tree, b1 : Tree, b2 : Tree} ->
+	a1 = a2 -> b1 = b2 ->
+	({x : Tree, y : Tree} -> g(x, y) = f(x, y)) ->
+	g(a1, b1) = f(a2, b2) :=
+	{_f, _g, _a1, a2, _b1, b2, ea, eb, cell} => seq([ea, eb], cell(a2, b2))
+
+let is_stem_cong : {a : Tree, b : Tree} -> a = b -> is_stem(a) = is_stem(b) :=
+	{_a, _b, e} => seq(e, qed)
+
+let rec tf_op0_cell : {arg : Tree, d : Nat, hash : Tree -> List(Bool)} ->
+	RelCell(FlatEnv, TrieFull, Bool, Bool, R_trie_full(d, hash), Eq,
+		flat_op0(arg), trie_op0(arg, d, hash)) :=>
+	match arg {
+		Leaf => {_fe, _s, _rel} => qed,
+		Stem(_c) => {_fe, _s, _rel} => qed,
+		Fork(v0, T0) => {fe, s, rel} =>
+			kong2_tf(
+				{x, y} => trie_full_has_typed(d, hash, x, y, s),
+				{x, y} => min_has_pair(fe.snd, MIN_TAG_TYPED, x, y),
+				min_resolve_head(fe.snd, v0),
+				trie_full_res_h(d, hash, v0, s),
+				min_resolve_head(fe.snd, T0),
+				trie_full_res_h(d, hash, T0, s),
+				trie_full_res_h_cell(d, hash, v0, fe, s, rel),
+				trie_full_res_h_cell(d, hash, T0, fe, s, rel),
+				{x, y} => trie_full_has_typed_cell(d, hash, x, y, fe, s, rel)),
+	}
+
+let rec tf_op5_cell : {arg : Tree, d : Nat, hash : Tree -> List(Bool)} ->
+	RelCell(FlatEnv, TrieFull, Bool, Bool, R_trie_full(d, hash), Eq,
+		flat_op5(arg), trie_op5(arg)) :=>
+	match arg {
+		Leaf => {_fe, _s, _rel} => qed,
+		Stem(_c) => {_fe, _s, _rel} => qed,
+		Fork(x, P) => trie_full_has_pred_cell(d, hash, x, P),
+	}
+
+let rec tf_op6_cell : {arg : Tree, d : Nat, hash : Tree -> List(Bool)} ->
+	RelCell(FlatEnv, TrieFull, Bool, Bool, R_trie_full(d, hash), Eq,
+		flat_op6(arg), trie_op6(arg)) :=>
+	match arg {
+		Leaf => {_fe, _s, _rel} => qed,
+		Stem(_c) => {_fe, _s, _rel} => qed,
+		Fork(f, x) => {fe, s, rel} =>
+			is_stem_cong(min_lookup_memo(fe.snd, fe, f, x), trie_full_lookup_memo(f, x, s),
+				trie_full_lookup_memo_cell(d, hash, f, x, fe, s, rel)),
+	}
+
+let rec trie_tf_leaf_step_cell : {op : Tree, d : Nat, hash : Tree -> List(Bool)} ->
+	RelCell(FlatEnv, TrieFull, Bool, Bool, R_trie_full(d, hash), Eq,
+		flat_tf_leaf_step(op), trie_tf_leaf_step(op, d, hash)) :=>
+	match op {
+		Leaf => {_fe, _s, _rel} => qed,
+		Stem(_c) => {_fe, _s, _rel} => qed,
+		Fork(tag, arg) =>
+			if (is_leaf(tag)) { tf_op0_cell(arg, d, hash) }
+			else if (tag == 5) { tf_op5_cell(arg, d, hash) }
+			else if (tag == 6) { tf_op6_cell(arg, d, hash) }
+			else { {_fe, _s, _rel} => qed },
+	}
+
+let rec trie_tf_mut_cell : {op : Tree, d : Nat, hash : Tree -> List(Bool)} ->
+	RelCell(FlatEnv, TrieFull, FlatEnv, TrieFull, R_trie_full(d, hash), R_trie_full(d, hash),
+		flat_tf_mut(op), trie_tf_mut(op, d, hash)) :=>
+	match op {
+		Leaf => {_fe, _s, rel} => rel,
+		Stem(_c) => {_fe, _s, rel} => rel,
+		Fork(tag, arg) =>
+			if (tag == 1) { {_fe, _s, rel} => rel }
+			else if (tag == 2) {
+				match arg {
+					Leaf => {_fe, _s, rel} => rel,
+					Stem(_c2) => {_fe, _s, rel} => rel,
+					Fork(u, v) => trie_full_push_subst_cell(d, hash, u, v),
+				}
+			} else if (tag == 3) { trie_full_push_other_cell(d, hash, MIN_TAG_PRED, arg, qed, qed) }
+			else if (tag == 4) { trie_full_push_other_cell(d, hash, MIN_TAG_MEMO, arg, qed, qed) }
+			else if (tag == 7) { trie_full_prune_cell(d, hash) }
+			else { {_fe, _s, rel} => rel },
+	}
+
+/// Full-store `HandlerCell` proving `trie_full_handler` simulates `flat_full_handler` under `R_trie_full`.
+trie_full_handler_cell : {d : Nat, hash : Tree -> List(Bool), row : Tree} ->
+	HandlerCell(FlatEnv, TrieFull, R_trie_full(d, hash),
+		flat_full_handler(row), trie_full_handler(d, hash, row)) :=>
+	{go1, go2, r_go, nx, goal, op, k} =>
+		if (is_tf_leaf_op(op) == true) { {fe, s, rel} => trie_tf_leaf_step_cell(op, d, hash, fe, s, rel) }
+		else if (is_tf_leaf_op(op) == false) {
+			if (is_tf_cont_op(op) == true) {
+				RelPaste(FlatEnv, TrieFull, FlatEnv, TrieFull, Bool, Bool,
+					R_trie_full(d, hash), R_trie_full(d, hash), Eq,
+					flat_tf_mut(op), trie_tf_mut(op, d, hash),
+					{e} => go1(e, nx, goal, k), {s} => go2(s, nx, goal, k),
+					trie_tf_mut_cell(op, d, hash), r_go(nx, goal, k))
+			} else if (is_tf_cont_op(op) == false) { {_fe, _s, _rel} => qed }
+			else { {_fe, _s, _rel} => qed }
+		} else { {_fe, _s, _rel} => qed }
+
+let flat_tf_pruned : FlatEnv -> Bool := {f} => f.fst
+let flat_tf_ty : Type_0 := FlatEnv
+let trie_full_ty : Type_0 := TrieFull
+
+let flat_tf_run_pf : Tree -> Tree -> Tree -> Tree -> FlatEnv -> Bool :=
+	engine_run_pf(FlatEnv, flat_tf_pruned, flat_full_handler)
+let trie_tf_run_pf : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> Tree -> Tree -> TrieFull -> Bool :=>
+	engine_run_pf(TrieFull, trie_full_pruned, trie_full_handler(d, hash))
+
+let rec trie_tf_run_pf_cell : {d : Nat, hash : Tree -> List(Bool), row : Tree, ty : Tree, val : Tree, pf : Tree} ->
+	RelCell(FlatEnv, TrieFull, Bool, Bool, R_trie_full(d, hash), Eq,
+		flat_tf_run_pf(row, ty, val, pf), trie_tf_run_pf(d, hash, row, ty, val, pf)) :=>
+	engine_run_pf_cell_go(pf, FlatEnv, TrieFull, R_trie_full(d, hash),
+		flat_tf_pruned, trie_full_pruned, trie_full_pruned_cell(d, hash),
+		flat_full_handler, trie_full_handler(d, hash),
+		trie_full_handler_cell(d, hash),
+		row, ty, val)
+
+let rec trie_tf_walk_for_runner : {c : Tree, d : Nat, hash : Tree -> List(Bool),
+	mode_ok : Tree -> Bool, mode_le : Tree -> Tree -> Bool,
+	r1 : Tree -> Tree -> Tree -> Tree -> FlatEnv -> Bool,
+	r2 : Tree -> Tree -> Tree -> Tree -> TrieFull -> Bool,
+	r_cell : {row : Tree, ty : Tree, val : Tree, pf : Tree} ->
+		RelCell(FlatEnv, TrieFull, Bool, Bool, R_trie_full(d, hash), Eq, r1(row, ty, val, pf), r2(row, ty, val, pf))} ->
+	cert_walk_th_go(c, FlatEnv, mode_ok, mode_le, min_flat_empty, flat_tf_import, r1, true, t, min_flat_empty).fst =
+		cert_walk_th_go(c, TrieFull, mode_ok, mode_le, trie_full_empty(d), trie_tf_import(d, hash), r2, true, t, trie_full_empty(d)).fst :=>
+	cert_walk_th_top_cell(c, FlatEnv, TrieFull, R_trie_full(d, hash), mode_ok, mode_le,
+		min_flat_empty, trie_full_empty(d), trie_full_empty_rel(d, hash),
+		flat_tf_import, trie_tf_import(d, hash), trie_tf_import_cell(d, hash),
+		r1, r2, r_cell)
+
+/// Pointwise certificate-checking equality for `TrieFull` across any theory `(mode_ok, mode_le)`.
+trie_full_cert_eq : {d : Nat, hash : Tree -> List(Bool),
+	mode_ok : Tree -> Bool, mode_le : Tree -> Tree -> Bool, c : Tree} ->
+	cert_walk_th_go(c, FlatEnv, mode_ok, mode_le, min_flat_empty, flat_tf_import, flat_tf_run_pf, true, t, min_flat_empty).fst =
+		cert_walk_th_go(c, TrieFull, mode_ok, mode_le, trie_full_empty(d), trie_tf_import(d, hash), trie_tf_run_pf(d, hash), true, t, trie_full_empty(d)).fst :=>
+	trie_tf_walk_for_runner(c, d, hash, mode_ok, mode_le,
+		flat_tf_run_pf, trie_tf_run_pf(d, hash),
+		trie_tf_run_pf_cell(d, hash))
+
+/// Flat-store reference multi-op certificate checker over `cert_walk_th_go` + `engine_run_pf`.
+flat_full_cert_checker : (Tree -> Bool) -> (Tree -> Tree -> Bool) -> Tree -> Bool :=
+	{mode_ok, mode_le, c} =>
+		cert_walk_th_go(c, flat_tf_ty, mode_ok, mode_le, min_flat_empty, flat_tf_import, flat_tf_run_pf, true, t, min_flat_empty).fst
+
+/// `TrieFull` fast-path multi-op certificate checker over `cert_walk_th_go` + `engine_run_pf`.
+trie_full_cert_checker : {d : Nat, hash : Tree -> List(Bool)} ->
+	(Tree -> Bool) -> (Tree -> Tree -> Bool) -> Tree -> Bool :=>
+	{mode_ok, mode_le, c} =>
+		cert_walk_th_go(c, trie_full_ty, mode_ok, mode_le, trie_full_empty(d), trie_tf_import(d, hash), trie_tf_run_pf(d, hash), true, t, trie_full_empty(d)).fst
+
+/// End-to-end theory-parametric `RefinesType` certificate for `TrieFull` (all 11 store ops + 8 handler ops).
+trie_full_cert_refines : {d : Nat, hash : Tree -> List(Bool),
+	mode_ok : Tree -> Bool, mode_le : Tree -> Tree -> Bool} ->
+	RefinesType(
+		flat_full_cert_checker(mode_ok, mode_le),
+		trie_full_cert_checker(d, hash, mode_ok, mode_le),
+		id_comb, tree_eq) :=>
+	eq_to_refines_id(
+		flat_full_cert_checker(mode_ok, mode_le),
+		trie_full_cert_checker(d, hash, mode_ok, mode_le),
+		{c} => trie_full_cert_eq(d, hash, mode_ok, mode_le, c))
+
+/// Verified `ReprView` exposing `TrieFull` store-complete checker for any theory `(mode_ok, mode_le)`.
+trie_full_cert_view : {d : Nat, hash : Tree -> List(Bool),
+	mode_ok : Tree -> Bool, mode_le : Tree -> Tree -> Bool} ->
+	ReprView(Tree, Bool) :=>
+	ReprCell.observe_view(Tree, Tree, Bool, Bool, Bool,
+		"vdc-trie-full-store-cert-walk", Eq, Eq,
+		flat_full_cert_checker(mode_ok, mode_le),
+		trie_full_cert_checker(d, hash, mode_ok, mode_le),
+		{c, _c2, e} => seq(e, trie_full_cert_eq(d, hash, mode_ok, mode_le, c)),
+		{c} => c, {_c} => qed,
+		{b} => b, {b} => b, {_a, _b, e} => e)

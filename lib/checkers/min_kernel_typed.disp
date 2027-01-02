@@ -1,0 +1,191 @@
+// Typed re-exports of Layer 1 `core/min_kernel.disp` pure helpers + tag-bucket filter lemmas.
+// Separated into its own cached module so store-parametric 17-op refinement verifies fast.
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+let elab_settings := { ...elab_settings, seed_depth := 8 }
+open use "../../core/primitives.disp"
+
+raw let Min := use raw "../../core/min_kernel.disp"
+
+let Log := List(Tree)
+let FlatEnv := Pair(Bool, Log)
+
+// ---- Layer 1 `core/min_kernel.disp` value & environment helpers (typed directly on raw trees) ----
+
+/// Tag check for symbolic variables (`VSym`).
+min_v_is_sym : Tree -> Bool := Min.v_is_sym
+/// Tag check for partially applied equality (`VEq1`).
+min_v_is_eq1 : Tree -> Bool := Min.v_is_eq1
+/// Smart stem constructor for symbolic values.
+min_v_stem : Tree -> Tree := Min.v_stem
+/// Smart fork constructor for symbolic values.
+min_v_fork : Tree -> Tree -> Tree := Min.v_fork
+/// Construct symbolic variable `u`.
+min_v_sym : Tree -> Tree := Min.v_sym
+/// Check whether a symbolic value is concrete leaf.
+min_v_is_leaf : Tree -> Bool := Min.v_is_leaf
+/// Check whether a symbolic value is a stem.
+min_v_is_stem : Tree -> Bool := Min.v_is_stem
+/// Check whether a symbolic value is a fork.
+min_v_is_fork : Tree -> Bool := Min.v_is_fork
+/// Extract child of a stem symbolic value.
+min_v_child : Tree -> Tree := Min.v_child
+/// Extract left child of a fork symbolic value.
+min_v_left : Tree -> Tree := Min.v_left
+/// Extract right child of a fork symbolic value.
+min_v_right : Tree -> Tree := Min.v_right
+/// Check whether a symbolic value is K-shaped (`Fork(Leaf, _)`).
+min_v_k_shaped : Tree -> Bool := Min.v_k_shaped
+/// Check whether a symbolic value is known not to be K-shaped.
+min_v_not_k : Tree -> Bool := Min.v_not_k
+
+let _0 := (min_v_is_leaf : Tree -> Bool)
+let _1 := (min_v_is_stem : Tree -> Bool)
+let _2 := (min_v_is_fork : Tree -> Bool)
+let _3 := (min_v_child : Tree -> Tree)
+let _4 := (min_v_left : Tree -> Tree)
+let _5 := (min_v_right : Tree -> Tree)
+let _6 := (min_v_k_shaped : Tree -> Bool)
+let _7 := (min_v_not_k : Tree -> Bool)
+let _8 := (min_v_is_eq1 : Tree -> Bool)
+let _9 := (min_v_stem : Tree -> Tree)
+let _10 := (min_v_fork : Tree -> Tree -> Tree)
+
+/// Check whether a symbolic value is a fixpoint combinator application.
+min_is_fix_val : Tree -> Bool := Min.is_fix_val
+let _11 := (min_is_fix_val : Tree -> Bool)
+
+/// Check whether a symbolic value is a waiting `tree_rec_h` / `w_rec_h` closure.
+min_is_wait_of : Tree -> Tree -> Bool := Min.is_wait_of
+/// Check whether a symbolic value is an ordinary (non-K) value.
+min_ordinary : Tree -> Bool := Min.ordinary
+/// Decode a two-branch boolean eliminator closure.
+min_decode_branch : Tree -> Tree := Min.decode_branch_fn
+/// Substitute variable `u` with `rhs` inside a symbolic value.
+min_subst_val : Tree -> Tree -> Tree -> Tree := Min.subst_val
+let _12 := (min_subst_val : Tree -> Tree -> Tree -> Tree)
+
+/// Apply all `LSubst` entries in a flat log recursively to a symbolic value.
+min_deep_resolve : Log -> Tree -> Tree := Min.deep_resolve
+let _13 := (min_deep_resolve : Log -> Tree -> Tree)
+
+/// Linear tagged lookup in a flat log.
+min_env_lookup_tagged : Log -> Tree -> Tree -> Tree := Min.env_lookup_tagged
+/// Linear tagged pair membership in a flat log.
+min_env_has_pair : Log -> Tree -> Tree -> Tree -> Bool := Min.env_has_pair
+
+/// Filter a flat log to entries matching `tag`.
+rec min_filter_tag : Log -> Tree -> Log := {xs, tag} =>
+	if (xs.is_nil) { [] }
+	else if (xs.head.fst == tag) { cons(xs.head, min_filter_tag(xs.tail, tag)) }
+	else { min_filter_tag(xs.tail, tag) }
+
+/// Tagged pair membership commutes with filtering the log to `tag`.
+rec min_has_pair_filter_eq : {xs : Log, tag : Tree, k1 : Tree, k2 : Tree} ->
+	min_env_has_pair(xs, tag, k1, k2) = min_env_has_pair(min_filter_tag(xs, tag), tag, k1, k2) :=
+	{xs, tag, k1, k2} =>
+		if (xs.is_nil) { qed }
+		else if (xs.head.fst == tag) { seq(min_has_pair_filter_eq(xs.tail, tag, k1, k2), qed) }
+		else { seq(min_has_pair_filter_eq(xs.tail, tag, k1, k2), qed) }
+
+let _14 := (min_env_has_pair : Log -> Tree -> Tree -> Tree -> Bool)
+
+/// Linear symbolic head resolution in a flat log.
+min_resolve_head : Log -> Tree -> Tree := Min.resolve_head
+/// Observable shape tag (`t(0)` leaf, `t(1)` stem, `t(2)` fork, `t` unknown).
+min_v_shape : Tree -> Tree := Min.v_shape
+let _15 := (min_v_shape : Tree -> Tree)
+
+/// Head equality verdict (`0` equal, `1` distinct, `2` unknown).
+min_compare_head : Log -> Tree -> Tree -> Tree := Min.compare_head
+let _16 := (min_compare_head : Log -> Tree -> Tree -> Tree)
+
+/// Structural equality comparison over symbolic values.
+min_compare_val : Tree -> Bool -> Log -> Tree -> Tree := Min.compare_val
+let _17 := (min_compare_val : Tree -> Bool -> Log -> Tree -> Tree)
+
+/// Check symbolic equality in a flat environment.
+min_check_eq : FlatEnv -> Tree -> Tree -> Tree := Min.check_eq_go
+let _18 := (min_check_eq : FlatEnv -> Tree -> Tree -> Tree)
+
+/// Lookup a memoized call `(f, x)` in a memo log under environment `fe`.
+min_lookup_memo : Log -> FlatEnv -> Tree -> Tree -> Tree := Min.env_lookup_memo
+/// Deliver a value to an open CEK machine stack.
+min_m_deliver : Tree -> Bool -> Tree -> Tree := Min.m_deliver_go
+let _19 := (min_m_deliver : Tree -> Bool -> Tree -> Tree)
+
+/// Core combinator reduction step for the open CEK machine.
+min_m_step_core : Bool -> Tree -> Tree -> Tree -> Tree := Min.m_step_core_go
+let _20 := (min_m_step_core : Bool -> Tree -> Tree -> Tree -> Tree)
+
+/// Subterm check for symbolic values.
+min_subterm : Tree -> Bool -> Tree -> Bool := Min.subterm
+let _21 := (min_subterm : Tree -> Bool -> Tree -> Bool)
+
+/// Strict subterm check for symbolic values.
+min_v_strict_subterm : Tree -> Tree -> Bool := Min.v_strict_subterm
+/// Check whether `w` is a symbolic descendant of `root` in `fe`.
+min_descendant_of : FlatEnv -> Tree -> Tree -> Bool := Min.descendant_of
+let _22 := (min_descendant_of : FlatEnv -> Tree -> Tree -> Bool)
+
+/// Check whether every symbolic variable inside `v` descends from `root`.
+min_only_desc : Tree -> FlatEnv -> Tree -> Bool := Min.only_descendants
+
+/// Total `nat_le` over arbitrary trees (needed as `CutHint` for `nat_lt` and `env_has_univ_le`).
+min_nat_le : Tree -> Tree -> Bool := nat_le
+let _nle := (min_nat_le : Tree -> Tree -> Bool)
+/// Total `nat_lt` over arbitrary trees.
+min_nat_lt : Tree -> Tree -> Bool := nat_lt
+let _nlt := (min_nat_lt : Tree -> Tree -> Bool)
+/// Total `Nat` predicate over arbitrary trees.
+min_is_nat : Tree -> Bool := Nat
+let _nat := (min_is_nat : Tree -> Bool)
+
+/// Check whether `key` has a universe bound `<= lvl` in a flat log.
+min_env_has_univ_le : Log -> Tree -> Tree -> Bool := Min.env_has_univ_le
+/// Check whether an open CEK continuation necessarily returns a Boolean.
+min_returns_bool : Tree -> Tree -> Bool := Min.returns_bool
+/// Decode a kernel type-effect request `(tag, A, rest, k)`.
+min_request : Tree -> Tree := Min.request
+/// Check whether any substitution or equality entry was pushed between `old` and `cur`.
+min_has_change_since : Log -> Log -> Bool -> Bool := Min.has_change_since
+/// Decompose a `Pair(A, B)` type expression into `t((A, B))`.
+min_product_parts : Tree -> Tree := Min.product_parts
+/// Check whether a goal is a validity goal (`Valid`).
+min_valid_goal : Tree -> Bool := Min.valid_goal
+/// Construct an effect goal for `T(v)`.
+min_goal_call : Tree -> Tree -> Tree := Min.goal_call
+/// Construct an effect goal for `fam(x)(fn(x))`.
+min_goal_body : Tree -> Tree -> Tree -> Tree := Min.goal_body
+/// Check capability membership in a capability row.
+min_row_has : Tree -> Tree -> Bool := Min.row_has
+/// Check capability row inclusion.
+min_row_subset : Tree -> Tree -> Bool := Min.row_subset
+/// Check whether a tree is an `eff_op` node.
+min_is_eff_op : Tree -> Bool := Min.is_eff_op
+
+/// Well-formedness of symbolic value `v` under next-variable counter `nx` (`v` first for structural recursion).
+rec min_v_wf : Tree -> Tree -> Bool := {v, nx} =>
+	if (is_stem(v)) { true }
+	else if (not(is_fork(v))) { false }
+	else if (is_leaf(v.fst) || v.fst == 3) { min_v_wf(v.snd, nx) }
+	else if (v.fst == 1) {
+		let p := v.snd
+		is_fork(p) && min_v_wf(p.fst, nx) && min_v_wf(p.snd, nx)
+	}
+	else if (v.fst == 2) { Nat(v.snd) && nat_lt(v.snd, nx) }
+	else { false }
+
+/// Sealed closure helper matching `Min.v_seal`.
+min_v_seal : Tree -> Tree -> Tree := {fn, p} => min_v_fork(min_v_stem(t(fn)), min_v_fork(t(t), p))
+
+/// Memo lookup (`tag = 9`) commutes with filtering the log to memo entries.
+rec min_lookup_memo_filter_eq : {xs : Log, fe : FlatEnv, f : Tree, x : Tree} ->
+	min_lookup_memo(xs, fe, f, x) = min_lookup_memo(min_filter_tag(xs, 9), fe, f, x) :=
+	{xs, fe, f, x} =>
+		if (xs.is_nil) { qed }
+		else if (xs.head.fst == 9) { seq(min_lookup_memo_filter_eq(xs.tail, fe, f, x), qed) }
+		else { seq(min_lookup_memo_filter_eq(xs.tail, fe, f, x), qed) }

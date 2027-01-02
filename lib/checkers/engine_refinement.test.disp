@@ -264,3 +264,35 @@ test check_cert_th_with(flat_env_ty, stem_mode_ok, stem_mode_le, flat_empty, fla
 test check_cert_th_with(bucket_env_ty, stem_mode_ok, stem_mode_le, bucket_empty, bucket_pruned, bucket_imp_bucket, full_h_bucket(t(Unit)), tier0_cert) = true
 test check_cert_th_with(flat_env_ty, stem_mode_ok, stem_mode_le, flat_empty, flat_pruned, flat_imp_bucket, full_h_flat(t(Unit)), tier0_bad_dep) = false
 test check_cert_th_with(bucket_env_ty, stem_mode_ok, stem_mode_le, bucket_empty, bucket_pruned, bucket_imp_bucket, full_h_bucket(t(Unit)), tier0_bad_dep) = false
+
+let unit_th_cell : {c : Tree} ->
+	check_cert_th_with(Unit, stem_mode_ok, stem_mode_le, t, unit_pruned, unit_imp, unit_h, c) =
+	check_cert_th_with(Unit, stem_mode_ok, stem_mode_le, t, unit_pruned, unit_imp, unit_h, c) :=
+	{c} => cert_walk_th_cell(Unit, Unit, Eq, stem_mode_ok, stem_mode_le,
+		t, t, qed,
+		unit_pruned, unit_pruned, unit_pruned_cell,
+		unit_imp, unit_imp, unit_imp_cell,
+		unit_h, unit_h, unit_h_cell, c)
+
+let unit_th_view : ReprView(Tree, Bool) :=
+	cert_walk_th_repr_view(Unit, Unit, Eq, "vdc-unit-th-direct", stem_mode_ok, stem_mode_le,
+		t, t, qed,
+		unit_pruned, unit_pruned, unit_pruned_cell,
+		unit_imp, unit_imp, unit_imp_cell,
+		unit_h, unit_h, unit_h_cell)
+
+let unit_th_refines : RefinesType(
+		check_cert_th_with(Unit, stem_mode_ok, stem_mode_le, t, unit_pruned, unit_imp, unit_h),
+		check_cert_th_with(Unit, stem_mode_ok, stem_mode_le, t, unit_pruned, unit_imp, unit_h),
+		id_comb, tree_eq) :=
+	cert_walk_th_refines(Unit, Unit, Eq, stem_mode_ok, stem_mode_le,
+		t, t, qed,
+		unit_pruned, unit_pruned, unit_pruned_cell,
+		unit_imp, unit_imp, unit_imp_cell,
+		unit_h, unit_h, unit_h_cell)
+
+let tier0_unit_cert := Cert.new(t(0), [dep_seed], Unit, 45, eff_op(t, t))
+test unit_th_view.spec(tier0_unit_cert) = true
+test unit_th_view.value(tier0_unit_cert) = true
+test unit_th_view.spec(tier0_bad_dep) = false
+test unit_th_view.value(tier0_bad_dep) = false

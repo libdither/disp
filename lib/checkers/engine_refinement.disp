@@ -401,6 +401,62 @@ rec cert_walk_top_cell : {c : Tree, E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Ty
 			imp1, imp2, imp_cell, r1, r2, r_cell,
 			c, true, ROW_INTENSIONAL, empty1, empty2, empty_rel).fst
 
+/// Certificate-first opaque `fix` wrapper around `cert_walk_th_go_cell` so custom-theory instantiations stay O(1).
+rec cert_walk_th_cell_go : {c : Tree, E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	mode_ok : Tree -> Bool, mode_le : Tree -> Tree -> Bool,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	h1 : Tree -> HandlerOf(E1), h2 : Tree -> HandlerOf(E2),
+	h_cell : {row : Tree} -> HandlerCell(E1, E2, R, h1(row), h2(row))} ->
+	check_cert_th_with(E1, mode_ok, mode_le, empty1, p1, imp1, h1, c) =
+	   check_cert_th_with(E2, mode_ok, mode_le, empty2, p2, imp2, h2, c) :=
+	{c, E1, E2, R, mode_ok, mode_le, empty1, empty2, empty_rel, p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell} =>
+		cert_walk_th_go_cell(E1, E2, R, mode_ok, mode_le, empty1, empty2, empty_rel,
+			imp1, imp2, imp_cell,
+			engine_run_pf(E1, p1, h1), engine_run_pf(E2, p2, h2),
+			engine_run_pf_cell(E1, E2, R, p1, p2, p_cell, h1, h2, h_cell),
+			c, true, t, empty1, empty2, empty_rel).fst
+
+/// End-to-end theory-parametric certificate checker agreement for any mode policy `(mode_ok, mode_le)`.
+cert_walk_th_cell : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	mode_ok : Tree -> Bool, mode_le : Tree -> Tree -> Bool,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	h1 : Tree -> HandlerOf(E1), h2 : Tree -> HandlerOf(E2),
+	h_cell : {row : Tree} -> HandlerCell(E1, E2, R, h1(row), h2(row)),
+	c : Tree} ->
+	check_cert_th_with(E1, mode_ok, mode_le, empty1, p1, imp1, h1, c) =
+	   check_cert_th_with(E2, mode_ok, mode_le, empty2, p2, imp2, h2, c) :=
+	{E1, E2, R, mode_ok, mode_le, empty1, empty2, empty_rel, p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell, c} =>
+		cert_walk_th_cell_go(c, E1, E2, R, mode_ok, mode_le, empty1, empty2, empty_rel,
+			p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell)
+
+/// Verified `ReprView` exposing store-upgraded `check_cert_th_with` for any theory `(mode_ok, mode_le)`.
+cert_walk_th_repr_view : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	label : Tree, mode_ok : Tree -> Bool, mode_le : Tree -> Tree -> Bool,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	h1 : Tree -> HandlerOf(E1), h2 : Tree -> HandlerOf(E2),
+	h_cell : {row : Tree} -> HandlerCell(E1, E2, R, h1(row), h2(row))} ->
+	ReprView(Tree, Bool) :=>
+	ReprCell.observe_view(Tree, Tree, Bool, Bool, Bool,
+		label, Eq, Eq,
+		check_cert_th_with(E1, mode_ok, mode_le, empty1, p1, imp1, h1),
+		check_cert_th_with(E2, mode_ok, mode_le, empty2, p2, imp2, h2),
+		{c, _d, e} => seq(e, cert_walk_th_cell_go(c, E1, E2, R, mode_ok, mode_le, empty1, empty2, empty_rel,
+			p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell)),
+		{c} => c, {_c} => qed,
+		{b} => b, {b} => b, {_a, _b, e} => e)
+
 /// Certificate-first opaque `fix` wrapper around `cert_walk_go_cell` so concrete instantiations stay O(1).
 rec cert_walk_cell_go : {c : Tree, E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
 	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
@@ -482,4 +538,25 @@ cert_walk_refines : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
 			check_cert_with(E1, empty1, p1, imp1, h1),
 			check_cert_with(E2, empty2, p2, imp2, h2),
 			{c} => cert_walk_cell_go(c, E1, E2, R, empty1, empty2, empty_rel,
+				p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell))
+
+/// Identity-translator `RefinesType` certificate for any theory `(mode_ok, mode_le)` derived from `cert_walk_th_cell`.
+cert_walk_th_refines : {E1 : Type_0, E2 : Type_0, R : E1 -> E2 -> Type_0,
+	mode_ok : Tree -> Bool, mode_le : Tree -> Tree -> Bool,
+	empty1 : E1, empty2 : E2, empty_rel : R(empty1, empty2),
+	p1 : E1 -> Bool, p2 : E2 -> Bool,
+	p_cell : RelCell(E1, E2, Bool, Bool, R, Eq, p1, p2),
+	imp1 : Tree -> Tree -> E1 -> E1, imp2 : Tree -> Tree -> E2 -> E2,
+	imp_cell : {ty : Tree, val : Tree} -> RelCell(E1, E2, E1, E2, R, R, imp1(ty, val), imp2(ty, val)),
+	h1 : Tree -> HandlerOf(E1), h2 : Tree -> HandlerOf(E2),
+	h_cell : {row : Tree} -> HandlerCell(E1, E2, R, h1(row), h2(row))} ->
+	RefinesType(
+		check_cert_th_with(E1, mode_ok, mode_le, empty1, p1, imp1, h1),
+		check_cert_th_with(E2, mode_ok, mode_le, empty2, p2, imp2, h2),
+		id_comb, tree_eq) :=
+	{E1, E2, R, mode_ok, mode_le, empty1, empty2, empty_rel, p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell} =>
+		eq_to_refines_id(
+			check_cert_th_with(E1, mode_ok, mode_le, empty1, p1, imp1, h1),
+			check_cert_th_with(E2, mode_ok, mode_le, empty2, p2, imp2, h2),
+			{c} => cert_walk_th_cell_go(c, E1, E2, R, mode_ok, mode_le, empty1, empty2, empty_rel,
 				p1, p2, p_cell, imp1, imp2, imp_cell, h1, h2, h_cell))

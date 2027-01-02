@@ -1,0 +1,78 @@
+// Tests for `lib/checkers/trie_full_store.disp` (all 11 `TrieFull` store `RelCell`s + multi-op `cert_walk_th` refinement).
+open use "../surface.disp"
+open use "../../core/primitives.disp"
+open use "../../core/kernel.disp"
+open use "trie_memo_checker.disp"
+open use "trie_fast_ops.disp"
+open use "engine_refinement.disp"
+open use "trie_full_store.disp"
+open use "trie_full_handler.disp"
+
+let core_le : Tree -> Tree -> Bool := {dep, m} => row_subset(dep, m) == true
+let tf_view := trie_full_cert_view(5, env_key_hash5, core_mode_ok, core_le)
+
+// 1. Typed import + resolve_head + has_typed through substitution push (op 2 -> op 0)
+let dep1 := Cert.new(ROW_BASE, [], Unit, 42, eff_op((0, t), t))
+let cert_typed := Cert.new(ROW_BASE, [dep1], Unit, 43,
+	eff_op((2, (0, t(42))), eff_op((0, ((2, 0), t(Unit))), t)))
+let cert_typed_miss := Cert.new(ROW_BASE, [dep1], Unit, 43,
+	eff_op((2, (0, t(99))), eff_op((0, ((2, 0), t(Unit))), t)))
+
+test tf_view.spec(cert_typed) = true
+test tf_view.value(cert_typed) = true
+test tf_view.spec(cert_typed_miss) = false
+test tf_view.value(cert_typed_miss) = false
+
+// 2. Pred bucket push & hit/miss (op 3 -> op 5)
+let cert_pred_hit := Cert.new(ROW_BASE, [dep1], Unit, 44,
+	eff_op((3, (t(7), t(Nat))), eff_op((5, (t(7), t(Nat))), t)))
+let cert_pred_miss := Cert.new(ROW_BASE, [dep1], Unit, 44,
+	eff_op((3, (t(7), t(Nat))), eff_op((5, (t(8), t(Nat))), t)))
+
+test tf_view.spec(cert_pred_hit) = true
+test tf_view.value(cert_pred_hit) = true
+test tf_view.spec(cert_pred_miss) = false
+test tf_view.value(cert_pred_miss) = false
+
+// 3. Memo bucket push & hit/miss (op 4 -> op 6)
+let cert_memo_hit := Cert.new(ROW_BASE, [], Unit, 45,
+	eff_op((4, ((t(1), t(2)), 0)), eff_op((6, (t(1), t(2))), t)))
+let cert_memo_miss := Cert.new(ROW_BASE, [], Unit, 45,
+	eff_op((4, ((t(1), t(2)), 0)), eff_op((6, (t(1), t(3))), t)))
+
+test tf_view.spec(cert_memo_hit) = true
+test tf_view.value(cert_memo_hit) = true
+test tf_view.spec(cert_memo_miss) = false
+test tf_view.value(cert_memo_miss) = false
+
+// 4. Prune short-circuit (op 7 -> impossible op)
+let cert_pruned := Cert.new(ROW_BASE, [], Unit, 46,
+	eff_op((7, t), eff_op((99, t), t)))
+test tf_view.spec(cert_pruned) = true
+test tf_view.value(cert_pruned) = true
+
+// 5. Mixed chain exercising subst + pred + memo + seq + typed lookup together
+let cert_mixed := Cert.new(ROW_BASE, [dep1], Unit, 47,
+	eff_op((1, t),
+	eff_op((3, (t(5), t(Bool))),
+	eff_op((4, ((t(10), t(11)), 1)),
+	eff_op((2, (2, t(42))),
+	eff_op((0, ((2, 2), t(Unit))), t))))))
+test tf_view.spec(cert_mixed) = true
+test tf_view.value(cert_mixed) = true
+
+// 6. Custom stem-mode theory via `trie_full_cert_view` (mirroring power-kernel tier policy)
+let stem_ok : Tree -> Bool := {m} => is_stem(m) || core_mode_ok(m)
+let stem_le : Tree -> Tree -> Bool := {dep, m} =>
+	if (is_stem(m)) { core_le(dep, ROW_FULL) } else { core_le(dep, m) }
+let tf_stem_view := trie_full_cert_view(5, env_key_hash5, stem_ok, stem_le)
+
+let tier_ok_cert := Cert.new(t(0), [dep1], Unit, 48,
+	eff_op((3, (t(9), t(Nat))), eff_op((5, (t(9), t(Nat))), t)))
+let tier_bad_dep := Cert.new(t(0), [Cert.new(t(0), [], Unit, 42, eff_op((0, t), t))], Unit, 49,
+	eff_op((0, t), t))
+
+test tf_stem_view.spec(tier_ok_cert) = true
+test tf_stem_view.value(tier_ok_cert) = true
+test tf_stem_view.spec(tier_bad_dep) = false
+test tf_stem_view.value(tier_bad_dep) = false
