@@ -184,6 +184,9 @@ export interface AnimCurveLike<TLang = unknown> {
   dotPts: AnimPoint[]
   /// Temporary non-interactive merging dots when a curve shrinks in point count during a morph.
   mergingPts?: AnimPoint[]
+  /// Indices into `pts` for `dotPts` and `mergingPts` so removing a curve mid-merge fades the exact same dots.
+  dotVertexIndices?: number[]
+  mergingVertexIndices?: number[]
   rawPts: [number, number][]
   isKey: boolean
   score: number | null
@@ -284,13 +287,21 @@ export function buildCurveAnimTracks<TLang>(
   for (const sc of fromCurves) {
     if (!targetIds.has(sc.id) && sc.alpha > 0.02) {
       const n = sc.pts.length
+      const dotVertexIndices =
+        sc.dotVertexIndices && sc.dotVertexIndices.length > 0
+          ? sc.dotVertexIndices.filter(i => i >= 0 && i < n)
+          : Array.from({ length: Math.min(sc.dotPts.length, n) }, (_, i) => i)
+      const mergingVertexIndices =
+        sc.mergingVertexIndices && sc.mergingVertexIndices.length > 0
+          ? sc.mergingVertexIndices.filter(i => i >= 0 && i < n)
+          : []
       tracks.push({
         id: sc.id,
         lang: sc.lang,
         fromPts: sc.pts,
         toPts: sc.pts,
-        dotVertexIndices: Array.from({ length: Math.min(sc.dotPts.length, n) }, (_, i) => i),
-        mergingVertexIndices: [],
+        dotVertexIndices,
+        mergingVertexIndices,
         rawPts: sc.rawPts,
         fromAlpha: sc.alpha,
         toAlpha: 0,
@@ -415,6 +426,9 @@ export function evalCurveAnimTracks<TLang>(
       pts,
       dotPts,
       ...(mergingPts ? { mergingPts } : {}),
+      ...(tr.mergingVertexIndices.length > 0
+        ? { dotVertexIndices: tr.dotVertexIndices, mergingVertexIndices: tr.mergingVertexIndices }
+        : {}),
       rawPts: tr.rawPts,
       isKey: tr.isKey,
       score: tr.score,

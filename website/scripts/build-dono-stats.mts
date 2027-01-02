@@ -35,11 +35,17 @@ const XMR_SCAN_PRIMARY =
   '4AdZ6xFa89H6Lk5TNQTCawVAMk9T6rYtzZxxt5fFD3k6H75DZoGZiZHXad4PQRNihs7jpfneJV6uw1X4sBcb9WrnGmaJAVj'
 const XMR_VIEW_KEY = 'e6cf097d491f78f5a8443436c43b54985a0c5a0702e683f2515a57ff29942306' // view-only; published for transparency
 const XMR_BIRTH_HEIGHT = 3_713_800 // address created 2026-07-10; never scan earlier
+const XMR_REORG_MARGIN = 60 // ~2h (6x Monero's 10-block confirmation finality)
 const XMR_NODES = [
-  'https://xmr-node.cakewallet.com:18081',
   'https://node.sethforprivacy.com',
-  'https://node.moneroworld.com:18089'
+  'https://xmr-node.cakewallet.com:18081'
 ]
+const XMR_CREATE_TIMEOUT_MS = 30_000
+const XMR_SYNC_TIMEOUT_MS = (() => {
+  const raw = Number(process.env.XMR_SYNC_TIMEOUT_MS)
+  return Number.isFinite(raw) && raw >= 5_000 ? raw : 90_000
+})()
+const XMR_STOP_GRACE_MS = 25_000
 const GH_LOGIN = 'zyansheep'
 const ATOMIC = 1e12
 const OUT = fileURLToPath(new URL('../src/lib/dono-stats.json', import.meta.url))
@@ -78,10 +84,15 @@ const deadline = <T>(p: Promise<T>, ms: number, what: string): Promise<T> =>
   Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`${what} timed out after ${ms}ms`)), ms).unref())])
 
 async function scanXmr(): Promise<Stats['xmr']> {
-  const startFrom = Math.max(XMR_BIRTH_HEIGHT, (prev?.xmr.scannedToHeight ?? 0) - 720)
+  const prevHeight = prev?.xmr.scannedToHeight ?? 0
+  const startFrom = Math.max(XMR_BIRTH_HEIGHT, prevHeight - XMR_REORG_MARGIN)
   let lastErr: unknown
   for (const uri of XMR_NODES) {
+    const host = new URL(uri).host
+    const t0 = Date.now()
     let wallet: Awaited<ReturnType<typeof moneroTs.createWalletFull>> | undefined
+    let stopTimer: ReturnType<typeof setTimeout> | undefined
+    let stoppedEarly = false
     try {
       wallet = await deadline(
         moneroTs.createWalletFull({
@@ -91,16 +102,29 @@ async function scanXmr(): Promise<Stats['xmr']> {
           restoreHeight: startFrom,
           server: { uri }
         }),
-        60_000,
-        `wallet create via ${uri}`
+        XMR_CREATE_TIMEOUT_MS,
+        `wallet create via ${host}`
       )
       // the reconstruction proof: this wallet's subaddress (0,1) must BE the
       // published donation address, or scans would silently count nothing
       const derived = await wallet.getAddress(0, 1)
       if (derived !== XMR_DONATION_ADDRESS)
         throw new Error(`scan wallet does not derive the donation subaddress at (0,1): ${derived}`)
-      await deadline(wallet.sync(), 240_000, `sync via ${uri}`)
-      const tip = await wallet.getHeight()
+      const daemonTip = await deadline(wallet.getDaemonHeight(), 15_000, `daemon height via ${host}`)
+      // Request a graceful stop at XMR_SYNC_TIMEOUT_MS so partial block progress is preserved
+      // instead of discarded; keep a hard deadline XMR_STOP_GRACE_MS later if the RPC socket wedges.
+      stopTimer = setTimeout(() => {
+        stoppedEarly = true
+        void wallet?.stopSyncing().catch(() => {})
+      }, XMR_SYNC_TIMEOUT_MS)
+      stopTimer.unref()
+      await deadline(wallet.sync(), XMR_SYNC_TIMEOUT_MS + XMR_STOP_GRACE_MS, `sync via ${host}`)
+      clearTimeout(stopTimer)
+      stopTimer = undefined
+      const reached = await wallet.getHeight()
+      if (stoppedEarly && reached <= prevHeight) {
+        throw new Error(`sync via ${host} made no progress past ${prevHeight} within ${XMR_SYNC_TIMEOUT_MS}ms`)
+      }
       const transfers = (await wallet.getIncomingTransfers({ txQuery: { isConfirmed: true } })).filter(
         (tr) => tr.getAddress() === XMR_DONATION_ADDRESS
       )
@@ -111,20 +135,37 @@ async function scanXmr(): Promise<Stats['xmr']> {
         const blockTs = tx.getBlock()?.getTimestamp()
         const ts = blockTs
           ? new Date(Number(blockTs) * 1000).toISOString()
-          : new Date(now.getTime() - (tip - height) * 120_000).toISOString()
+          : new Date(now.getTime() - Math.max(0, daemonTip - height) * 120_000).toISOString()
         const hash = tx.getHash()
         const xmr = Number(tr.getAmount()) / ATOMIC
         const seen = merged.get(hash)
         // one tx can carry several outputs for us: sum them under the hash
         merged.set(hash, seen && seen.height === height ? { ...seen, xmr: seen.xmr + xmr } : { hash, xmr, ts, height })
       }
-      await wallet.close()
+      await deadline(wallet.close(), 5_000, 'wallet close').catch(() => {})
       const txs = [...merged.values()].sort((a, b) => a.height - b.height)
-      return { ok: true, scannedToHeight: tip, txs, note: `scanned to ${tip} via ${new URL(uri).host}` }
+      const secs = ((Date.now() - t0) / 1000).toFixed(1)
+      const caughtUp = !stoppedEarly || reached >= daemonTip - 5
+      console.log(
+        `dono-stats: xmr ${caughtUp ? 'synced' : 'checkpointed'} ${startFrom} -> ${reached}/${daemonTip} via ${host} in ${secs}s`
+      )
+      return {
+        ok: true,
+        scannedToHeight: Math.max(prevHeight, reached),
+        txs,
+        note: caughtUp
+          ? `scanned to ${reached} via ${host}`
+          : `scanned to ${reached}/${daemonTip} via ${host} (incremental checkpoint)`
+      }
     } catch (e) {
+      if (stopTimer) clearTimeout(stopTimer)
       lastErr = e
+      const secs = ((Date.now() - t0) / 1000).toFixed(1)
+      console.warn(`dono-stats: xmr node ${host} failed after ${secs}s:`, e instanceof Error ? e.message : e)
+      // monero-ts shares one WebWorker across wallets; terminate it on failure/timeout so an
+      // abandoned sync() cannot deadlock subsequent fallback nodes.
       try {
-        if (wallet) await deadline(wallet.close(), 10_000, 'wallet close')
+        await deadline(moneroTs.shutdown(), 5_000, 'worker shutdown')
       } catch {}
     }
   }
