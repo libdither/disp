@@ -1,0 +1,52 @@
+{
+  "case_id": "spectralnorm:bend2:bend2_cuda:opt:tuned:gpu",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "bend2",
+  "backend": "bend2_cuda",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "spectralnorm",
+  "source_sha256": "6d9a5038fb388cd3e2c94bb742db2987b7b349cf10235a7c202e9d3802ebbb41",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.999,
+  "confidence": 0.998,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 28,
+      "summary": "At N=46342 and i=j=46341, the triangular product 4295022903 wraps in U32. The resulting denominator is 101949 instead of 4295069245."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 29,
+      "summary": "At N=55608, i=37074 and j=55607 give an exact denominator of 2^32. The increment yields zero, so reciprocal divides by zero."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 121,
+      "summary": "F.show rounds the binary64 product by 10^9, adds 0.5 and takes the floor. This can double-round near decimal half steps and does not implement ties-to-even formatting. No failing task size was established for formatting alone."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "U32.read accepts decimal digits only. A supplied \" 1 \" or \"+1\" silently selects 100, while the oracle parses 1. Values above U32 also select the default."
+    }
+  ],
+  "rationale": "Row forks inside the GPU-marked power call preserve ascending column order and ordered output, with separate software multiplication and addition. The ten paired applications, transpose index and final dots match the oracle for representable denominators, including N=1. The 48-bit reciprocal intermediates do not protect the earlier U32 product."
+}

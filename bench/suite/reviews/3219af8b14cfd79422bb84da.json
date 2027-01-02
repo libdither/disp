@@ -1,0 +1,46 @@
+{
+  "case_id": "mandelbrot:bend2:bend2_par:opt:tuned:par",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "bend2",
+  "backend": "bend2_par",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "par",
+  "task": "mandelbrot",
+  "source_sha256": "d2952124e1003a250b77804279155c5fa759ec369e5c528f5b2f6c1fe4fb6b4e",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.17,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 140,
+      "summary": "For N = 0 (outside spec N >= 1), F.div(F.integer(2), F.integer(0)) divides by zero in Real.bend without trapping, producing a bogus finite Real (though total = 0 emits 0 body bytes)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 139,
+      "summary": "total = (n * bpr : U32) overflows 32-bit U32 for N >= 185364 (impractical ~4 GB PBM); additionally, Real.bend multiply (invoked via F.mul at lines 20-21 and 34-35) computes (e + f - 1024 : U32) without underflow/subnormal/Inf/NaN checks (unreachable on valid Mandelbrot coordinates)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 144,
+      "summary": "Opens Linux-specific '/dev/stdout' in append mode after IO.print (line 143) to emit raw PBM bytes, relying on IO.print flushing stdout first."
+    }
+  ],
+  "rationale": "Software IEEE-754 binary64 via Real.bend avoids any FMA contraction, the strict main-cardioid and period-2-bulb interior fast path is mathematically exact, and 256-way pure parallel byte chunking flattens into exact MSB-first PBM bytes with an honest par badge. Minor risks are Real.bend's unchecked divide-by-zero at out-of-spec N=0 and lack of subnormal/underflow guards, 32-bit total-byte overflow at N >= 185364, and Linux-specific /dev/stdout reopening."
+}

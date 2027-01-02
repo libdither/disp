@@ -2839,6 +2839,48 @@ class TestStage0SwarmInfra(unittest.TestCase):
         self.assertEqual(mp["nTasks"], 2)
         self.assertAlmostEqual(mp["geomeanRatio"], math.sqrt(20.0 * 25.0), places=2)
 
+    def test_opt_in_and_requires_gpu_backends_and_cuda_strace(self) -> None:
+        all_langs = schema.load_all_langs()
+        b_lang = all_langs["bend2"]
+        self.assertFalse(b_lang.backends["bend2"].opt_in)
+        self.assertTrue(b_lang.backends["bend2_par"].opt_in)
+        self.assertFalse(b_lang.backends["bend2_par"].requires_gpu)
+        self.assertTrue(b_lang.backends["bend2_cuda"].opt_in)
+        self.assertTrue(b_lang.backends["bend2_cuda"].requires_gpu)
+
+        c_lang = all_langs["c"]
+        self.assertTrue(c_lang.backends["nvcc"].opt_in)
+        self.assertTrue(c_lang.backends["nvcc"].requires_gpu)
+
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "main.bend"
+            p.write_text("import Base\n")
+            strict_im = schema.ImplSpec("bend2", "helloworld", "strict-algo", Path(td), p, [p])
+            par_im = schema.ImplSpec("bend2", "binarytrees", "tuned", Path(td), p, [p], variant="par", badges=["par"], backends=["bend2_par"])
+            gpu_im = schema.ImplSpec("bend2", "mandelbrot", "tuned", Path(td), p, [p], variant="gpu", badges=["gpu"], backends=["bend2_cuda"])
+            self.assertTrue(schema.backend_matches_impl(b_lang.backends["bend2"], strict_im))
+            self.assertFalse(schema.backend_matches_impl(b_lang.backends["bend2_par"], strict_im))
+            self.assertFalse(schema.backend_matches_impl(b_lang.backends["bend2_cuda"], strict_im))
+            self.assertTrue(schema.backend_matches_impl(b_lang.backends["bend2_par"], par_im))
+            self.assertFalse(schema.backend_matches_impl(b_lang.backends["bend2"], par_im))
+            self.assertTrue(schema.backend_matches_impl(b_lang.backends["bend2_cuda"], gpu_im))
+            self.assertTrue(runner._has_parallel_badge(par_im))
+            self.assertTrue(runner._has_parallel_badge(gpu_im))
+
+        with unittest.mock.patch.object(schema, "has_cuda_gpu", return_value=False):
+            self.assertIsNone(schema.probe_backend(c_lang, c_lang.backends["nvcc"]))
+            self.assertIsNone(schema.probe_backend(b_lang, b_lang.backends["bend2_cuda"]))
+
+        # CUDA driver MPS control socket probe is allowed; external sockets remain forbidden.
+        cuda_trace = (
+            '1234 execve("./bin", ["./bin", "7"], 0x7fff) = 0\n'
+            '[pid 1235] socket(AF_UNIX, SOCK_SEQPACKET|SOCK_CLOEXEC, 0) = 8\n'
+            '[pid 1235] connect(8, {sa_family=AF_UNIX, sun_path="/tmp/nvidia-mps/control"}, 26) = -1 ENOENT\n'
+        )
+        c_cnt, c_viols = verify.analyze_strace_log(cuda_trace)
+        self.assertEqual(c_cnt, 1)
+        self.assertEqual(c_viols, [])
+
 
 if __name__ == "__main__":
     unittest.main()

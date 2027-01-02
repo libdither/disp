@@ -1,0 +1,46 @@
+{
+  "case_id": "mandelbrot:c:nvcc:opt:tuned:gpu",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "backend": "nvcc",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "mandelbrot",
+  "source_sha256": "09bf0251db47235e00b04b7469e54a2758e976806ad2e18ad2b052a5b9402412",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.04,
+  "confidence": 0.94,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.015,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.025,
+    "edge_cases": 0.025,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 59,
+      "summary": "Caps N <= 100000 and rejects whitespace-only argv[1] with exit code 1 (oracle defaults whitespace-only to 200)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 38,
+      "summary": "Exact binary64 non-FMA parity relies on the nvcc opt profile passing --fmad=false (present in langs/c/lang.toml) rather than explicit __dmul_rn/__dadd_rn intrinsics in source."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 70,
+      "summary": "BENCH_ITERS casts long parsed to int without checking parsed <= INT_MAX."
+    }
+  ],
+  "rationale": "Exact 50-iteration IEEE-754 binary64 escape loop (50 updates plus final magnitude check matching the oracle's 50 checks on z1..z50) with MSB-first byte packing, zero-padded trailing bits, race-free per-byte GPU threads, checked CUDA calls and fwrite, and an honest gpu badge under nvcc --fmad=false."
+}

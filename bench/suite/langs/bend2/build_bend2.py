@@ -8,7 +8,7 @@ import subprocess
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("profile", choices=["check", "dev", "opt", "verified"])
+    parser.add_argument("profile", choices=["check", "dev", "opt", "verified", "cuda"])
     parser.add_argument("build", type=Path)
     parser.add_argument("entry", type=Path)
     parser.add_argument("output", type=Path)
@@ -19,6 +19,8 @@ def main():
     bend = ["bend", args.entry.resolve()]
     if args.profile == "check":
         return subprocess.call([*bend, "--check-only"])
+    if args.profile == "cuda":
+        return subprocess.call([*bend, "-o", args.output.resolve()])
     if args.profile == "verified":
         os.environ["BENDTT"] = shutil.which("bendtt") or "bendtt"
         result = subprocess.call([*bend, "--verdict"])

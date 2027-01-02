@@ -1,0 +1,7 @@
+entry = "main.bend"
+sources = ["main.bend"]
+tracks = ["tuned"]
+badges = ["par"]
+variant = "par"
+backends = ["bend2_par"]
+profiles = ["opt"]

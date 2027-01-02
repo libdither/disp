@@ -1,0 +1,52 @@
+{
+  "case_id": "spectralnorm:c:nvcc:opt:tuned:gpu",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "backend": "nvcc",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "spectralnorm",
+  "source_sha256": "dd1aa961a7c97f1af7ee1f5b6f8bd68b27536a9c82029984a3fd90ce679ba3f7",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.43,
+  "confidence": 0.97,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.4,
+    "edge_cases": 0.38,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 61,
+      "summary": "A positive strtol result is narrowed to int without checking INT_MAX or ERANGE. On the LP64 targets BENCH_ITERS=4294967296 narrows to zero, skipping all iterations. At N=1 the unchanged answer prints as 0.000000000 instead of 1.000000000."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 50,
+      "summary": "The end-pointer check rejects \"1 \" although the oracle reads 1. The explicit upper limit of 1000000 also narrows the stated input domain."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 91,
+      "summary": "The host dot products use contractible multiply-add expressions. The nvcc profile disables device FMA but does not explicitly disable host contraction. On an FMA-enabled host the last bits could differ, with no demonstrated nine-digit mismatch."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 87,
+      "summary": "One launch-status check follows all 40 launches. Individual launch errors are not checked at their call sites, so attribution is weak. The subsequent device synchronization is checked."
+    }
+  ],
+  "rationale": "The size cap keeps the signed index sum and unsigned triangular product in range. Ordered kernels implement ten pairs of A and transpose applications with independent rows, device FMA disabled and a checked barrier before host reads. The remaining risks are the wrapper and host floating-point policy."
+}

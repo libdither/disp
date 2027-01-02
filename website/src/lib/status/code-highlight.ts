@@ -79,7 +79,7 @@ const LANG_C: LangSpec = {
   hashDirective: true,
   charOrLifetime: 'char',
   keywords: wordSet(
-    'alignas alignof auto break case catch class concept const consteval constexpr constinit continue co_await co_return co_yield decltype default delete do else enum explicit export extern final for friend goto if inline mutable namespace new noexcept operator override private protected public register requires restrict return sizeof static static_assert static_cast dynamic_cast reinterpret_cast const_cast struct switch template typename typedef typeid union unsigned using virtual volatile while',
+    'alignas alignof auto break case catch class concept const consteval constexpr constinit continue co_await co_return co_yield decltype default delete do else enum explicit export extern final for friend goto if inline mutable namespace new noexcept operator override private protected public register requires restrict return sizeof static static_assert static_cast dynamic_cast reinterpret_cast const_cast struct switch template typename typedef typeid union unsigned using virtual volatile while __global__ __device__ __host__ __shared__ __constant__ __forceinline__ __launch_bounds__ blockIdx blockDim threadIdx gridDim',
   ),
   types: wordSet(
     'void bool char short int long float double signed unsigned size_t ssize_t ptrdiff_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t intptr_t uintptr_t FILE std string vector array span map unordered_map',
@@ -516,6 +516,7 @@ const EXT_MAP: Record<string, LangSpec> = {
   '.erl': LANG_ERLANG,
   '.bend': LANG_BEND,
   '.chpl': LANG_C,
+  '.cu': LANG_C,
 }
 
 const SYNTAX_VIEW_MAP: Partial<Record<SyntaxViewId, LangSpec>> = {

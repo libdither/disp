@@ -4679,6 +4679,13 @@
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
+    "binarytrees:bend2:bend2_par:opt:tuned:par": {
+      "assurance": 69.5,
+      "lo": 56.7,
+      "hi": 82.4,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "binarytrees:blood:blood:dev:strict-algo": {
       "assurance": 63.2,
       "lo": 59.4,
@@ -8544,9 +8551,9 @@
       "is_formal_proof": false
     },
     "fannkuchredux:bend2:bend2:opt:tuned:fast": {
-      "assurance": 69.5,
-      "lo": 55.9,
-      "hi": 83.0,
+      "assurance": 68.7,
+      "lo": 56.5,
+      "hi": 80.9,
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
@@ -8563,6 +8570,20 @@
       "hi": 82.3,
       "evidence_class": "formal-proof",
       "is_formal_proof": true
+    },
+    "fannkuchredux:bend2:bend2_cuda:opt:tuned:gpu": {
+      "assurance": 68.4,
+      "lo": 56.3,
+      "hi": 80.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:bend2:bend2_par:opt:tuned:par": {
+      "assurance": 68.7,
+      "lo": 56.5,
+      "hi": 80.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
     },
     "fannkuchredux:blood:blood:dev:strict-algo": {
       "assurance": 63.4,
@@ -8772,6 +8793,13 @@
       "lo": 29.6,
       "hi": 39.6,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "fannkuchredux:c:nvcc:opt:tuned:gpu": {
+      "assurance": 46.7,
+      "lo": 39.6,
+      "hi": 53.9,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "fannkuchredux:c:tcc:dev:idiomatic-safe": {
@@ -17727,6 +17755,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "mandelbrot:bend2:bend2_cuda:opt:tuned:gpu": {
+      "assurance": 69.1,
+      "lo": 55.2,
+      "hi": 83.1,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "mandelbrot:bend2:bend2_par:opt:tuned:par": {
+      "assurance": 69.4,
+      "lo": 55.4,
+      "hi": 83.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "mandelbrot:blood:blood:dev:strict-algo": {
       "assurance": 63.5,
       "lo": 59.9,
@@ -17914,6 +17956,13 @@
       "lo": 29.6,
       "hi": 39.6,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "mandelbrot:c:nvcc:opt:tuned:gpu": {
+      "assurance": 46.0,
+      "lo": 38.3,
+      "hi": 53.7,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "mandelbrot:c:tcc:dev:idiomatic-safe": {
@@ -19645,6 +19694,20 @@
       "evidence_class": "formal-proof",
       "is_formal_proof": true
     },
+    "merkletrees:bend2:bend2_cuda:opt:tuned:gpu": {
+      "assurance": 69.3,
+      "lo": 56.2,
+      "hi": 82.5,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "merkletrees:bend2:bend2_par:opt:tuned:par": {
+      "assurance": 69.6,
+      "lo": 56.4,
+      "hi": 82.9,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "merkletrees:blood:blood:dev:strict-algo": {
       "assurance": 63.2,
       "lo": 59.6,
@@ -19720,6 +19783,13 @@
       "lo": 29.6,
       "hi": 39.6,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "merkletrees:c:nvcc:opt:tuned:gpu": {
+      "assurance": 46.3,
+      "lo": 39.4,
+      "hi": 53.1,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "merkletrees:c:tcc:dev:strict-algo": {
@@ -27548,6 +27618,20 @@
       "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
+    "spectralnorm:bend2:bend2_cuda:opt:tuned:gpu": {
+      "assurance": 68.0,
+      "lo": 55.6,
+      "hi": 80.3,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
+    "spectralnorm:bend2:bend2_par:opt:tuned:par": {
+      "assurance": 68.3,
+      "lo": 55.8,
+      "hi": 80.7,
+      "evidence_class": "ai-audited",
+      "is_formal_proof": false
+    },
     "spectralnorm:blood:blood:dev:strict-algo": {
       "assurance": 62.7,
       "lo": 57.8,
@@ -27707,6 +27791,13 @@
       "lo": 29.6,
       "hi": 39.6,
       "evidence_class": "oracle-verified",
+      "is_formal_proof": false
+    },
+    "spectralnorm:c:nvcc:opt:tuned:gpu": {
+      "assurance": 45.3,
+      "lo": 38.2,
+      "hi": 52.4,
+      "evidence_class": "ai-audited",
       "is_formal_proof": false
     },
     "spectralnorm:c:tcc:dev:strict-algo": {
@@ -29859,6 +29950,6 @@
       "is_formal_proof": false
     }
   },
-  "n_cells_scored": 3609,
-  "n_ai_reviewed_cells": 2937
+  "n_cells_scored": 3622,
+  "n_ai_reviewed_cells": 2950
 }

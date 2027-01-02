@@ -136,7 +136,7 @@ def check_jit_harnesses(
         for bid, bspec in sorted(lang.backends.items()):
             if backends_filter and bid not in backends_filter:
                 continue
-            if impl.backends and bid not in impl.backends:
+            if not schema.backend_matches_impl(bspec, impl):
                 continue
             if schema.probe_backend(lang, bspec) is None:
                 continue
@@ -332,7 +332,7 @@ def tier6_negative_mutation(
         if impl.track != "verified" or not impl.negative_mutation:
             continue
         for bid, backend in specs[impl.lang].backends.items():
-            if (backends and bid not in backends) or (impl.backends and bid not in impl.backends):
+            if (backends and bid not in backends) or not schema.backend_matches_impl(backend, impl):
                 continue
             cid = schema.make_cell_id(impl.task, impl.lang, bid, impl.negative_mutation.profile, impl.track, impl.variant)
             try:

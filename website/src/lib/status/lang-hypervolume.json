@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-01T23:35:13.919Z",
+  "generatedAt": "2027-01-02T00:31:04.344Z",
   "metric": {
     "name": "Fixed-Box Dominated Hypervolume",
     "symbol": "HV_d^(1/d)",
@@ -165,7 +165,7 @@
       "dims": 3,
       "axes": "Wall Time × Peak RSS × Gzipped Code Size (same hardware)",
       "plain": "10 CPU & memory algorithms run locally through bench/suite (bench workload, 40 languages, paired against GCC -O2 on baremetal-x86_64).",
-      "source": "Local bench/suite (40 languages · bench · 66,689 suite trials)",
+      "source": "Local bench/suite (40 languages · bench · 66,965 suite trials)",
       "sourceUrl": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -275,7 +275,7 @@
           "variant": "Crystal (LLVM) · compact (tuned)"
         }
       ],
-      "variantCount": 240,
+      "variantCount": 241,
       "langCount": 40
     },
     {
@@ -328,7 +328,7 @@
           "variant": "Crystal (LLVM) · compact (tuned)"
         }
       ],
-      "variantCount": 225,
+      "variantCount": 226,
       "langCount": 40
     },
     {
@@ -487,7 +487,7 @@
           "variant": "Crystal (LLVM) · compact (tuned)"
         }
       ],
-      "variantCount": 204,
+      "variantCount": 205,
       "langCount": 40
     },
     {
@@ -752,7 +752,7 @@
           "variant": "Crystal (LLVM) · compact (tuned)"
         }
       ],
-      "variantCount": 228,
+      "variantCount": 229,
       "langCount": 40
     },
     {
@@ -966,7 +966,7 @@
           "variant": "Omega 0.1.0 (Direct Native + sMLTT + PCC) · verified (verified)"
         }
       ],
-      "variantCount": 135,
+      "variantCount": 136,
       "langCount": 40
     },
     {
@@ -1353,17 +1353,17 @@
   "suiteMeta": {
     "primaryMachine": "baremetal-x86_64",
     "workload": "bench",
-    "totalTrials": 66689,
+    "totalTrials": 66965,
     "nMachines": 2,
     "noiseVerdict": "CLEAN",
-    "recordedAt": "2027-01-01T23:28:23Z",
+    "recordedAt": "2027-01-02T00:19:54Z",
     "localLangCount": 40
   },
   "assuranceMeta": {
     "modelVersion": "v1",
     "calibrationPresent": true,
-    "nCellsScored": 3609,
-    "nAiReviewedCells": 2937,
+    "nCellsScored": 3622,
+    "nAiReviewedCells": 2950,
     "calibration": {
       "nCases": 50,
       "panelBrierCal": 0.0147,
@@ -1398,7 +1398,7 @@
     },
     {
       "domain": "Numeric, Dynamic, Startup & Locality (D1/D3/D4/D6)",
-      "name": "Local bench/suite (40 languages, 66,689 trials)",
+      "name": "Local bench/suite (40 languages, 66,965 trials)",
       "url": "https://github.com/libdither/disp/blob/main/bench/suite/README.md"
     },
     {
@@ -22619,23 +22619,23 @@
         ]
       ],
       "execDomsCount": 4,
-      "execHv": 55.5,
-      "execSafeHv": 55.5,
+      "execHv": 58,
+      "execSafeHv": 58,
       "univHv": null,
       "univSafeHv": null,
       "qualities": {
         "balance": {
-          "score": 55.5,
-          "rawValue": 55.5,
-          "headline": "55.5",
+          "score": 58,
+          "rawValue": 58,
+          "headline": "58.0",
           "subline": "4/5 suites",
           "tasksCount": 4,
           "lowerBetter": false
         },
         "speed": {
-          "score": 44.3,
-          "rawValue": 13.01,
-          "headline": "13.0×",
+          "score": 59.7,
+          "rawValue": 6.39,
+          "headline": "6.39×",
           "subline": "14 local tasks",
           "tasksCount": 14,
           "lowerBetter": true
@@ -22652,7 +22652,7 @@
           "score": 23.8,
           "rawValue": 1665,
           "headline": "1665 B",
-          "subline": "fastest: 1783 B",
+          "subline": "fastest: 1981 B",
           "tasksCount": 10,
           "lowerBetter": true
         },
@@ -22697,36 +22697,44 @@
         }
       },
       "d1": {
-        "hv": 29.1,
-        "hv1pt": 28.9,
-        "subs": 46,
-        "fastestSpeed": 21.68,
+        "hv": 35.7,
+        "hv1pt": 34.8,
+        "subs": 50,
+        "fastestSpeed": 9.14,
         "compactGz": 1665,
-        "fastestGz": 1783,
+        "fastestGz": 1981,
         "leanestMemMb": 4.8,
-        "geoMemMb": 4.8,
+        "geoMemMb": 5.3,
         "frontierSS": [
           [
             1665,
-            32.89
+            31.09
           ],
           [
-            1689,
-            24.96
+            1731,
+            15.95
           ],
           [
-            1763,
-            21.74
+            1901,
+            10.08
           ],
           [
-            1783,
-            21.68
+            1958,
+            9.16
+          ],
+          [
+            1981,
+            9.14
           ]
         ],
         "frontierSM": [
           [
             4.8,
-            21.68
+            22.42
+          ],
+          [
+            5.3,
+            9.14
           ]
         ],
         "frontierPS": [
@@ -22735,51 +22743,55 @@
             51.2
           ],
           [
-            1676,
-            51.9
+            1731,
+            56.7
           ],
           [
-            1689,
-            52.3
+            1931,
+            62
           ],
           [
-            1716,
-            53
+            1958,
+            62.3
           ],
           [
-            1740,
-            53.4
+            1981,
+            62.4
           ]
         ],
         "frontierPA": [
           [
-            69,
-            53.4
+            68.6,
+            62.4
           ],
           [
-            69.6,
-            53.2
+            69.2,
+            62.2
           ],
           [
-            70.9,
-            52.1
+            69.9,
+            61.7
           ],
           [
-            71,
-            51.3
+            70.5,
+            60.9
+          ],
+          [
+            71.2,
+            56.3
           ]
         ],
-        "bestPerf": 53.4
+        "bestPerf": 62.4
       },
       "d2": null,
       "d3": {
-        "hv": 81.2,
+        "hv": 84.8,
         "tasksCovered": 4,
         "unsafePresent": false,
         "geoMemMb": 3.1
       },
       "d3Safe": {
-        "hv": 81.2,
+        "hv": 84.8,
         "tasksCovered": 4,
         "unsafePresent": false,
         "geoMemMb": 3.1
@@ -22817,19 +22829,19 @@
       "tasks": {
         "d1:binarytrees": {
           "benchmarkId": "d1:binarytrees",
-          "hv": 78.5,
-          "primaryVal": 0.0022,
-          "primaryDisplay": "2.16 ms",
-          "secondaryDisplay": "1.30× · 1.6 MB · 650 B",
-          "speedRatio": 1.3,
+          "hv": 79.2,
+          "primaryVal": 0.0019,
+          "primaryDisplay": "1.92 ms",
+          "secondaryDisplay": "1.16× · 1.6 MB · 650 B",
+          "speedRatio": 1.16,
           "memMb": 1.6,
           "gzBytes": 650,
-          "compileMs": 1957.7,
-          "variant": "Bend 2.0.41 (BendRT / Clang) · fast (tuned)",
+          "compileMs": 1922.1,
+          "variant": "bend2 · fast (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
+            "label": "bend2 · tuned",
             "cellId": "binarytrees:bend2:bend2:opt:tuned:fast",
             "sourceFile": "bench/suite/impls/bend2/binarytrees/tuned/fast/main.bend"
           },
@@ -22837,21 +22849,21 @@
         },
         "d1:fannkuchredux": {
           "benchmarkId": "d1:fannkuchredux",
-          "hv": 0,
-          "primaryVal": 0.3877,
-          "primaryDisplay": "388 ms",
-          "secondaryDisplay": "134.1× · 1.6 MB · 927 B",
-          "speedRatio": 134.05,
-          "memMb": 1.6,
-          "gzBytes": 927,
-          "compileMs": 2110.8,
-          "variant": "Bend 2.0.41 (BendRT / Clang) · fast (tuned)",
+          "hv": 58.3,
+          "primaryVal": 0.004,
+          "primaryDisplay": "4.04 ms",
+          "secondaryDisplay": "1.40× · 1.7 MB · 2078 B",
+          "speedRatio": 1.4,
+          "memMb": 1.7,
+          "gzBytes": 2078,
+          "compileMs": 2837,
+          "variant": "bend2_par · par (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
-            "cellId": "fannkuchredux:bend2:bend2:opt:tuned:fast",
-            "sourceFile": "bench/suite/impls/bend2/fannkuchredux/tuned/fast/main.bend"
+            "label": "bend2_par · tuned",
+            "cellId": "fannkuchredux:bend2:bend2_par:opt:tuned:par",
+            "sourceFile": "bench/suite/impls/bend2/fannkuchredux/tuned/par/main.bend"
           },
           "compactGzBytes": 814
         },
@@ -22897,21 +22909,21 @@
         },
         "d1:mandelbrot": {
           "benchmarkId": "d1:mandelbrot",
-          "hv": 17.8,
-          "primaryVal": 0.0967,
-          "primaryDisplay": "96.7 ms",
-          "secondaryDisplay": "49.6× · 1.8 MB · 3474 B",
-          "speedRatio": 49.57,
-          "memMb": 1.8,
-          "gzBytes": 3474,
-          "compileMs": 1986.7,
-          "variant": "Bend 2.0.41 (BendRT / Clang) · fast (tuned)",
+          "hv": 18.9,
+          "primaryVal": 0.0121,
+          "primaryDisplay": "12.1 ms",
+          "secondaryDisplay": "6.21× · 2.5 MB · 3974 B",
+          "speedRatio": 6.21,
+          "memMb": 2.5,
+          "gzBytes": 3974,
+          "compileMs": 2802.1,
+          "variant": "bend2_par · par (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
-            "cellId": "mandelbrot:bend2:bend2:opt:tuned:fast",
-            "sourceFile": "bench/suite/impls/bend2/mandelbrot/tuned/fast/main.bend"
+            "label": "bend2_par · tuned",
+            "cellId": "mandelbrot:bend2:bend2_par:opt:tuned:par",
+            "sourceFile": "bench/suite/impls/bend2/mandelbrot/tuned/par/main.bend"
           },
           "compactGzBytes": 3257
         },
@@ -22997,21 +23009,21 @@
         },
         "d1:spectralnorm": {
           "benchmarkId": "d1:spectralnorm",
-          "hv": 15,
-          "primaryVal": 0.3574,
-          "primaryDisplay": "357 ms",
-          "secondaryDisplay": "69.9× · 1.6 MB · 3401 B",
-          "speedRatio": 69.88,
-          "memMb": 1.6,
-          "gzBytes": 3401,
-          "compileMs": 2395.1,
-          "variant": "Bend 2.0.41 (BendRT / Clang) · fast (tuned)",
+          "hv": 20.6,
+          "primaryVal": 0.0545,
+          "primaryDisplay": "54.5 ms",
+          "secondaryDisplay": "10.6× · 3.3 MB · 3801 B",
+          "speedRatio": 10.65,
+          "memMb": 3.3,
+          "gzBytes": 3801,
+          "compileMs": 2619.3,
+          "variant": "bend2_par · par (tuned)",
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Bend 2.0.41 (BendRT / Clang) · tuned",
-            "cellId": "spectralnorm:bend2:bend2:opt:tuned:fast",
-            "sourceFile": "bench/suite/impls/bend2/spectralnorm/tuned/fast/main.bend"
+            "label": "bend2_par · tuned",
+            "cellId": "spectralnorm:bend2:bend2_par:opt:tuned:par",
+            "sourceFile": "bench/suite/impls/bend2/spectralnorm/tuned/par/main.bend"
           },
           "compactGzBytes": 3148
         },
@@ -23037,22 +23049,22 @@
         },
         "d3:merkletrees": {
           "benchmarkId": "d3:merkletrees",
-          "hv": 79.4,
-          "primaryVal": 10.66,
-          "primaryDisplay": "10.7 ms",
-          "secondaryDisplay": "4.01× · 4.5 MB",
-          "speedRatio": 4.01,
-          "memMb": 4.45,
-          "gzBytes": 1176,
-          "compileMs": 2230.3,
-          "variant": "Bend 2.0.41 (BendRT / Clang) (opt, strict-algo)",
+          "hv": 94.1,
+          "primaryVal": 2.89,
+          "primaryDisplay": "2.89 ms",
+          "secondaryDisplay": "1.09× · 5.0 MB",
+          "speedRatio": 1.09,
+          "memMb": 4.95,
+          "gzBytes": 1376,
+          "compileMs": 2106,
+          "variant": "bend2_par · par (tuned)",
           "safe": true,
           "calibrated": false,
           "provenance": {
             "kind": "local",
-            "label": "Bend 2.0.41 (BendRT / Clang) · strict-algo",
-            "cellId": "merkletrees:bend2:bend2:opt:strict-algo",
-            "sourceFile": "bench/suite/impls/bend2/merkletrees/strict-algo/main.bend"
+            "label": "bend2_par · tuned",
+            "cellId": "merkletrees:bend2:bend2_par:opt:tuned:par",
+            "sourceFile": "bench/suite/impls/bend2/merkletrees/tuned/par/main.bend"
           }
         },
         "d3:coro": {
@@ -27841,12 +27853,12 @@
     "dispNativeElf": 15
   },
   "dispNativeSummary": {
-    "recordedAt": "2027-01-01T23:28:23Z",
-    "revision": "69f121fa995aec8875e7fbfb291670bcfc50597b",
+    "recordedAt": "2027-01-02T00:19:54Z",
+    "revision": "6d2c3fd18d565d49f3e2f974724f79d915f35374",
     "machine": "baremetal-x86_64",
     "cpuModel": "AMD Ryzen 7 5700G with Radeon Graphics",
     "workload": "bench",
-    "totalTrials": 66689,
+    "totalTrials": 66965,
     "totalCount": 15,
     "clbgCount": 10,
     "clbgGeoRatioVsC": 4.44,

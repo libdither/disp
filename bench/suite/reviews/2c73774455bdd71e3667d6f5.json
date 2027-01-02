@@ -1,0 +1,40 @@
+{
+  "case_id": "merkletrees:bend2:bend2_cuda:opt:tuned:gpu",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "bend2",
+  "backend": "bend2_cuda",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "merkletrees",
+  "source_sha256": "3fcddfdfbf309207ab00d5840d626a9d33edbeea76d1353e0b6517d6bb859d06",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.06,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.02,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 81,
+      "summary": "Leaf index i in build_seq (line 69) and par_build (U32.shln(i, 2n)) is 32-bit U32 rather than 64-bit u64, wrapping for D >= 32 (unreachable within the 4 GB GPU heap)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 95,
+      "summary": "Verified node count cnt in combine_ver (1 + lc + rc : U32) is 32-bit U32, wrapping 2^(D+1) - 1 modulo 2^32 for D >= 31 (unreachable within the 4 GB GPU heap)."
+    }
+  ],
+  "rationale": "Exact 64-bit SplitMix64 hashing in Wide limb arithmetic dispatched via solve_gpu!(7n, ...), fully materializing the Tree in par_build (line 115) before the separate par_verify traversal (line 116) with deterministic pure GPU execution and an honest gpu badge. Only unreachable 32-bit U32 wraps for D >= 31 remain."
+}

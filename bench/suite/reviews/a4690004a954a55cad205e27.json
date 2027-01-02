@@ -1,0 +1,40 @@
+{
+  "case_id": "merkletrees:bend2:bend2_par:opt:tuned:par",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "bend2",
+  "backend": "bend2_par",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "par",
+  "task": "merkletrees",
+  "source_sha256": "84922e809e8160290f61f778afd58b25a6e930dc61f404aa4f848c00f5a50235",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.05,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.01,
+    "memory_ub": 0.005,
+    "numeric_overflow_fp": 0.04,
+    "edge_cases": 0.02,
+    "concurrency_determinism": 0.01,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 81,
+      "summary": "Leaf index i in build_seq (line 69) and par_build (U32.shln(i, 2n)) is 32-bit U32 rather than 64-bit u64, wrapping for tree depth D >= 32 (unreachable in RAM)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 95,
+      "summary": "Verified node count cnt in combine_ver (1 + lc + rc : U32) is 32-bit U32, wrapping 2^(D+1) - 1 modulo 2^32 for D >= 31 (unreachable in RAM)."
+    }
+  ],
+  "rationale": "64-bit SplitMix64 mixing, 17-bit rotation, and leaf/node salts are bit-exact in Wide 32-bit limb arithmetic, par_build materializes the full Tree before the separate par_verify traversal (handling D=0 and D=1 accurately), and the par badge is honest. Only unreachable 32-bit U32 wraps for D >= 31 remain."
+}

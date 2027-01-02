@@ -44,6 +44,7 @@ from schema import (  # noqa: E402
     ProfileSpec,
     TaskSpec,
     WorkloadSpec,
+    backend_matches_impl,
     detect_machine_info,
     discover_impls,
     expand_template,
@@ -1145,7 +1146,7 @@ def _allowed_extra_flags(impl: ImplSpec) -> list[str]:
 
 
 def _has_parallel_badge(impl: ImplSpec) -> bool:
-    return impl.track == "tuned" and any(b == "par" or b.startswith("par:") for b in impl.badges)
+    return impl.track == "tuned" and any(b in ("par", "gpu") or b.startswith("par:") for b in impl.badges)
 
 
 def _load_verified_cache(
@@ -1417,6 +1418,11 @@ def _run_runtime_task(
                                         cached_bin = dst_dir / "bench_bin"
                                         cached_bin.unlink(missing_ok=True)
                                         shutil.move(str(out_p), str(cached_bin))
+                                        gpu_sidecar = Path(f"{out_p}.gpu")
+                                        if gpu_sidecar.is_file():
+                                            cached_gpu = Path(f"{cached_bin}.gpu")
+                                            cached_gpu.unlink(missing_ok=True)
+                                            shutil.move(str(gpu_sidecar), str(cached_gpu))
                                         cached_block_bins[(cell.cell_id, block)] = cached_bin
                                 row = _make_trial_row(
                                     kind="aa_control" if is_twin else "compile",
@@ -1475,6 +1481,9 @@ def _run_runtime_task(
                         if cell.profile.kind == "compile":
                             if reused_bin is not None and reused_bin.is_file():
                                 shutil.move(str(reused_bin), str(out_p))
+                                reused_gpu = Path(f"{reused_bin}.gpu")
+                                if reused_gpu.is_file():
+                                    shutil.move(str(reused_gpu), f"{out_p}.gpu")
                                 shutil.rmtree(reused_bin.parent, ignore_errors=True)
                             else:
                                 b_cmd = _expand_build_cmd(
@@ -2693,7 +2702,7 @@ def main(argv: list[str] | None = None) -> int:
             if lang is None:
                 continue
             for backend in lang.backends.values():
-                if impl.backends and backend.id not in impl.backends:
+                if not backend_matches_impl(backend, impl):
                     continue
                 key = (lang.id, backend.id)
                 if key not in probed_backends:
@@ -2804,6 +2813,8 @@ def main(argv: list[str] | None = None) -> int:
             if task.kind != "compile-stress":
                 continue
             for (lang_id, backend_id), (lang, backend, tc_bin) in sorted(probed_backends.items()):
+                if backend.opt_in and not (backends_filter and backend_id in backends_filter):
+                    continue
                 if lang.emitter_for(task.id) is None:
                     continue
                 for prof_name in profiles_filter:

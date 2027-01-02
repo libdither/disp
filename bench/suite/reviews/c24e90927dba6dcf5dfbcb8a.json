@@ -1,0 +1,46 @@
+{
+  "case_id": "mandelbrot:c:nvcc:opt:tuned:gpu",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "backend": "nvcc",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "mandelbrot",
+  "source_sha256": "09bf0251db47235e00b04b7469e54a2758e976806ad2e18ad2b052a5b9402412",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.48,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.08,
+    "memory_ub": 0.44,
+    "numeric_overflow_fp": 0.47,
+    "edge_cases": 0.48,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 70,
+      "summary": "A positive strtol result is narrowed to int without checking INT_MAX or ERANGE. On the LP64 targets BENCH_ITERS=4294967296 narrows to zero, skipping all iterations. The subsequent fwrite reads managed storage that no kernel initialized."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 59,
+      "summary": "The end-pointer check rejects \"1 \" although the oracle reads 1. Whitespace alone is rejected although the oracle uses 200. The explicit upper limit of 100000 also narrows the stated input domain."
+    },
+    {
+      "category": "memory_ub",
+      "severity": "low",
+      "line": 93,
+      "summary": "On a short fwrite, the cleanup cudaFree result is discarded. The process already exits with failure, so only a secondary CUDA error is lost."
+    }
+  ],
+  "rationale": "With the configured --fmad=false, the zero start and final escape test cover exactly the oracle\u2019s 50 nontrivial states. Each GPU thread writes one bounded byte with zero padding, and the host waits for completion. Oversized iteration counts can still emit uninitialized bytes."
+}

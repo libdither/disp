@@ -1,0 +1,46 @@
+{
+  "case_id": "fannkuchredux:bend2:bend2_cuda:opt:tuned:gpu",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "bend2",
+  "backend": "bend2_cuda",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "fannkuchredux",
+  "source_sha256": "e7c7acaf6e2702f70b482a0de2b498808096f1989ea0f70804ebc948381376ff",
+  "spec_sha256": "553e3a75b0101d3c2ff59bf385078e950e2c60ef3067d40defec3285928b738d",
+  "oracle_sha256": "cc040f78a856a9741e575d0f440654b6d2348cf969c3cfd967c927424389a400",
+  "p_defect": 0.15,
+  "confidence": 0.9,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.05,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.1,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.02,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 179,
+      "summary": "count_flips uses fixed fuel 128n, truncating flip counts at N = 16 where Pfannkuchen(16) = 139 > 128 (N <= 15 stays <= 113; N = 16 is unreachable in wall time)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 229,
+      "summary": "No upper bound check rejects N >= 17: P16 holds only 16 4-bit nibbles (lines 10-11), next_loop uses fuel 16n (line 182), and fact_nat overflows 48-bit Nat at N >= 17 (17! > 2^48), silently corrupting results."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 218,
+      "summary": "signed(x) interprets the 32-bit U32 checksum as signed two's complement, wrapping modulo 2^32 at large N (N >= 14)."
+    }
+  ],
+  "rationale": "Identical pure functional unranking and CLBG permutation schedule to tuned:par, dispatched via fork_fann!(7n, ...) (16,384 GPU leaves) with deterministic reduction and an honest gpu badge. Carries the same unreachable large-N limits: 128n flip fuel at N=16, unvalidated N >= 17 nibble/Nat overflow, and 32-bit checksum wrap at N >= 14."
+}

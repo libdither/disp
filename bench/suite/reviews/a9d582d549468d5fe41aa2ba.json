@@ -1,0 +1,46 @@
+{
+  "case_id": "binarytrees:bend2:bend2_par:opt:tuned:par",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "bend2",
+  "backend": "bend2_par",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "par",
+  "task": "binarytrees",
+  "source_sha256": "0664546fedfb85b145b17fcd123217a68063c08a643c5f1e9ef2d7e06aca1fe1",
+  "spec_sha256": "8cd4e537778e91bbbf23a614808b64ba790fc3956c29527e19679093d42b4748",
+  "oracle_sha256": "28f13e5c46e2ae73fbc40203e3fdd223f2771d82f77146f83bcd8c292667ca9c",
+  "p_defect": 0.97,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.96,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 81,
+      "summary": "At N=32 the depth-4 row shifts 16 left by 28 in U32, yielding zero iterations instead of 4294967296. The U32 batch size cannot represent this row."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 95,
+      "summary": "For N=47 the stretch tree alone has 2^49 - 1 nodes. Its count exceeds the 48-bit Nat limit even if the tree could be allocated."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "U32.read accepts decimal digits only. A supplied \" 0 \" or \"+0\" silently selects 10, while the oracle parses 0. Values above U32 also select the default."
+    }
+  ],
+  "rationale": "The minimum depth handles N=0 and N=1, and the row recurrence covers odd and even maxima with the requested tabs and spaces. The tuned PairOfLeaves represents three nodes, and the long-lived tree is consumed after the batches. CPU forks are independent, but large row counts truncate."
+}
