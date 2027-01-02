@@ -15,6 +15,7 @@
   import CrossoverView from '$lib/status/CrossoverView.svelte'
   import CodeModal, { type CodeModalTarget } from '$lib/status/CodeModal.svelte'
   import DotInspectorModal, { type DotInspectorState } from '$lib/status/DotInspectorModal.svelte'
+  import { prefetchLangBundle } from '$lib/status/bench-source-loader'
   import {
     buildFrontierInspectorState,
     buildSingleBenchmarkInspectorState,
@@ -24,18 +25,26 @@
   } from '$lib/status/dot-inspector-data'
   import {
     DEEMPHASIS_WEIGHTS,
-    computeCurvedPlotLayout,
+    createCurvedLayoutCache,
     smoothCurvePath,
+    type CurvedPlotLayout,
+    type CurvedPlotLayoutOptions,
     type LangVisualMeta,
   } from '$lib/status/curved-labels'
   import {
     UNIT_ZOOM,
     acceptsPointerPreview,
+    buildCurveAnimTracks,
     clampZoomWindow,
+    computeReversibleDuration,
     computeSheetTransform,
     createPointerPreviewState,
+    easeOutCubic,
+    evalCurveAnimTracks,
     isUnitZoom,
+    maxTrackDisplacement,
     panZoomWindow,
+    polylinePathD,
     recordPointerMove,
     resolveActiveDotIdx,
     stepPlotSelectionDot,
@@ -43,6 +52,7 @@
     toCommittedZoom,
     zoomFactorOf,
     zoomWindowAt,
+    type AnimCurveLike,
     type PlotSelection,
     type ZoomWindow,
   } from '$lib/status/zoom-state'
@@ -227,6 +237,10 @@
   let inspectedDot = $state<{ langId: string; dotIdx: number } | null>(null)
   let frontierDetails = $state<FrontierDetailsPayload | null>(null)
   let frontierDetailsError = $state<string | null>(null)
+  let frontierDetailsLoading = false
+  let urlSyncRaf = 0
+  let urlSyncTimer: ReturnType<typeof setTimeout> | null = null
+  let hoverPrefetchTimer: ReturnType<typeof setTimeout> | null = null
   let openLedgerTab = $state<LedgerTab | null>(null)
   let pendingLedgerScroll = $state(false)
   let pendingSuiteReadyScroll = $state(false)
@@ -255,6 +269,14 @@
   let minAssurance = $state<AssuranceThreshold>(0)
   let strictSafe = $state(false)
   let warmJit = $state(false)
+  // Sync below-the-fold scorecard & explorer after 2D curve morphs settle so toggling Cold/Warm never blocks the click frame on 400+ table cells.
+  let belowFoldWarmJit = $state(false)
+  $effect(() => {
+    const target = warmJit
+    if (plotMode !== '2d' || animCurves === null) {
+      belowFoldWarmJit = target
+    }
+  })
   let showIdeal = $state(false)
   let requireFullCov = $state(false)
   let showTopOnly = $state(false)
@@ -310,7 +332,15 @@
     if (opts?.pushUrl !== false) pushUrlState()
   }
 
+  function cancelHoverPrefetch() {
+    if (hoverPrefetchTimer != null) {
+      clearTimeout(hoverPrefetchTimer)
+      hoverPrefetchTimer = null
+    }
+  }
+
   function clearHoverFor(langId?: string, dotIdx?: number) {
+    cancelHoverPrefetch()
     if (!pointerHover) return
     if (langId == null) {
       pointerHover = null
@@ -325,20 +355,40 @@
     pointerHover = langId ? { langId, dotIdx: null } : null
   }
 
+  function isSaveDataEnabled(): boolean {
+    if (typeof navigator === 'undefined') return false
+    return Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData)
+  }
+
+  function scheduleHoverPrefetch(langId: string) {
+    if (isSaveDataEnabled()) return
+    prefetchDotInspectorData()
+    cancelHoverPrefetch()
+    hoverPrefetchTimer = setTimeout(() => {
+      hoverPrefetchTimer = null
+      prefetchLangBundle(langId)
+    }, 75)
+  }
+
   function onStagePointerMove(ev: PointerEvent) {
     pointerPreview = recordPointerMove(pointerPreview, ev.clientX, ev.clientY)
+    if (!isSaveDataEnabled() && !activeBenchmark && !frontierDetails && !frontierDetailsLoading && !frontierDetailsError) {
+      ensureFrontierDetailsLoaded()
+    }
   }
 
   function previewCurveHover(langId: string, ev?: MouseEvent) {
     if (ev) pointerPreview = recordPointerMove(pointerPreview, ev.clientX, ev.clientY)
     if (!acceptsPointerPreview(pointerPreview)) return
     pointerHover = { langId, dotIdx: null }
+    scheduleHoverPrefetch(langId)
   }
 
   function previewDotHover(langId: string, dotIdx: number, ev?: MouseEvent) {
     if (ev) pointerPreview = recordPointerMove(pointerPreview, ev.clientX, ev.clientY)
     if (!acceptsPointerPreview(pointerPreview)) return
     pointerHover = { langId, dotIdx }
+    scheduleHoverPrefetch(langId)
   }
 
   // Per-domain lazy-loaded benchmark variants (splits ~2 MiB monolithic JSON into 6 chunks)
@@ -519,12 +569,37 @@
     return url.href
   }
 
+  function cancelScheduledUrlSync() {
+    if (urlSyncRaf) {
+      cancelAnimationFrame(urlSyncRaf)
+      urlSyncRaf = 0
+    }
+    if (urlSyncTimer != null) {
+      clearTimeout(urlSyncTimer)
+      urlSyncTimer = null
+    }
+  }
+
   function pushUrlState() {
     if (!urlReady) return
+    cancelScheduledUrlSync()
     const url = new URL(window.location.href)
     for (const key of ['m', 's', 'plot']) url.searchParams.delete(key)
     writeComparison(url.searchParams)
     if (url.href !== window.location.href) pushState(url, {})
+  }
+
+  /// Defer URL history sync past the click-to-paint frame (rAF -> macrotask) so SvelteKit navigation state updates never delay animations or modals.
+  function scheduleUrlSync() {
+    if (!urlReady) return
+    cancelScheduledUrlSync()
+    urlSyncRaf = requestAnimationFrame(() => {
+      urlSyncRaf = 0
+      urlSyncTimer = setTimeout(() => {
+        urlSyncTimer = null
+        pushUrlState()
+      }, 0)
+    })
   }
 
   function pinLanguage(id: string, dotIdx?: number) {
@@ -535,7 +610,10 @@
     const sp = window.location.search ? new URLSearchParams(window.location.search) : null
     const viewParam = sp?.get('view')
     if (viewParam === 'checkers' || viewParam === 'codebase') return
-    if (sp) applySearchParams(sp)
+    if (sp) {
+      suppressPlotAnim = true
+      applySearchParams(sp)
+    }
     const syncHash = (scrollToLedger = false) => {
       const hash = window.location.hash
       if (hash === '#disp-native-elf' || hash === '#disp-d4' || hash === '#disp-ledger' || hash.startsWith('#cell=disp-d1') || hash.startsWith('#cell=disp-d4')) {
@@ -563,6 +641,8 @@
     return () => {
       window.removeEventListener('popstate', onPop)
       window.removeEventListener('hashchange', onHash)
+      cancelScheduledUrlSync()
+      cancelHoverPrefetch()
       if (plotAnimRaf) cancelAnimationFrame(plotAnimRaf)
       if (profAnimRaf) cancelAnimationFrame(profAnimRaf)
     }
@@ -704,7 +784,7 @@
   const effD3 = (l: HvLangRow) => (strictSafe ? l.d3Safe : l.d3)
   const effExec = (l: HvLangRow) => (strictSafe ? l.execSafeHv : l.execHv)
   const effQuality = (l: HvLangRow, q: QualityId): QualityScore => {
-    if (q === 'speed' && warmJit && l.warmSpeed) return l.warmSpeed
+    if (q === 'speed' && belowFoldWarmJit && l.warmSpeed) return l.warmSpeed
     return (strictSafe && l.qualitiesSafe?.[q]) || l.qualities[q]
   }
   const effTask = (l: HvLangRow, bmId: string): TaskEntry | null =>
@@ -1653,7 +1733,8 @@
   }
 
   function ensureFrontierDetailsLoaded() {
-    if (frontierDetails) return
+    if (frontierDetails || frontierDetailsLoading) return
+    frontierDetailsLoading = true
     frontierDetailsError = null
     void loadFrontierDetails()
       .then(payload => {
@@ -1663,16 +1744,51 @@
       .catch(err => {
         frontierDetailsError = err instanceof Error ? err.message : 'Network error'
       })
+      .finally(() => {
+        frontierDetailsLoading = false
+      })
   }
 
+  function prefetchDotInspectorData(langId?: string) {
+    if (isSaveDataEnabled()) return
+    if (!activeBenchmark && !frontierDetails && !frontierDetailsLoading && !frontierDetailsError) {
+      ensureFrontierDetailsLoaded()
+    }
+    if (langId) prefetchLangBundle(langId)
+  }
+
+  // Silently warm frontier details + pinned language source bundle during idle time well after initial paint / view transitions.
+  $effect(() => {
+    if (!showScorecard || typeof window === 'undefined' || isSaveDataEnabled()) return
+    let idleId: number | null = null
+    const ric = (window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }).requestIdleCallback
+    const cancelRic = (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback
+    const timer = setTimeout(() => {
+      const warm = () => {
+        prefetchDotInspectorData(untrack(() => pinnedLangId))
+      }
+      if (ric) idleId = ric(warm, { timeout: 2000 })
+      else warm()
+    }, 1500)
+    return () => {
+      clearTimeout(timer)
+      if (idleId != null && cancelRic) cancelRic(idleId)
+    }
+  })
+
   function openDotInspector(lang: HvLangRow, dotIdx: number) {
-    commitSelection(lang.id, dotIdx, { suppressPointer: true })
+    commitSelection(lang.id, dotIdx, { suppressPointer: true, pushUrl: false })
     inspectedDot = { langId: lang.id, dotIdx }
+    prefetchLangBundle(lang.id)
     const needsFrontier =
       !activeBenchmark && (Boolean(paretoPair.kind) || singlePointNeedsFrontierDetails(lang, chartX, chartY))
     if (needsFrontier && !frontierDetails) {
       ensureFrontierDetailsLoaded()
     }
+    scheduleUrlSync()
   }
 
   const dotInspectorState = $derived.by<DotInspectorState | null>(() => {
@@ -1745,6 +1861,13 @@
   })
 
   // Curved, line-embedded, prominence-prioritized layout for EVERY visible language (strictly decoupled from hover)
+  const curvedLayoutCache = createCurvedLayoutCache(12)
+  let lastSettledCurvedLayout: CurvedPlotLayout = {
+    curvePaths: new Map<string, string>(),
+    prominenceByLang: new Map<string, LangVisualMeta>(),
+    labels: [],
+  }
+
   const curvedLayout2d = $derived.by(() => {
     if (!showCurvedLabels) {
       return {
@@ -1753,7 +1876,7 @@
         labels: [],
       }
     }
-    return computeCurvedPlotLayout({
+    const opts: CurvedPlotLayoutOptions = {
       curves: stableCurves2d.map(c => ({ lang: c.lang, pts: c.pts, rawPts: c.rawPts, score: c.score })),
       bounds: { xMin: PAD2.l, xMax: W2 - PAD2.r, yMin: PAD2.t, yMax: H2 - PAD2.b },
       phone: phone.current,
@@ -1762,7 +1885,15 @@
       zoomFactor: zoomFactor2d,
       showIdeal,
       includeScore: showLabelScores,
-    })
+    }
+    // During an active curve morph (e.g., Cold CLI <-> Warm JIT), labels are hidden with opacity: 0,
+    // so hold the settled layout until animation completes (0 ms click cost and 0 hidden SVG churn).
+    if (animCurves != null && lastSettledCurvedLayout.labels.length > 0) {
+      return lastSettledCurvedLayout
+    }
+    const layout = curvedLayoutCache.get(opts)
+    lastSettledCurvedLayout = layout
+    return layout
   })
 
   function langStrokeColor(col: string, greyMix: number, active: boolean, hasHov: boolean, isDisp: boolean): string {
@@ -1792,55 +1923,43 @@
     }),
   )
 
-  // ── Smooth 340 ms 2D SVG Interpolator ──────────────────────────────────────
-  interface AnimPoint { x: number; y: number }
-  interface AnimCurve {
-    lang: HvLangRow
-    pts: AnimPoint[]
-    rawPts: [number, number][]
+  // ── Reversible 2D SVG Interpolator (pre-paint to prevent frame-0 destination flashes) ──
+  type AnimCurve = AnimCurveLike<HvLangRow> & {
     ciBar?: { x1: number; y1: number; x2: number; y2: number; horiz: boolean }
-    isKey: boolean
-    score: number | null
-    alpha: number
-    exiting?: boolean
   }
 
-  let animCurves = $state<AnimCurve[] | null>(null)
+  let animCurves = $state.raw<AnimCurve[] | null>(null)
   let plotAnimRaf = 0
   let prevPlotGeomKey = ''
   let prevSnapCurves: AnimCurve[] = []
+  let animRefMaxDisp = 0
 
-  function resamplePts(pts: AnimPoint[], count: number): AnimPoint[] {
-    if (pts.length === count) return pts
-    if (pts.length <= 1 || count <= 1) {
-      const p = pts[0] ?? { x: PAD2.l, y: H2 - PAD2.b }
-      return Array.from({ length: Math.max(1, count) }, () => ({ x: p.x, y: p.y }))
+  $effect.pre(() => {
+    if (!belowFoldReady) {
+      if (plotAnimRaf) {
+        cancelAnimationFrame(plotAnimRaf)
+        plotAnimRaf = 0
+      }
+      prevPlotGeomKey = ''
+      animRefMaxDisp = 0
+      animCurves = null
+      return
     }
-    const out: AnimPoint[] = []
-    const maxSeg = pts.length - 1
-    for (let i = 0; i < count; i++) {
-      const pos = (i / (count - 1)) * maxSeg
-      const idx = Math.min(maxSeg - 1, Math.floor(pos))
-      const frac = pos - idx
-      const a = pts[idx]!
-      const b = pts[idx + 1]!
-      out.push({ x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac })
-    }
-    return out
-  }
-
-  $effect(() => {
-    if (!belowFoldReady) return
     const modeNow = plotMode
     const cur = stableCurves2d
-    const targetCurves: AnimCurve[] = cur.map(c => ({
-      lang: c.lang,
-      pts: c.pts.map(p => ({ x: p.x, y: p.y })),
-      rawPts: c.rawPts,
-      isKey: c.isKey,
-      score: c.score,
-      alpha: 1,
-    }))
+    const targetCurves: AnimCurve[] = cur.map(c => {
+      const pts = c.pts.map(p => ({ x: p.x, y: p.y }))
+      return {
+        id: c.lang.id,
+        lang: c.lang,
+        pts,
+        dotPts: pts,
+        rawPts: c.rawPts,
+        isKey: c.isKey,
+        score: c.score,
+        alpha: 1,
+      }
+    })
 
     const geomKey = cur
       .map(c => `${c.lang.id}:${c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(';')}`)
@@ -1860,6 +1979,7 @@
       }
       prevPlotGeomKey = modeNow === '2d' ? geomKey : ''
       prevSnapCurves = targetCurves
+      animRefMaxDisp = 0
       animCurves = null
       return
     }
@@ -1871,82 +1991,45 @@
       return
     }
 
+    const wasAnimating = plotAnimRaf !== 0
     if (plotAnimRaf) {
       cancelAnimationFrame(plotAnimRaf)
       plotAnimRaf = 0
     }
 
-    const startCurveMap = new Map(prevSnapCurves.map(c => [c.lang.id, c]))
-    const targetIds = new Set(targetCurves.map(c => c.lang.id))
     prevPlotGeomKey = geomKey
+    const curveTracks = buildCurveAnimTracks(prevSnapCurves, targetCurves, { x: PAD2.l, y: H2 - PAD2.b })
+    const { maxPx, maxAlpha } = maxTrackDisplacement(curveTracks)
+    if (!wasAnimating) {
+      animRefMaxDisp = maxPx
+    } else if (maxPx > animRefMaxDisp) {
+      animRefMaxDisp = maxPx
+    }
 
-    const curveTracks = [
-      ...prevSnapCurves
-        .filter(sc => !targetIds.has(sc.lang.id) && sc.alpha > 0.02)
-        .map(sc => ({
-          lang: sc.lang,
-          fromPts: sc.pts,
-          toPts: sc.pts,
-          rawPts: sc.rawPts,
-          fromAlpha: sc.alpha,
-          toAlpha: 0,
-          isKey: sc.isKey,
-          score: sc.score,
-          exiting: true,
-        })),
-      ...targetCurves.map(tc => {
-        const sc = startCurveMap.get(tc.lang.id)
-        if (sc) {
-          const n = Math.max(sc.pts.length, tc.pts.length)
-          return {
-            lang: tc.lang,
-            fromPts: resamplePts(sc.pts, n),
-            toPts: resamplePts(tc.pts, n),
-            rawPts: tc.rawPts,
-            fromAlpha: sc.alpha,
-            toAlpha: 1,
-            isKey: tc.isKey,
-            score: tc.score,
-            exiting: false,
-          }
-        }
-        return {
-          lang: tc.lang,
-          fromPts: tc.pts,
-          toPts: tc.pts,
-          rawPts: tc.rawPts,
-          fromAlpha: 0,
-          toAlpha: 1,
-          isKey: tc.isKey,
-          score: tc.score,
-          exiting: false,
-        }
-      }),
-    ]
+    const duration = computeReversibleDuration(maxPx, maxAlpha, animRefMaxDisp, wasAnimating)
+    if (duration <= 0) {
+      prevSnapCurves = targetCurves
+      animRefMaxDisp = 0
+      animCurves = null
+      return
+    }
 
-    const DURATION = 340
+    // Paint frame 0 from exact starting positions synchronously so curves never flash to the destination.
+    const startFrame = evalCurveAnimTracks(curveTracks, 0)
+    prevSnapCurves = startFrame
+    animCurves = startFrame
+
     const startTs = performance.now()
     const step = (now: number) => {
-      const rawT = Math.min(1, (now - startTs) / DURATION)
-      const e = 1 - Math.pow(1 - rawT, 3)
+      const rawT = Math.max(0, Math.min(1, (now - startTs) / duration))
       if (rawT >= 1) {
         plotAnimRaf = 0
         prevSnapCurves = targetCurves
+        animRefMaxDisp = 0
         animCurves = null
         return
       }
-      const frameCurves: AnimCurve[] = curveTracks.map(tr => ({
-        lang: tr.lang,
-        pts: tr.fromPts.map((fp, i) => {
-          const tp = tr.toPts[i]!
-          return { x: fp.x + (tp.x - fp.x) * e, y: fp.y + (tp.y - fp.y) * e }
-        }),
-        rawPts: tr.rawPts,
-        isKey: tr.isKey,
-        score: tr.score,
-        alpha: tr.fromAlpha + (tr.toAlpha - tr.fromAlpha) * e,
-        exiting: tr.exiting,
-      }))
+      const frameCurves = evalCurveAnimTracks(curveTracks, easeOutCubic(rawT))
       prevSnapCurves = frameCurves
       animCurves = frameCurves
       plotAnimRaf = requestAnimationFrame(step)
@@ -1958,8 +2041,10 @@
     const list: AnimCurve[] =
       animCurves ??
       curves2d.map(c => ({
+        id: c.lang.id,
         lang: c.lang,
         pts: c.pts,
+        dotPts: c.pts,
         rawPts: c.rawPts,
         ...(c.ciBar ? { ciBar: c.ciBar } : {}),
         isKey: c.isKey,
@@ -2918,15 +3003,17 @@
                     type="button"
                     class="mini-btn"
                     class:active={!warmJit}
+                    aria-pressed={!warmJit}
                     title="Fresh CLI process execution including startup and JIT compilation"
-                    onclick={() => { if (warmJit) { warmJit = false; pushUrlState() } }}
+                    onclick={() => { if (warmJit) { warmJit = false; scheduleUrlSync() } }}
                   >Cold CLI</button>
                   <button
                     type="button"
                     class="mini-btn"
                     class:active={warmJit}
+                    aria-pressed={warmJit}
                     title="In-process steady-state medians (BENCH_ITERS=10) for JIT runtimes; AOT languages unchanged"
-                    onclick={() => { if (!warmJit) { warmJit = true; pushUrlState() } }}
+                    onclick={() => { if (!warmJit) { warmJit = true; scheduleUrlSync() } }}
                   >Warm JIT</button>
                 </div>
               {/if}
@@ -3011,7 +3098,7 @@
             <clipPath id="plot-2d-clip">
               <rect x={PAD2.l - 6} y={PAD2.t - 6} width={W2 - PAD2.l - PAD2.r + 12} height={H2 - PAD2.t - PAD2.b + 12} />
             </clipPath>
-            {#if !animCurves}
+            {#if showCurvedLabels}
               {#each orderedLabels2d as lb (lb.lang.id)}
                 {#if lb.mode === 'curved'}
                   <path id={lb.pathId} d={lb.pathD} />
@@ -3073,7 +3160,7 @@
                 {@const inkCol = langStrokeColor(col, greyMix, active, hasHov, Boolean(c.lang.isDisp))}
                 {@const baseOpacity = isHov ? 1 : hasHov ? (c.lang.isDisp ? 0.76 : isPin ? 0.78 : 0.18) : active ? 1 : c.lang.isDisp ? 0.98 : smartFade ? 0.26 + (1 - greyMix) * 0.70 : 0.24 + effProm * 0.7}
                 {@const opacity = baseOpacity * c.alpha}
-                {@const curveD = c.pts.length > 1 ? (showCurvedLabels && !animCurves ? (curvedLayout2d.curvePaths.get(c.lang.id) ?? smoothCurvePath(c.pts)) : '') : ''}
+                {@const curveD = c.pts.length > 1 ? (animCurves ? polylinePathD(c.pts) : showCurvedLabels ? (curvedLayout2d.curvePaths.get(c.lang.id) ?? smoothCurvePath(c.pts)) : polylinePathD(c.pts)) : ''}
                 <g
                   class="curve-g"
                   class:exiting={c.exiting}
@@ -3109,24 +3196,14 @@
                       stroke-linecap="round"
                       stroke-linejoin="round"
                     />
-                  {:else if c.pts.length > 1}
-                    <polyline
-                      points={c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
-                      fill="none"
-                      stroke={inkCol}
-                      stroke-width={isHov ? 2.7 : isPin || c.lang.isDisp ? 2.3 : 1.4}
-                      stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
                   {/if}
                 </g>
               {/each}
             </g>
 
             <!-- Layer 2: Curved, line-embedded, prominence-prioritized language labels for EVERY visible language -->
-            {#if showCurvedLabels && !animCurves}
-              <g class="plot-labels">
+            {#if showCurvedLabels}
+              <g class="plot-labels" class:animating={animCurves != null}>
                 {#each orderedLabels2d as lb (lb.lang.id)}
                   {@const col = familyColor(lb.lang.family)}
                   {@const promInfo = curvedLayout2d.prominenceByLang.get(lb.lang.id)}
@@ -3201,11 +3278,37 @@
                 {@const inkCol = langStrokeColor(col, greyMix, active, hasHov, Boolean(c.lang.isDisp))}
                 {@const dotGroupOp = (isHov ? 1 : hasHov ? (c.lang.isDisp || isPin ? 0.84 : 0.2) : active || c.lang.isDisp ? 1 : smartFade ? 0.30 + (1 - greyMix) * 0.68 : 0.42 + effProm * 0.56) * c.alpha}
                 <g class="pt-g" aria-label={`Inspect ${c.lang.label}`} opacity={dotGroupOp} class:exiting={c.exiting}>
-                  {#each c.pts as p, pi}
-                    {@const isEnd = pi === 0 || pi === c.pts.length - 1}
+                  {#if c.mergingPts}
+                    {#each c.mergingPts as mp}
+                      {#if c.lang.isDisp}
+                        <rect
+                          x={mp.x - 3.8}
+                          y={mp.y - 3.8}
+                          width="7.6"
+                          height="7.6"
+                          fill={c.lang.isIdeal ? 'var(--bg-elev)' : inkCol}
+                          stroke={c.lang.isIdeal ? inkCol : 'var(--bg-elev)'}
+                          stroke-width={c.lang.isIdeal ? 1.8 : 1}
+                          pointer-events="none"
+                        />
+                      {:else}
+                        <circle
+                          cx={mp.x}
+                          cy={mp.y}
+                          r={+(1.9 + (1 - greyMix) * 0.85).toFixed(2)}
+                          fill={inkCol}
+                          stroke="var(--bg-elev)"
+                          stroke-width="0.9"
+                          pointer-events="none"
+                        />
+                      {/if}
+                    {/each}
+                  {/if}
+                  {#each c.dotPts as p, pi}
+                    {@const isEnd = pi === 0 || pi === c.dotPts.length - 1}
                     {#if showCurvedLabels || isEnd || c.lang.isDisp}
                       {@const isDotHov = hoveredDot?.langId === c.lang.id && hoveredDot?.dotIdx === pi}
-                      {@const isDotSel = (inspectedDot?.langId === c.lang.id && inspectedDot?.dotIdx === pi) || (isPin && pi === activeDotIdx)}
+                      {@const isDotSel = (inspectedDot?.langId === c.lang.id && inspectedDot?.dotIdx === pi) || (isPin && pi === resolveActiveDotIdx(c.lang.id, c.dotPts.length, selection, pointerHover))}
                       {@const dotHot = isDotHov || isDotSel}
                       {@const rawPt = c.rawPts[pi]}
                       {#if dotHot}
@@ -3218,7 +3321,7 @@
                           data-dot-idx={pi}
                           role="button"
                           tabindex={-1}
-                          aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.pts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
+                          aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.dotPts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
                           x={p.x - half}
                           y={p.y - half}
                           width={half * 2}
@@ -3226,6 +3329,7 @@
                           fill={c.lang.isIdeal ? 'var(--bg-elev)' : inkCol}
                           stroke={c.lang.isIdeal ? inkCol : dotHot || isPin ? 'var(--fg)' : 'var(--bg-elev)'}
                           stroke-width={c.lang.isIdeal ? 1.8 : dotHot ? 1.8 : isPin ? 1.4 : 1}
+                          onpointerdown={() => { if (!c.exiting) prefetchDotInspectorData(c.lang.id) }}
                           onmouseenter={ev => {
                             if (!c.exiting) previewDotHover(c.lang.id, pi, ev)
                           }}
@@ -3249,13 +3353,14 @@
                           data-dot-idx={pi}
                           role="button"
                           tabindex={-1}
-                          aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.pts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
+                          aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.dotPts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
                           cx={p.x}
                           cy={p.y}
                           r={dotHot ? 4.8 : active ? (isEnd ? 4.1 : 3.4) : isEnd ? +(2.5 + (1 - greyMix) * 1.1).toFixed(2) : +(1.9 + (1 - greyMix) * 0.85).toFixed(2)}
                           fill={inkCol}
                           stroke={dotHot ? 'var(--fg)' : isPin ? 'var(--fg)' : 'var(--bg-elev)'}
                           stroke-width={dotHot ? 1.8 : isPin ? 1.3 : 0.9}
+                          onpointerdown={() => { if (!c.exiting) prefetchDotInspectorData(c.lang.id) }}
                           onmouseenter={ev => {
                             if (!c.exiting) previewDotHover(c.lang.id, pi, ev)
                           }}
@@ -3563,6 +3668,9 @@
               <button
                 type="button"
                 class="inspect-cta"
+                onmouseenter={() => prefetchDotInspectorData(focusLang.id)}
+                onpointerdown={() => prefetchDotInspectorData(focusLang.id)}
+                onfocus={() => prefetchDotInspectorData(focusLang.id)}
                 onclick={() => openDotInspector(focusLang, activeDotIdx)}
               >Score &amp; code →</button>
             {/if}
@@ -3750,7 +3858,7 @@
       {variantsLoading}
       {dispTodayRow}
       {strictSafe}
-      {warmJit}
+      warmJit={belowFoldWarmJit}
       onSelectBenchmark={pickBenchmark}
       onClearBenchmark={() => pickBenchmark('')}
       onHoverLang={setExternalHover}
@@ -4315,6 +4423,8 @@
   .ax-ideal { fill: var(--ok); font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.04em; }
   .pt-g, .curve-g { cursor: pointer; }
   .pt-g.exiting, .curve-g.exiting, .exiting { pointer-events: none; }
+  .plot-labels { transition: opacity 110ms ease-out; }
+  .plot-labels.animating { opacity: 0; pointer-events: none; transition: none; }
   .dot-hit { cursor: pointer; }
   .dot-hit:focus { outline: none; }
   .dot-hit:focus-visible { stroke: var(--accent); stroke-width: 2; }
