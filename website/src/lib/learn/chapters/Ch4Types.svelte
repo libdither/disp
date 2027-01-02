@@ -216,7 +216,7 @@
   </p>
   <p>
     <strong>Opacity under standard profiles &amp; erased polymorphism.</strong> Under the standard
-    non-intensional checker profiles (<code>ROW_PURE</code> through <code>ROW_FULL</code>, without
+    non-intensional checker profiles (<code>ROW_BASE</code> through <code>ROW_FULL</code>, without
     opt-in <code>Cap.Intensional</code>), checking an explicit polymorphic parameter
     <code>&#123;A : Type&#125; -&gt; ...</code> records abstract <code>LUniv</code> /
     <code>LTyped</code> facts without any shape-splitting rule on values of type <code>A</code>, so

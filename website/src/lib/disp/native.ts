@@ -71,23 +71,11 @@ export class NativeFrontend {
     const cached = this.#strings.get(h)
     if (cached !== undefined) return cached
     const s = this.#s
-    const codes: number[] = []
-    let maxCode = 0
+    let value = ''
     for (let p = h; p !== this.#zero; p = s.right(p)) {
       let n = 0
       for (let ch = s.left(p); ch !== this.#zero; ch = s.right(ch)) n++
-      codes.push(n)
-      if (n > maxCode) maxCode = n
-    }
-    let value: string
-    if (maxCode >= 128 && maxCode <= 255) {
-      try {
-        value = new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(codes))
-      } catch {
-        value = codes.map((n) => String.fromCodePoint(n)).join('')
-      }
-    } else {
-      value = codes.map((n) => String.fromCodePoint(n)).join('')
+      value += String.fromCodePoint(n)
     }
     this.#strings.set(h, value)
     return value

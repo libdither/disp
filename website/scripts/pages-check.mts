@@ -113,8 +113,8 @@ try {
       const handle = await g.elementHandle()
       if (!handle) throw new Error('missing gloss handle')
       await g.page().waitForFunction(
-        ([el, exp]: [Element, string]) => el.getAttribute('aria-expanded') === exp,
-        [handle, expected] as [Element, string],
+        ({ el, exp }) => el.getAttribute('aria-expanded') === exp,
+        { el: handle, exp: expected },
         { timeout: 3000 },
       )
     }
@@ -141,12 +141,13 @@ try {
         await waitExpanded(g, 'true')
         await tip.waitFor({ state: 'visible', timeout: 3000 })
         const tipHandle = await tip.elementHandle()
+        if (!tipHandle) throw new Error('missing tip handle')
         await touchPage.waitForFunction(
           (el) => {
             const r = el.getBoundingClientRect()
             return r.width > 0 && r.left >= 11.5 && r.right <= 408.5
           },
-          tipHandle!,
+          tipHandle,
           { timeout: 3000 },
         )
       } catch {
@@ -280,6 +281,27 @@ try {
     } catch {
       glossErrors.push('gloss[0] mouse click pin / outside-click dismiss failed')
     }
+    // Verify Learn §1.1 Break it shows a clean rejection without leaking internal `_names` hints
+    await deskPage.goto(`${site}/learn/#first-program`, { waitUntil: 'networkidle' })
+    const learnBreak = deskPage.locator('.breakbtn').first()
+    await learnBreak.waitFor({ state: 'visible', timeout: 5000 })
+    await learnBreak.click()
+    try {
+      await deskPage.waitForFunction(
+        () => {
+          const el = document.querySelector('.codeblock .res')
+          return Boolean(el?.textContent?.includes('rejected as expected'))
+        },
+        undefined,
+        { timeout: 30000 },
+      )
+      const boxText = (await deskPage.locator('.codeblock').first().textContent()) ?? ''
+      if (boxText.includes('Early.ret') || boxText.includes('_names') || boxText.includes('â')) {
+        glossErrors.push(`Learn §1.1 Break it leaked internal hint: ${boxText}`)
+      }
+    } catch {
+      glossErrors.push('Learn §1.1 Break it did not reach rejected-as-expected state')
+    }
     await deskCtx.close()
 
     // 3. Homepage Break flow reaches the intended "Test passed · Type check failed" state
@@ -289,20 +311,28 @@ try {
     await homePage.goto(`${site}/`, { waitUntil: 'networkidle' })
     const breakBtn = homePage.getByRole('button', { name: 'Break' })
     await breakBtn.waitFor({ state: 'visible', timeout: 5000 })
-    await homePage.waitForFunction(() => {
-      const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Break')
-      return Boolean(btn && !btn.disabled)
-    }, { timeout: 5000 })
+    await homePage.waitForFunction(
+      () => {
+        const btn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Break')
+        return Boolean(btn && !btn.disabled)
+      },
+      undefined,
+      { timeout: 5000 },
+    )
     await breakBtn.click()
     const checkResult = homePage.locator('.check-result').first()
     try {
-      await homePage.waitForFunction(() => {
-        const el = document.querySelector('.check-result')
-        const txt = el?.textContent ?? ''
-        return txt.includes('Test passed') && txt.includes('Type check failed')
-      }, { timeout: 30000 })
+      await homePage.waitForFunction(
+        () => {
+          const el = document.querySelector('.check-result')
+          const txt = el?.textContent ?? ''
+          return txt.includes('Test passed') && txt.includes('Type check failed')
+        },
+        undefined,
+        { timeout: 30000 },
+      )
       const txt = (await checkResult.textContent()) ?? ''
-      if (txt.includes('Early.ret') || txt.includes('â')) {
+      if (txt.includes('Early.ret') || txt.includes('_names') || txt.includes('â')) {
         glossErrors.push(`homepage Break leaked raw diagnostic: ${txt}`)
       }
     } catch {
@@ -313,10 +343,10 @@ try {
 
     if (glossErrors.length) {
       failed++
-      console.error('FAIL  interactive pedagogy checks (/learn/ tooltips + / Break)')
+      console.error('FAIL  interactive pedagogy checks (/learn/ tooltips + Break + / Break)')
       for (const e of glossErrors) console.error(`      ${e}`)
     } else {
-      console.log(`ok    /learn/ gloss tooltips (${count} tapped inside [12,408], keyboard + mouse synced) & / Break`)
+      console.log(`ok    /learn/ gloss tooltips (${count} tapped inside [12,408], keyboard + mouse synced), /learn/ Break & / Break`)
     }
   }
 } finally {

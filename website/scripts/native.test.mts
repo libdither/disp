@@ -53,8 +53,28 @@ test('the playground checks annotations and guards with the same imported surfac
   assert.equal(sneaky.ok, false)
   assert.equal(sneaky.typeErrors?.[0]?.name, 'sneaky')
   assert.equal(sneaky.typeErrors?.[0]?.line, 2)
+  assert.equal(sneaky.typeErrors?.[0]?.col, 1)
+  assert.equal(sneaky.typeErrors?.[0]?.endCol, 7)
   assert.equal(sneaky.error, 'Type check rejected `sneaky`: value does not satisfy its declared type')
-  assert.doesNotMatch(sneaky.typeErrors?.[0]?.reason ?? '', /â/)
+  assert.match(sneaky.typeErrors?.[0]?.reason ?? '', /Expected Bool -> Nat\./)
+  assert.doesNotMatch(sneaky.typeErrors?.[0]?.reason ?? '', /_names|Early\.ret|â/)
+  const multi = run(imports + 'bad_eq : Eq(0, 1) := qed\nbad_nat : Nat := false')
+  assert.equal(multi.ok, false)
+  assert.deepEqual(multi.typeErrors?.map((e) => [e.name, e.line]), [['bad_eq', 2], ['bad_nat', 3]])
+  assert.match(multi.typeErrors?.[0]?.reason ?? '', /\(Eq mismatch:/)
+  const latin1Path = '/lib/tests/cafÃ©.disp'
+  const utf8Path = '/lib/tests/café.disp'
+  runner.writeFile(latin1Path, 'raw val := t')
+  runner.writeFile(utf8Path, 'raw val := t(t)')
+  try {
+    const a = run('open use raw "cafÃ©.disp"\ntest val = t')
+    assert.equal(a.ok, true, a.error)
+    const b = run('open use raw "café.disp"\ntest val = t(t)')
+    assert.equal(b.ok, true, b.error)
+  } finally {
+    runner.removeFile(latin1Path)
+    runner.removeFile(utf8Path)
+  }
   const frozen = run(imports + 'open use raw "../guards.disp"\nguard(freeze) V : Nat := 3\nV : Nat := 4')
   assert.equal(frozen.ok, false)
   assert.match(frozen.error ?? '', /rejected by its guard/)

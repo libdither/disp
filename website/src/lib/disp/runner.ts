@@ -408,7 +408,10 @@ export class DispRunner {
           if (seg) {
             const paren = seg.indexOf(' (')
             const name = paren === -1 ? seg : seg.slice(0, paren).trim()
-            const hint = paren === -1 ? undefined : seg.slice(paren + 1).trim()
+            // Keep concrete loader diagnostics (e.g. Eq mismatch, W pair) while stripping
+            // internal `_names` scope suggestions that mislead interactive learners.
+            const rawHint = paren === -1 ? undefined : seg.slice(paren + 1).trim()
+            const hint = rawHint?.replace(/\s*\(missing typing facts in scope[^)]*\)/g, '').trim() || undefined
             entries.push({ name, hint })
           }
           start = i + 2
