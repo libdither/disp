@@ -1,9 +1,9 @@
 # AWESOME-LANGS
 
-Languages and systems surveyed against **disp**'s goals, December 2026.
+Languages and systems surveyed against **disp**'s goals, January 2027.
 Scored on the five axes defined in [`_AXES.md`](_AXES.md); one file per project with
 the full argument. The survey began in August 2026: activity dates verified via the GitHub API on 2026-08-03
-(Mojo: 2026-08-18, the day its compiler went open source; Telomare: 2026-08-26; Stellogen: 2026-09-04; Nock/Hoon: 2026-09-12; Thermite: 2026-09-14; HVM4 and Bend 2: 2026-09-17; Narya, Dedukti / Lambdapi and Andromeda 2: 2026-09-30; Vine: 2026-11-11; Vx: 2026-11-25). Rattle / AnTT was checked on 2026-12-18; Blood was checked on 2026-12-22; Omega was checked on 2026-12-31.
+(Mojo: 2026-08-18, the day its compiler went open source; Telomare: 2026-08-26; Stellogen: 2026-09-04; Nock/Hoon: 2026-09-12; Thermite: 2026-09-14; HVM4 and Bend 2: 2026-09-17; Narya, Dedukti / Lambdapi and Andromeda 2: 2026-09-30; Vine: 2026-11-11; Vx: 2026-11-25). Rattle / AnTT was checked on 2026-12-18; Blood was checked on 2026-12-22; Omega was checked on 2026-12-31; XHC was checked on 2027-01-02.
 
 **disp in one sentence:** write a spec as a dependent type, turn the checker into a
 0/1 score, multiply by measured cost, search for a program that is both provably
@@ -62,6 +62,7 @@ Cells are `symbol percent`: the share of what `GOALS.md` asks for, per [`_AXES.m
 | [**Thermite**](thermite.md) | ✗ 0% | ◐ 50% | ◐ 50% | ◐ 70% | ◐ 42% | the *enumerated trust ledger* and the CI-budgeted generated skill — two of this survey's steal items, shipped |
 | [**Blood**](blood.md) | ◐ 50% | ✗ 22% | ✗ 0% | ◐ 70% | ✗ 8% | *first-class runtime cost values* (`std.perf`, `@budget`) plus a content-addressed incremental verdict cache and static `needs`/`provide` effects |
 | [**Omega**](omega.md) | ◐ 33% | ✅ 90% | ◐ 30% | ◐ 70% | ✗ 0% | *zero-LLVM, zero-SMT verified systems*: predicative sMLTT proof kernel, checked `asm machine`, and mandatory linear-time `PSINWIT\0` native PCC |
+| [**XHC**](xhc.md) | ✅ 100% | ◐ 72% | ✗ 0% | ◐ 35% | ✗ 0% | *whole-program GRIN Haskell + bolted-on 2LTT*: self-hosted modular `xhc-tc` library, pre-GRIN `EraseCubical` gate, `VerifiedRule` injection, and a field report on unsound surface cubical hooks |
 | [**Indie AI-first cluster**](indie-ai-first-cluster.md) | ✗ 17% | ◐ 40% | ✗ 0% | ◐ 50% | ◐ 42% | LSTS shares the library-not-kernel thesis |
 | [**Graveyard**](graveyard.md) | — | — | — | — | — | what happens when this is attempted |
 
@@ -85,7 +86,7 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
 
 ### Closest by axis
 
-- **G1 (substrate):** disp, Lean, Rocq (through MetaCoq), Nock and Stellogen have programs as data
+- **G1 (substrate):** disp, Lean, Rocq (through MetaCoq), Nock, Stellogen and [XHC](xhc.md) (through `xhc-th` quotation and self-hosted modular `xhc-tc` libraries) have programs as data
   and a checker written in the language as an ordinary function. Nock has never pointed its checker
   at a search; Stellogen cannot run what it inspects. Only disp, Nock and Stellogen do it without
   quotation, which is not scored.
@@ -226,6 +227,13 @@ untested at scale, and the [unscored approach table](_SCORES.md#approach-unscore
     BLAKE3-committed flat witness (instruction decode, span coverage, ABI/callee-saved invariants,
     value homes, and obligation/trap backing), and enforces an exact stage-boundary fact
     conservation law (`tools/fact_dashboard`) that fails CI on any unexplained fact loss.
+21. **Fail-closed pre-lowering erasure gates, bounded `aegraph` LIR simplification, and `Searchable` encoder round-trips.**
+    [XHC](xhc.md#what-disp-could-borrow) enforces `checkFcNoCubical` inside `Xhc.Grin.Lower` so no
+    un-erased proof symbol can leak into codegen, runs a 362-line Cranelift-style bounded acyclic
+    e-graph weighted by `(Steps, Allocs)` in LIR, checks EVEX/VEX instruction encoders exhaustively
+    with `forAllSearchable`, and ships a dedicated `xhc-soundness-audit` exploit suite in CI — while
+    its live `hit`/`sym (ua e)` soundness holes show why curated negative tests cannot substitute for
+    a verified kernel.
 
 ---
 
