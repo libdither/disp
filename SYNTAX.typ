@@ -196,12 +196,12 @@ raw helper :: {x : Tree} -> Tree :=> x",
   "law        ::= expr (\"=>\" expr)+          // one relation per argument, then one for the result
 keepsBlock ::= \"keeps\" \"(\" law \")\" \"{\" ((defItem | letDef) SEMI)* (defItem | letDef) SEMI? \"}\"",
   "open use \"lib/surface.disp\"
-open use \"lib/keeps.disp\"
+open use \"lib/meta/keeps.disp\"
 bump : Pair(Nat, Nat) -> Nat keeps Low(Nat, Nat) => Eq := {p} => succ(p.fst)
 keeps (Low(Nat, Nat) => Eq) {
   public : Pair(Nat, Nat) -> Nat := {p} => p.fst
 }",
-  note: [`f : A -> B keeps R => S := v` means `f : A -> B := v` followed by a theorem `f_keeps : Keeps(A, B, R, S, f)`, for which `Keeps.propose` suggests a proof. The function does not change. The theorem says that inputs related by `R` give outputs related by `S`, and an unproved theorem rejects the module. Each further argument takes its own relation. The relations are read before `f` is declared, or where the block starts, and the theorem is about exactly the value that was declared. So redefining a name, even `Keeps`, cannot change a law. A guard that drops the function or its theorem is an error. `f` needs a checked, plain arrow type. In a `keeps` block every declaration must have the law, and anything else in the block is a parse error. `keeps` is refused on `raw`, `mutual`, guarded and block-local declarations. It stays an ordinary identifier elsewhere. See `lib/keeps.disp` for the relations and `test/keeps.cases` for accepted and rejected laws.],
+  note: [`f : A -> B keeps R => S := v` means `f : A -> B := v` followed by a theorem `f_keeps : Keeps(A, B, R, S, f)`, for which `Keeps.propose` suggests a proof. The function does not change. The theorem says that inputs related by `R` give outputs related by `S`, and an unproved theorem rejects the module. Each further argument takes its own relation. The relations are read before `f` is declared, or where the block starts, and the theorem is about exactly the value that was declared. So redefining a name, even `Keeps`, cannot change a law. A guard that drops the function or its theorem is an error. `f` needs a checked, plain arrow type. In a `keeps` block every declaration must have the law, and anything else in the block is a parse error. `keeps` is refused on `raw`, `mutual`, guarded and block-local declarations. It stays an ordinary identifier elsewhere. See `lib/meta/keeps.disp` for the relations and `test/keeps.cases` for accepted and rejected laws.],
 )
 
 #rule(

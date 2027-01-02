@@ -71,6 +71,48 @@
   which steps are allowed. A failed search leaves the claim open.
 ]
 
+== Core judgments & type formers at a glance
+
+Disp separates *type formation* (`Formed`, proved in `Realizability.lean` / `Realizability.v`) from
+*membership* (`Realizes`, written $v in T$) so vacuous type interpretations are ruled out.
+Every checked certificate establishes $Gamma tack.r_rho v : T$ under a capability row $rho$ and
+dependency list, backed by an explicit finite `ProofOp` tree.
+
+#figure(
+  table(
+    columns: 4,
+    stroke: 0.4pt + gray,
+    align: left,
+    inset: 5.5pt,
+    [*Form*], [*Surface syntax*], [*Kernel request / check*], [*Realizability meaning ($v in T$)*],
+    [Predicate], [`Nat`, `Bool`, `Refine(A, p)`], [Evaluate $T(v)$ via `PureOp.Check`], [$T(v) arrow.b.double t$ (`true`)],
+    [Equality], [`Eq(a, b)`], [`PureOp.Check` on sides + leaf witness], [$v = t$ (`qed`) and $a = b$ under valuation],
+    [Dependent pair], [`Sigma(A, {x} => B)`], [`PureOp.AndThen` (`v.fst : A`, `v.snd : B(v.fst)`)], [$v = t(a, b)$, $a in A$, $b in B(a)$],
+    [Dependent function], [`{x : A} -> B` / `A -> B`], [`TyOp.Forall` → `PiOp.Check` / `IndOp.Check` / `TreeRecOp.Check`], [$forall x in A.\; exists y.\; v(x) arrow.b.double y and y in B(x)$],
+    [Well-founded tree], [`W(A, B)`], [`TyOp.InW` → `WOp.Check` / `WRecOp.Check`], [$v = t(a, f)$, $a in A$, $forall i in B(a).\; f(i) in W(A, B)$],
+    [Cumulative universe], [`Type_l` (`Type` = `Type_0`)], [`TyOp.InUniv` → `UnivOp.Check`], [$T$ is a formed type code at level $<= l$],
+  ),
+  caption: [Core type formers and their realizability semantics over untyped Tree Calculus values.],
+)
+
+#figure(
+  table(
+    columns: 3,
+    stroke: 0.4pt + gray,
+    align: left,
+    inset: 5.5pt,
+    [*Row*], [*Capabilities enabled*], [*Intended profile*],
+    [`ROW_PURE`], [`PureOp` only], [Concrete predicates, `Eq`, `Sigma`, closed cuts],
+    [`ROW_BASE`], [`+ Pi, Univ`], [Dependent functions and stratified universes],
+    [`ROW_DATA`], [`+ W`], [W-type data portable across recursion/fold profiles],
+    [`ROW_IND` / `ROW_FULL`], [`+ Ind` (and `+ W` in `ROW_FULL` = `ROW_FIX`)], [Default stdlib profile: structural/lexicographic induction],
+    [`ROW_ELIM`], [`ROW_DATA + TreeRec, WRec`], [Eliminator-only folds without general `IndOp`],
+    [`ROW_HYBRID`], [`ROW_FULL + TreeRec, WRec`], [Combined direct induction and fold eliminators],
+    [`ROW_INTENSIONAL`], [`+ Intensional` (`Split`, `SplitEq`)], [Opt-in untyped tree splitting (blocked from importing into weaker rows)],
+  ),
+  caption: [Capability rows controlling which `ProofOp` handlers `check_cert` admits; `import_policy` enforces row monotonicity across all dependencies.],
+)
+
 = Values and symbolic evaluation
 
 All Disp values are built from the leaf `t`, stems `t(x)`, and forks `t(x, y)` (`pair(x, y)`).
@@ -445,14 +487,14 @@ by `lib/surface.disp`):
   constructor trees directly, giving pointwise paths on `Pi`, componentwise paths on
   `Sigma` and `Equiv` on `Universe` with a natural level. Other types use `Eq`.
   Classification never applies a candidate type to a test value.
-  `lib/presheaf.disp`, `lib/per.disp`, and
+  `lib/hott/presheaf.disp`, `lib/hott/per.disp`, and
   `lib/presheaf/{trees,setoid,enriched,sierpinski,metric,kripke,linear,sep,cubical,cubical_kan,kan_core,cart_ua,glue_core,cubical_s1}.disp`
   build guarded recursion (Löb induction), setoids, partial PERs, enriched presheaves,
   non-interference, 1-Lipschitz causal transducers, linear/separation logic, and De Morgan
   (`cubical_kan`) and Cartesian (`kan_core`/`cart_ua`) cubical `Kan` operations directly on
   top of `core/kernel.disp`.
 - *Toy logics:* `lib/logics/{stlc,cubical,linear}.disp` and `lib/prover/{bidir,refinement}.disp` demonstrate embedded logics and elaboration passes.
-- *Laws about functions:* `lib/keeps.disp` states extra properties, such as "the public output does not depend on
+- *Laws about functions:* `lib/meta/keeps.disp` states extra properties, such as "the public output does not depend on
   the secret input", as ordinary theorems about an unchanged function. `Keeps(A, B, R, S, f)` says that `f` sends
   `R`-related inputs to `S`-related outputs. The declaration form `f : A -> B keeps R => S := v` states the law and
   asks `lib/prover/keeps_auto.disp` to propose a proof. That proposal is untrusted: the kernel checks it like any
@@ -461,7 +503,7 @@ by `lib/surface.disp`):
   provides relation-generic rewrite guards (`rel_guard`, `fn_equiv_guard`, `path_guard`, `iso_guard`),
   and `lib/virtual_double/` supplies reusable relational simulation cells (`RelCell`, `RelPaste`,
   `ObserveCell`, `ScanCell`, `HashMap`, `MemoCell`, `ReprCell`, `DedupCell`).
-  Verified overlays (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/growth.opt.disp`,
+  Verified overlays (`lib/nat.opt.disp`, `lib/list.opt.disp`, `lib/meta/growth.opt.disp`,
   `lib/frontend/*.opt.disp`) and whole-library refinements (`lib/search/refine.disp`,
   `lib/wasm/proofs.disp`) swap fast implementations in place once `check_cert` accepts
   the rewrite and its dependencies.

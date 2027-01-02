@@ -23,8 +23,10 @@
   <p>
     For infinite types like <code>Nat</code> or <code>List</code>, <strong>induction is just
     structural recursion</strong>. When a proof calls itself on <code>nat_pred(n)</code>, the
-    kernel's termination layer supplies the induction hypothesis for <code>n - 1</code>, installs
-    that equality into the evaluator, and checks the step case:
+    kernel's termination layer installs the induction hypothesis for <code>n - 1</code> as an
+    equality in the symbolic evaluator. Because every <code>Eq</code> proof reduces to the same
+    leaf <code>qed</code> and the evaluator rewrites under constructors like <code>succ(...)</code>
+    automatically, returning <code>add_zero_r(nat_pred(n))</code> directly closes the step case:
   </p>
   <Code
     code={samples['proofs'].code}
@@ -74,13 +76,16 @@
   <p>
     Hit <strong>Break it</strong> above: even with a valid-looking recursive proof skeleton, the
     guard rejects <code>len_buggy</code> on the spot. In the standard library, the same mechanism
-    backs verified speedups (over 4× fewer evaluation steps for <code>Nat.add</code> and
+    backs verified speedups — over 4× fewer evaluation steps for <code>Nat.add</code> and
     <code>Nat.dbl</code> in <code>lib/nat.opt.disp</code>, plus single-triage loops in
-    <code>lib/list.opt.disp</code>) — extends via <code>path_guard</code> and
-    <code>iso_guard</code> to swaps that change internal data representations (such as unary
-    <code>Nat</code> ↔ binary <code>BinNat</code> or difference lists), and via certified guards
-    (<code>BindCert</code>) lets staged trait functors like <code>lib/traits/monad.disp</code>
-    specialize optimized implementations while preserving checked proofs on every derived combinator.
+    <code>lib/list.opt.disp</code>.
+  </p>
+  <p>
+    The same guard pattern extends via <code>path_guard</code> and <code>iso_guard</code> to swaps
+    that change internal representations (such as unary <code>Nat</code> ↔ binary
+    <code>BinNat</code> or difference lists), and via certified guards (<code>BindCert</code>) so
+    staged trait modules like <code>lib/traits/monad.disp</code> keep checked proofs across
+    specialized implementations.
   </p>
   <p>
     Want to write one yourself? Try

@@ -83,6 +83,7 @@
   let running = $state(false)
   let outcome = $state<RunOutcome | null>(null)
   let error = $state<string | null>(null)
+  let showFullError = $state(false)
   const workerBusy = $derived(['running', 'loading-kernel', 'booting', 'restoring-kernel'].includes(disp.status))
   let syntax = $state<SyntaxViewId>('disp')
   let staticView = $state<string | null>(null)
@@ -164,6 +165,7 @@
     revision++
     outcome = null
     error = null
+    showFullError = false
     hrefKey = ''
     playgroundHash = ''
   }
@@ -393,7 +395,12 @@
     {/each}
     {#if errorDetail}
       <div class="errstrip" role="alert">
-        {@html formatInlineCode(errorDetail.slice(0, 220))}
+        {@html formatInlineCode(showFullError || errorDetail.length <= 220 ? errorDetail : errorDetail.slice(0, 220) + '…')}
+        {#if errorDetail.length > 220}
+          <button type="button" class="err-toggle" onclick={() => (showFullError = !showFullError)}>
+            {showFullError ? 'Hide full error' : 'Show full error'}
+          </button>
+        {/if}
       </div>
     {/if}
 
@@ -405,6 +412,13 @@
           <strong>Fixed:</strong> {activeVerify ? 'Your edit passes the kernel.' : 'Your edit passes its tests.'}
         {:else}
           <strong>{@html formatInlineCode(breakIt.label)}:</strong> {@html formatInlineCode(breakIt.why)}
+          <span class="tryfix">
+            {#if expectAccepted}
+              Try changing <code>::</code> to <code>:</code> or <code>Tree</code> to <code>Nat</code> above and clicking <strong>Run &amp; check</strong> to close the loophole.
+            {:else}
+              Try fixing the code above and clicking <strong>Run &amp; check</strong> to confirm.
+            {/if}
+          </span>
         {/if}
       </div>
     {/if}
@@ -619,5 +633,23 @@
   .breaknote.fixed {
     border-top-color: color-mix(in oklab, var(--ok) 35%, var(--border));
     background: color-mix(in oklab, var(--ok) 8%, var(--bg-elev));
+  }
+  .tryfix {
+    display: block;
+    margin-top: 0.3rem;
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+  }
+  .err-toggle {
+    margin-left: 0.5rem;
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--fg);
+    text-decoration: underline;
+    cursor: pointer;
   }
 </style>

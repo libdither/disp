@@ -5,9 +5,40 @@
     children: Snippet
   }
   let { tip, children }: Props = $props()
+  let open = $state(false)
+  let hostEl: HTMLElement | undefined = $state()
+
+  function toggle(e: MouseEvent) {
+    e.stopPropagation()
+    open = !open
+  }
+  function onKey(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      open = false
+      hostEl?.blur()
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      open = !open
+    }
+  }
+  function closeOutside(e: Event) {
+    if (open && e.target instanceof Node && !hostEl?.contains(e.target)) open = false
+  }
 </script>
 
-<dfn class="gloss">
+<svelte:window onpointerdown={closeOutside} />
+
+<!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
+<dfn
+  class="gloss"
+  class:open
+  bind:this={hostEl}
+  tabindex="0"
+  role="button"
+  aria-expanded={open}
+  onclick={toggle}
+  onkeydown={onKey}
+>
   {@render children()}<span class="tipbox" role="tooltip">{tip}</span>
 </dfn>
 
@@ -26,7 +57,7 @@
     bottom: calc(100% + 8px);
     transform: translateX(-50%);
     width: max-content;
-    max-width: 24em;
+    max-width: min(24em, calc(100vw - 2rem));
     background: var(--bg-hi);
     color: var(--fg);
     border: 1px solid var(--border-strong);
@@ -44,7 +75,13 @@
     box-shadow: var(--shadow-lift);
   }
   .gloss:hover .tipbox,
-  .gloss:focus .tipbox {
+  .gloss:focus .tipbox,
+  .gloss.open .tipbox {
     display: block;
+  }
+  .gloss:focus-visible {
+    outline: 1.5px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 3px;
   }
 </style>

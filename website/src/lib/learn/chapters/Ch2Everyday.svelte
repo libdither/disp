@@ -50,14 +50,18 @@ test lhs = rhs                // compile-time equality check`}</pre>
     if they are not the same tree, the test is reported as failed and the run exits with an error
     (the rest of the file still evaluates so you see every failure at once).
   </p>
-  <Deep title="let and test are not keywords">
+  <Deep title="Contextual keywords, let, and test">
     <p>
-      The only true keywords in disp are <code>use</code>, <code>open</code>, <code>match</code>,
-      <code>if</code>, <code>then</code>, and <code>else</code>. At the top level,
-      <code>let x := e</code> is a decorated declaration whose head is the library value
-      <code>let</code> (marking the binding private), and <code>test</code> is the prelude identity
-      function peeled off equation items. Even <code>guard(...)</code> uses the exact same
-      decorator mechanism (§5.2).
+      Disp's parser (<code>lib/frontend/parse.disp</code>) treats all 17 keywords
+      (<code>raw</code>, <code>mutual</code>, <code>impl</code>, <code>data</code>,
+      <code>record</code>, <code>open</code>, <code>export</code>, <code>given</code>,
+      <code>use</code>, <code>guard</code>, <code>let</code>, <code>rec</code>,
+      <code>test</code>, <code>by</code>, <code>if</code>, <code>else</code>,
+      <code>match</code>) as contextual identifiers recognized by position — words like
+      <code>test</code>, <code>raw</code>, and <code>by</code> can still be bound as ordinary names
+      when lookahead sees a binding. At the top level, <code>let</code> marks a binding private,
+      <code>test</code> asserts tree equality, and <code>guard(...)</code> attaches a rewrite policy
+      (§5.2).
     </p>
     <p>
       <code>rec</code> and <code>:=&gt;</code> are parser sugar: <code>rec</code> wraps the body in
@@ -98,24 +102,20 @@ test lhs = rhs                // compile-time equality check`}</pre>
       tuple patterns like <code>let (x, (y, z)) := p</code> over hand-nested <code>pair</code> calls.
     </li>
     <li>
-      <strong>Sum types, unions &amp; matching:</strong> <code>data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)</code>
+      <strong>Sum types &amp; matching:</strong> <code>data Shape := Circle(r : Nat) | Rect(w : Nat, h : Nat)</code>
       generates a checked algebraic type, its constructors, and an eliminator. Consume variants with
       <code>match s &#123; Circle(r) =&gt; ... &#125;</code> or
-      <code>if let Some(x) = opt &#123; ... &#125; else &#123; ... &#125;</code> (or match raw tree
-      shapes with <code>Leaf</code>, <code>Stem(c)</code>, <code>Fork(l, r)</code>).
-      <code>Enum.new</code> / <code>Enum.idx</code> also support named-field variants and general
-      <code>+</code> schema unions with generated <code>Prism</code> / <code>Equiv</code> transport,
-      and <code>Enum.poly</code> / <code>Enum.indexed</code> cover polymorphic and indexed types.
+      <code>if let Some(x) = opt &#123; ... &#125; else &#123; ... &#125;</code> (you can also match
+      raw tree shapes <code>Leaf</code>, <code>Stem(c)</code>, <code>Fork(l, r)</code>, covered in §3).
     </li>
     <li>
-      <strong>Algebraic effects, <code>?</code> &amp; <code>Early</code>:</strong> Effects are declared with
-      <code>Effect.new</code> / <code>Effect.idx</code>, composed with <code>+</code>, bound with
-      <code>x &lt;- expr</code>, and handled with <code>Handler.deep</code> / <code>Handler.state</code>.
-      The postfix <code>?</code> operator (including <code>let (a, b) := expr?</code>) short-circuits
+      <strong>Early exit with <code>?</code> &amp; algebraic effects:</strong> The postfix
+      <code>?</code> operator (including <code>let (a, b) := expr?</code>) short-circuits
       <code>Option</code>/<code>Result</code> via <code>.and_then</code> — and also works directly in
-      <code>raw</code> mode on tagged <code>("Ok", v)</code> / <code>("Err", e)</code> pairs — while the
-      <code>Early</code> effect (<code>lib/early.disp</code>) unifies <code>let?</code>, <code>unless</code>,
-      and scoped <code>return</code> with zero extra syntax keywords:
+      <code>raw</code> mode on tagged <code>("Ok", v)</code> / <code>("Err", e)</code> pairs. For
+      effectful blocks, <code>x &lt;- expr</code> binds a step in an algebraic effect; the standard
+      <code>Early</code> effect (<code>lib/early.disp</code>) unifies <code>let?</code>,
+      <code>unless</code>, and scoped <code>return</code> with zero extra syntax keywords:
     </li>
   </ul>
   <Code
@@ -131,6 +131,16 @@ test lhs = rhs                // compile-time equality check`}</pre>
     context={samples['effects'].context}
     verifyTypes={samples['effects'].verifyTypes}
   />
+  <Deep title="Advanced schemas, unions &amp; custom effects">
+    <p>
+      Beyond <code>data</code>, <code>Enum.new</code> / <code>Enum.idx</code> support named-field
+      variants and <code>+</code> schema unions with generated <code>Prism</code> /
+      <code>Equiv</code> transport, while <code>Enum.poly</code> and <code>Enum.indexed</code> cover
+      polymorphic and indexed types. Custom algebraic effects are declared with
+      <code>Effect.new</code> / <code>Effect.idx</code>, composed with <code>+</code>, and handled
+      with <code>Handler.deep</code> / <code>Handler.state</code>.
+    </p>
+  </Deep>
   <p>
     Try the interactive
     <a href="{base}/playground/?lesson=y3-sums-products">Products &amp; Sums lesson</a> in the
@@ -146,12 +156,17 @@ test lhs = rhs                // compile-time equality check`}</pre>
   </p>
   <p>
     Modules are <strong>hermetic</strong>: a loaded file never inherits its caller's scope. If a
-    module needs an external dependency — or wants to be parameterized over a kernel capability row
-    via <code>lib/typeset.disp</code> — it declares it explicitly with
-    <code>open given &#123; add : Nat -&gt; Nat -&gt; Nat &#125;</code> (or
-    <code>open given K : K.Any := use raw "../lib/typeset.disp" &#123;&#125;</code>), and callers
-    supply it at import time: <code>use "mod.disp" &#123; add := my_add &#125;</code>.
+    module needs an external dependency, it declares it explicitly with
+    <code>open given &#123; add : Nat -&gt; Nat -&gt; Nat &#125;</code>, and callers supply it at
+    import time: <code>use "mod.disp" &#123; add := my_add &#125;</code>.
   </p>
+  <Deep title="Parameterizing modules over kernel capability rows">
+    <p>
+      Modules can also parameterize over which logical rules the kernel allows (§4.1) using
+      <code>lib/typeset.disp</code> — for example,
+      <code>open given K : K.Any := use raw "../lib/typeset.disp" &#123;&#125;</code>.
+    </p>
+  </Deep>
   <Aside kind="warn" title="One important rule to remember early.">
     <p>
       <code>:</code> annotations are checked when a file is loaded via <code>use</code>,

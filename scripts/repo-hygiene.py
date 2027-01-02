@@ -28,6 +28,7 @@ ACTIVE_DOCS = [
     "CONTINUOUS_RSI.md",
     "FOUNDATIONS.md",
     "REVIEW_RUBRIC.md",
+    "PEDAGOGY_RUBRIC.md",
     "scripts/README.md",
     "core/chk/README.md",
     "bench/antt/README.md",
@@ -42,6 +43,34 @@ ACTIVE_DOCS = [
     "research/CLAIMS_OVER_TREES.md",
     "research/SIGNAL_FABRIC.md",
 ]
+
+# User-facing docs, Typst specs, and website pedagogy sources where inline code
+# paths (`core/...`, `lib/...`, etc.) must point to real tracked/existing files.
+PEDAGOGY_PATH_DOCS = [
+    "README.md",
+    "GOALS.md",
+    "TYPE_SYSTEM_GOALS.md",
+    "SUBSTRATE_GOALS.md",
+    "FOUNDATIONS.md",
+    "REVIEW_RUBRIC.md",
+    "PEDAGOGY_RUBRIC.md",
+    "SYNTAX.typ",
+    "TYPE_SYSTEM.typ",
+    "website/src/lib/playground/RUBRIC.md",
+    "website/src/lib/playground/curriculum.ts",
+    "website/src/routes/+page.svelte",
+]
+
+INLINE_REPO_PATH_RES = (
+    re.compile(
+        r"`((?:core|lib|scripts|examples|test|bench|boot|research|archive|website)"
+        r"/[A-Za-z0-9_./-]+\.(?:disp|py|sh|md|typ|lean|v|c|h|rs|cases|json|ts|mts|svelte))`"
+    ),
+    re.compile(
+        r"<code>((?:core|lib|scripts|examples|test|bench|boot|research|archive|website)"
+        r"/[A-Za-z0-9_./-]+\.(?:disp|py|sh|md|typ|lean|v|c|h|rs|cases|json|ts|mts|svelte))</code>"
+    ),
+)
 
 LEGACY = "lib/legacy_compiler/"
 LEGACY_FREE = ("lib/wire/", "lib/compiler/")
@@ -146,6 +175,27 @@ def main() -> int:
                     slugs = slug_cache.setdefault(tp, heading_slugs(tp))
                     if frag not in slugs:
                         errors.append(f"{rel}:{lineno}: broken markdown anchor {url}")
+
+    path_docs: list[Path] = [ROOT / rel for rel in PEDAGOGY_PATH_DOCS]
+    learn_dir = ROOT / "website/src/lib/learn"
+    if learn_dir.is_dir():
+        path_docs.extend(sorted(p for p in learn_dir.rglob("*") if p.is_file()))
+    for doc in path_docs:
+        if not doc.exists():
+            continue
+        rel = doc.relative_to(ROOT).as_posix()
+        in_code = False
+        for lineno, line in enumerate(doc.read_text(errors="ignore").splitlines(), 1):
+            if line.strip().startswith("```"):
+                in_code = not in_code
+                continue
+            if in_code:
+                continue
+            for rx in INLINE_REPO_PATH_RES:
+                for m in rx.finditer(line):
+                    ref = m.group(1)
+                    if not (ROOT / ref).exists():
+                        errors.append(f"{rel}:{lineno}: broken inline repo path {ref}")
 
     sources = git_lines("ls-files", "--cached", "--others", "--exclude-standard", "*.disp")
     errors.extend(legacy_import_errors([s for s in sources if (ROOT / s).is_file()]))

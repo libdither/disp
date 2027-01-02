@@ -8,24 +8,24 @@
 
   const checkFrames: Frame[] = [
     {
-      title: '1. Mint a symbolic unknown and assume Bool.',
-      state: 'env: LPred(u, Bool)   (unforgeable Val.VSym handle)',
-      html: 'To check <code>bool_to_nat : Bool -&gt; Nat</code>, the untrusted cert-generator (<code>lib/prover/auto.disp</code>) emits a <code>PiOp.Check</code> step and <code>core/kernel.disp</code> introduces a fresh symbolic handle <code>u</code> with assumption layer <code>LPred(u, Bool)</code>.'
+      title: '1. Introduce a fresh symbolic input assuming Bool.',
+      state: 'assume u : Bool   (unforgeable symbolic handle, LPred(u, Bool))',
+      html: 'To check <code>bool_to_nat : Bool -&gt; Nat</code>, the untrusted proof searcher (<code>lib/prover/auto.disp</code>) proposes a <code>PiOp.Check</code> step and <code>core/kernel.disp</code> mints an unforgeable symbolic unknown <code>u</code> constrained by <code>Bool</code>.'
     },
     {
-      title: '2. Step the body in the symbolic machine.',
-      state: 'sym_machine: if (u) { 1 } else { 0 }   →   MStuck(triage, u)',
-      html: '<code>core/sym_machine.disp</code> runs <code>if (u) &#123; 1 &#125; else &#123; 0 &#125;</code> until it reaches the triage on <code>u</code>.'
+      title: '2. Run the body until it needs to inspect u.',
+      state: 'eval: if (u) { 1 } else { 0 }   →   paused on triage(u)',
+      html: 'The symbolic machine (<code>core/sym_machine.disp</code>) evaluates <code>if (u) &#123; 1 &#125; else &#123; 0 &#125;</code> and pauses (<code>MStuck</code>) as soon as a triage tries to read <code>u</code>\'s shape.'
     },
     {
-      title: '3. Split u and prune impossible shapes.',
-      state: 'u := t (true) ✓  |  u := t(t) (false) ✓  |  u := t(a, b) (fork) → Bool = false (pruned)',
-      html: '<code>PureOp.Split(u)</code> forks the proof into leaf, stem, and fork cases. Stepping <code>LPred(u, Bool)</code> refutes the fork branch (and non-leaf stems) because <code>Bool</code> returns <code>false</code> there, leaving only <code>true</code> and <code>false</code>.'
+      title: '3. Refine the Bool hypothesis into its legal shapes.',
+      state: 'u := t (true) ✓  |  u := t(t) (false) ✓  |  other shapes → Bool = false (pruned)',
+      html: '<code>PureOp.StepHyp</code> inverts the <code>Bool(u)</code> hypothesis by stepping its <code>triage</code>: it splits <code>u</code> by shape and immediately prunes forks and non-leaf stems because <code>Bool</code> returns <code>false</code> there, leaving only <code>true</code> and <code>false</code>.'
     },
     {
-      title: '4. Close every surviving branch.',
+      title: '4. Verify the output type on every surviving branch.',
       state: 'branch 1: Nat(1) = true ✓  |  branch 2: Nat(0) = true ✓  ⇒  ACCEPT',
-      html: '<code>PureOp.Check</code> verifies <code>Nat(1) = true</code> on branch 1 and <code>Nat(0) = true</code> on branch 2. Because <code>eff_pure</code> can never close a branch on its own, every leaf must be closed by a sound handler rule.'
+      html: '<code>PureOp.Check</code> confirms <code>Nat(1) = true</code> on branch 1 and <code>Nat(0) = true</code> on branch 2. Every surviving branch must be closed by a verified handler rule.'
     },
     {
       title: '5. What if a branch fails?',
@@ -40,8 +40,8 @@
   <p>
     Traditional proof assistants put a separate inference-rule engine in C++, OCaml, or Haskell
     outside the language. Disp's trusted core (<a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a>,
-    791 lines; minimal flat-store reference <a href="https://github.com/libdither/disp/blob/main/core/min_kernel.disp" target="_blank" rel="noopener">core/min_kernel.disp</a>,
-    768 lines; formal spec in <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>)
+    ~800 lines; minimal flat-store reference <a href="https://github.com/libdither/disp/blob/main/core/min_kernel.disp" target="_blank" rel="noopener">core/min_kernel.disp</a>;
+    formal spec in <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>)
     is written in disp and mechanically proved sound in both Lean 4 and Rocq 9:
     <strong>it runs your program on symbolic unknowns and checks an explicit effect-tree proof.</strong>
   </p>
@@ -56,7 +56,7 @@
   <TraceWidget
     title="Inside one typecheck"
     codeTitle="bool_to_nat : Bool -> Nat"
-    intro="An untrusted cert-generator proposes proof ops; the 791-line verified core replays them on a symbolic tree machine."
+    intro="An untrusted searcher proposes proof steps; the small verified core replays them on a symbolic tree machine."
     frames={checkFrames}
   />
   <p>
@@ -81,17 +81,17 @@
       mean the search reached its depth or step limit.
     </li>
   </ul>
-  <p>
-    The proof verifier itself is built from eight composable algebraic-effect families
-    (<code>PureOp</code>, <code>PiOp</code>, <code>UnivOp</code>, <code>IndOp</code>,
-    <code>WOp</code>, <code>TreeRecOp</code>, <code>WRecOp</code>, and opt-in
-    <code>IntensionalOp</code>) over a 19-op <code>ProofOp</code> union. Stacking subsets of
-    handlers gives explicit capability rows (<code>ROW_PURE</code>, <code>ROW_BASE</code>,
-    <code>ROW_DATA</code>, <code>ROW_IND</code>, <code>ROW_FULL</code>, <code>ROW_ELIM</code>,
-    <code>ROW_HYBRID</code>, <code>ROW_INTENSIONAL</code>) so a module can opt into only the
-    logical strength it needs.
-  </p>
-  <Deep title="How the 791-line core stays sound (and how it is proved)">
+  <Deep title="How the verified core stays sound (and how it is proved)">
+    <p>
+      The proof verifier is built from eight composable algebraic-effect families
+      (<code>PureOp</code>, <code>PiOp</code>, <code>UnivOp</code>, <code>IndOp</code>,
+      <code>WOp</code>, <code>TreeRecOp</code>, <code>WRecOp</code>, and opt-in
+      <code>IntensionalOp</code>) over a 19-op <code>ProofOp</code> union. Stacking subsets of
+      handlers gives explicit capability rows (<code>ROW_PURE</code>, <code>ROW_BASE</code>,
+      <code>ROW_DATA</code>, <code>ROW_IND</code>, <code>ROW_FULL</code>, <code>ROW_ELIM</code>,
+      <code>ROW_HYBRID</code>, <code>ROW_INTENSIONAL</code>) so a module can opt into only the
+      logical strength it needs.
+    </p>
     <p>
       Inside <code>core/sym_machine.disp</code>, concrete values are unforgeable stems
       <code>t(x)</code> while symbolic expressions use tagged <code>Val</code> variants
@@ -105,10 +105,9 @@
       The core engine is op-agnostic and enforces one iron rule: <code>eff_pure(_)</code>
       <strong>never closes a goal</strong>. Every branch must terminate in a verified handler rule.
       Soundness is proved directly on the <strong>actual exported binary trees</strong> of
-      <code>core/kernel.disp</code> (1,390 lines across active <code>core/*.disp</code>, hash-pinned
-      in <code>core/kernel.lock.json</code>) and the standalone minimal reference kernel
-      <code>core/min_kernel.disp</code> (838 lines with <code>primitives.disp</code>, re-checked by
-      two standalone C11 checkers in
+      <code>core/kernel.disp</code> (hash-pinned in <code>core/kernel.lock.json</code>; see
+      <a href="{base}/status/">Status</a> for live sizes) and the standalone minimal reference kernel
+      <code>core/min_kernel.disp</code> (re-checked by two standalone C11 checkers in
       <a href="https://github.com/libdither/disp/blob/main/core/chk/README.md" target="_blank" rel="noopener">core/chk/</a>)
       in two independent proof assistants:
     </p>
@@ -137,7 +136,7 @@
         <tr><td>Set theory</td><td>a set</td><td>primitive membership <span class="math">v ∈ T</span></td></tr>
         <tr><td>Martin-Löf (Lean, Rocq, Agda)</td><td>a syntactic type</td><td>a derivation <span class="math">Γ ⊢ v : T</span> in a host-language kernel</td></tr>
         <tr><td>NuPRL</td><td>a predicate over untyped λ-terms</td><td>tactics over opaque λ-terms (observed only by running)</td></tr>
-        <tr><td><strong>disp</strong></td><td>a predicate or sealed wait-closure tree</td><td>untrusted cert search replayed by a 791-line Lean/Rocq-verified core inside disp</td></tr>
+        <tr><td><strong>disp</strong></td><td>a predicate or sealed wait-closure tree</td><td>untrusted cert search replayed by a small Lean/Rocq-verified core inside disp</td></tr>
       </tbody>
     </table>
     <p>
@@ -165,14 +164,16 @@
     </li>
     <li>
       <strong>Dependent pairs <code>Sigma(A, &#123;x&#125; =&gt; B(x))</code></strong> bundle a
-      value <code>x</code> with a second value (or proof) whose type depends on <code>x</code>.
+      value <code>x</code> with a second value (or proof) whose type depends on <code>x</code>
+      (used by <code>PartialFn</code> in §4.3).
     </li>
     <li>
       <strong>Well-founded trees <code>W(A, B)</code></strong> (built with <code>sup(a, f)</code>)
       encode general inductive data like <code>WList</code> and free monads directly inside the
-      verified core.
+      verified core (detailed in <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>).
     </li>
   </ul>
+  <p>The example below exercises <code>Refine</code> and dependent <code>&#123;n : Nat&#125; -&gt; ...</code>:</p>
   <Code
     code={samples['types-dependent'].code}
     runnable

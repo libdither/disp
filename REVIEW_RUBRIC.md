@@ -20,7 +20,7 @@ Classify every changed file before scoring. Review rigor must match the file's a
 |---|---|---|
 | **Tier 1 — TCB & Verification Anchors** | `core/kernel.disp`, `core/min_kernel.disp`, `core/sym_machine.disp`, `core/chk/`, `core/lean/{Semantics,Spec,MinSpec}.lean`, `core/rocq/{Semantics,Spec,MinSpec}.v`, `core/verify.sh`, `core/verify_min.sh`, `core/verify_ext.sh`, `core/export.py`, `core/export_witness.py`, `boot/disp-boot/` evaluator & lock checks | Zero tolerance for soundness holes, weakened specs, vacuity, or trust-boundary drift. |
 | **Tier 2 — Machine-Checked Proofs & Verified Libraries** | `core/lean/*.lean`, `core/rocq/*.v`, checked `lib/**/*.disp` (`open use`d under `core/kernel.disp`) | Verify theorem statements match intent, zero extra axioms / `sorry` / `Admitted`, clean structure, reasonable compile time. |
-| **Tier 3 — Untrusted Tooling, Search, Tactics & Docs** | `lib/prover/auto.disp`, `lib/prover/tactics.disp`, `scripts/`, benchmarks, docs | Output is checked by Tier 1/2. Judge by real caller contracts, clarity, and speed — **never** apply TCB-level caps for synthetic malformed-input edge cases whose bad output would already be rejected by Tier 1/2. |
+| **Tier 3 — Untrusted Tooling, Search, Tactics & Docs** | `lib/prover/auto.disp`, `lib/prover/tactics.disp`, `scripts/`, benchmarks, docs, `website/` | Output is checked by Tier 1/2. Judge by real caller contracts, clarity, pedagogy (`PEDAGOGY_RUBRIC.md`), and speed — **never** apply TCB-level caps for synthetic malformed-input edge cases whose bad output would already be rejected by Tier 1/2. |
 
 ---
 
@@ -52,7 +52,8 @@ Score scale: **10** = clean and minimal; **8** = solid with minor rough edges; *
 
 ### 6. Hygiene, Scope & Repo Consistency (weight 10)
 - Single coherent PR scope; strict lint and public-repo sweep pass (zero personal paths, tokens, or machine-local artifacts).
-- Docs/plans/snapshots affected by the PR are updated without leaving stale claims or dead files behind.
+- Docs/plans/snapshots affected by the PR are updated without leaving stale claims, dead file paths, or brittle hardcoded LOC counts behind (moving modules or changing keywords/kernel ops updates `README.md`, `SYNTAX.typ`, `TYPE_SYSTEM.typ`, `/learn/`, and `curriculum.ts` in the same PR).
+- **Pedagogy (for docs, Learn, homepage, or curriculum PRs):** Follow [`PEDAGOGY_RUBRIC.md`](PEDAGOGY_RUBRIC.md) (active Research-Stage Bar) — teach user-facing behavior and concrete examples *before* compiler/kernel internals (push internal ops/rows into `<Deep>` or specs), label archived/simulated metrics inline, and keep notation and idioms consistent across surfaces.
 
 ---
 
@@ -69,6 +70,7 @@ Score scale: **10** = clean and minimal; **8** = solid with minor rough edges; *
    - *Does NOT trigger* for synthetic representation collisions on untagged untyped trees where the documented API provides an explicit tag/marker.
    - *Does NOT trigger* for synthetic malformed inputs to an untrusted Tier 3 generator (e.g. `core/fast_lift.py`) whose output is independently machine-checked by Lean/Rocq.
 2. **Complexity or performance regression:** Introduces an unmotivated **>10% regression** in core suite CPU/steps or Lean/Rocq compile time, **or** resolves edge cases by stacking ad-hoc heuristics (e.g. >2–3× LOC growth in a Tier 3 helper) instead of fixing the underlying representation.
+3. **Factual teaching drift (docs, Learn, homepage, or curriculum PRs only):** Teaching prose, trace widgets, diagrams, or CLI snippets teach a nonexistent kernel op, keyword, command, or file path, or display archived/simulated measurements alongside live runs without visible inline provenance.
 
 ### Non-Blocking Findings (cannot cap below 9.0)
 - Style nits, optional extra diagnostics on Tier 3 tools, hypothetical future extensions outside the PR's stated scope, or follow-up cleanups better tracked as a separate PR.

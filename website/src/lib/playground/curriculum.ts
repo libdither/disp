@@ -542,7 +542,7 @@ test rev_fast([]) = []
     verifyTypes: true,
     body: [
       'In untyped trees, `true` and `0` are both `t`, and nothing stops you from adding `false` to `3`. A **type** is a contract (`name : Type := value`) that the kernel checks before your code is trusted.',
-      'In disp, a base type like `Nat` or `Bool` is an ordinary boolean predicate (`Tree -> Bool`) written in disp itself, and function/dependent types are verified by our 471-line Lean/Rocq-proved core (`core/kernel.disp`) running your code on symbolic unknowns. Hit **Try breaking it** to watch the kernel reject a mismatch live!'
+      'In disp, a base type like `Nat` or `Bool` is an ordinary boolean predicate (`Tree -> Bool`) written in disp itself, and function/dependent types are verified by our ~800-line Lean/Rocq-proved core (`core/kernel.disp`) running your code on symbolic unknowns. Hit **Try breaking it** to watch the kernel reject a mismatch live!'
     ],
     concept: 'A type annotation `x : T := v` is verified by disp’s self-hosted kernel, not just a comment.',
     starter: `// Lesson 1: Types are checked contracts

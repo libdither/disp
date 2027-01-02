@@ -31,15 +31,15 @@
   const CLONE_CMD = [
     `git clone ${REPO}`,
     "cd disp",
-    "bin/disp test --profile core/kernel.test.disp",
     "bin/disp run examples/hello.disp",
+    "bin/disp test --profile core/kernel.test.disp",
   ].join("\n");
 
   let { data }: PageProps = $props();
   let activePresetId = $state<HomepagePresetId>("first-program");
   let broken = $state(false);
   let activeSyntax = $state<SyntaxViewId>("disp");
-  let perfMode = $state<PerfAnnotMode>("opt");
+  let perfMode = $state<PerfAnnotMode>("off");
 
   const presetItems: readonly WheelChipItem<HomepagePresetId>[] = $derived(
     data.presets.map((p) => ({
@@ -299,10 +299,20 @@
 
   const perfButtonTitle = $derived(
     perfMode === "off"
-      ? "Perf annotations: Off (click for Naive tree steps)"
+      ? "Show archived cost annotations (off — click for wasm-eval tree steps)"
       : perfMode === "naive"
-        ? "Perf annotations: Recorded wasm-eval steps (click for x86 sim)"
-        : "Perf annotations: x86-64 OOO sim cycles on zen3_prior (click to hide)",
+        ? "Showing archived wasm-eval tree steps (click for archived x86-64 simulator cycles)"
+        : "Showing archived x86-64 OOO simulator cycles on zen3_prior (click to hide)",
+  );
+  const perfButtonLabel = $derived(
+    perfMode === "off" ? "Cost" : perfMode === "naive" ? "Steps" : "x86 sim",
+  );
+  const perfProvenance = $derived(
+    perfMode === "naive"
+      ? "Archived wasm-eval tree steps (static snapshot; Run executes live in browser Wasm)."
+      : perfMode === "opt"
+        ? "Archived x86-64 simulator cycles on zen3_prior (static snapshot; Run executes in browser Wasm)."
+        : "",
   );
 
   let copied = $state(false);
@@ -346,7 +356,7 @@
       </div>
       <div class="hero-ctas">
         <a class="cta-btn primary" href={playgroundHref}>Playground</a>
-        <a class="cta-btn" href="{base}/learn/">Read the Docs</a>
+        <a class="cta-btn" href="{base}/learn/">Learn</a>
         <a class="start-link" href="#get-started">Get started ↓</a>
       </div>
     </div>
@@ -358,37 +368,52 @@
         <div class="pillars">
           <section class="pillar">
             <h2>Built on the tree calculus</h2>
+            <p class="pillar-intro">
+              Every value and function is a binary tree from one leaf <code>t</code> — programs
+              inspect programs directly without quoting, so the type checker lives inside disp.
+            </p>
             <TreeRules />
           </section>
 
           <section class="pillar">
             <h2>Choose your own type theory</h2>
             <p>
-              Types are just functions. Pick the class of types you need to
-              validate the properties you care about, or define your own and
-              verify their soundness and consistency against the core kernel.
+              Types are ordinary functions. Pick the type class you need, or define your own
+              and verify its soundness against the Lean/Rocq-proved core kernel.
             </p>
           </section>
 
           <section class="pillar">
             <h2>Specification-driven development</h2>
             <p>
-              Encode specifications directly as types. Disp checks implementations
-              against the kernel and searches for verified, fast native lowerings
-              — with proof-guided synthesis scaling from first-order fragments
-              toward general programs.
+              Encode specs directly as types. Disp verifies implementations and
+              <code>.opt.disp</code> rewrites today, with proof-guided lowering and live
+              self-improving optimization in progress.
             </p>
           </section>
+
+          <p class="research-links">
+            <span>Research:</span>
+            <a href="{REPO}/blob/main/FOUNDATIONS.md" target="_blank" rel="noopener">Foundations</a>
+            <span aria-hidden="true">·</span>
+            <a href="{base}/status/">Status &amp; benchmarks</a>
+            <span aria-hidden="true">·</span>
+            <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">Type system spec (PDF)</a>
+          </p>
         </div>
       </div>
 
       <!-- Borderless code directly on the page background -->
       <div class="code-naked">
         <div class="carousel-row">
+          <div class="lens-caption">
+            <span>Bidirectional syntax lenses</span>
+            <span class="lens-hint">same disp program · click, drag, or press play</span>
+          </div>
           <SyntaxCarousel
             bind:this={carouselRef}
             value={activeSyntax}
-            autoplay={true}
+            autoplay={false}
             showPlay={true}
             openHref={playgroundHref}
             openTitle="Open this preset in Playground"
@@ -454,7 +479,7 @@
           {:else}
             <button
               type="button"
-              class="perf-icon-btn {perfMode}"
+              class="labeled perf-icon-btn {perfMode}"
               data-perf={perfMode}
               onclick={cyclePerfMode}
               aria-label={perfButtonTitle}
@@ -540,6 +565,7 @@
                   <circle cx="8" cy="10.5" r="1.3" fill="currentColor" />
                 </svg>
               {/if}
+              <span>{perfButtonLabel}</span>
             </button>
           {/if}
         </div>
@@ -599,6 +625,9 @@
           {:else}
             {activePreset.summary}
           {/if}
+          {#if perfProvenance && activePresetId !== "first-program"}
+            <p class="perf-provenance">{perfProvenance}</p>
+          {/if}
         </div>
         {#if activeText.includes("@disp")}
           <p class="syntax-note">Blocks marked <code>@disp</code> keep their original Disp syntax in this view.</p>
@@ -623,7 +652,8 @@
       <h3>On Linux x86-64</h3>
       <p>
         Install Git, Bash, Cargo, Rust, GNU coreutils, findutils and <code>flock</code>.
-        The first run builds the compiler and can take a few minutes. Later runs reuse it.
+        The first run downloads a matching prebuilt seed binary (falling back to a Rust build
+        if offline) and caches it for later runs.
       </p>
       <div class="clone-bar">
         <code>{CLONE_CMD}</code>
@@ -807,7 +837,7 @@
   .pillars {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 17px;
   }
   .pillar h2,
   .pillar h3 {
@@ -822,6 +852,46 @@
     margin: 0;
     font-size: 0.92rem;
     line-height: 1.62;
+    color: var(--fg-muted);
+  }
+  .pillar-intro {
+    margin-bottom: 6px !important;
+  }
+  .research-links {
+    margin: 2px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.82rem;
+    color: var(--fg-faint);
+  }
+  .research-links a {
+    color: var(--fg-muted);
+  }
+  .research-links a:hover {
+    color: var(--fg);
+  }
+  .lens-caption {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 4px;
+    font-size: 0.72rem;
+    color: var(--fg-faint);
+  }
+  .lens-caption > span:first-child {
+    font-weight: 560;
+    color: var(--fg-muted);
+  }
+  .lens-hint {
+    font-size: 0.7rem;
+  }
+  .perf-provenance {
+    font-size: 0.76rem;
+    margin-top: 0.35rem;
     color: var(--fg-muted);
   }
 
@@ -1017,6 +1087,9 @@
     .code-stage-wrap { grid-row: 3; }
   }
 
+  .code-stage.annotated {
+    --code-size: 0.71rem;
+  }
   .code-stage.annotated .cline { display: flex; align-items: baseline; }
   .code-stage:not(.annotated) { width: 100%; }
   .code-stage:not(.annotated) .code-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1055,12 +1128,12 @@
   }
   .perf-row {
     margin-left: auto;
-    padding-left: 4px;
+    padding-left: 6px;
     user-select: none;
     display: inline-flex;
     align-items: baseline;
-    gap: 5px;
-    font-size: 0.66rem;
+    gap: 4px;
+    font-size: 0.62rem;
     line-height: var(--line-h);
     font-variant-numeric: tabular-nums;
     opacity: 0.92;

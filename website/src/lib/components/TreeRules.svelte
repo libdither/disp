@@ -9,8 +9,8 @@
   <div class="rcat-row">
     <span class="rcat-lbl">construction</span>
     <div class="rcat-items">
-      <svg viewBox="0 0 68 34" aria-label="△ @ x reduces to △ x">
-        <title>△ @ x ⟶ △ x (stem)</title>
+      <svg viewBox="0 0 68 34" aria-label="t applied to x reduces to t(x)">
+        <title>t(x) — stem (△ @ x ⟶ △ x)</title>
         <path d="M14 7 Q13 14.5 7 22" class="wire" />
         <path d="M14 7 Q15 14.5 21 22" class="ka" />
         <circle cx="14" cy="7" r="2.35" class="app" />
@@ -22,8 +22,8 @@
         <text x="55" y="30" class="lbl ka-t">x</text>
       </svg>
 
-      <svg viewBox="0 0 82 34" aria-label="(△ x) @ y reduces to △ x y">
-        <title>(△ x) @ y ⟶ △ x y (fork)</title>
+      <svg viewBox="0 0 82 34" aria-label="t(x) applied to y reduces to t(x, y)">
+        <title>t(x)(y) ⟶ t(x, y) — fork ((△ x) @ y ⟶ △ x y)</title>
         <path d="M16 6 Q15 10.5 9 15" class="wire" />
         <path d="M9 15 Q9 19.5 9 24" class="ka" />
         <path d="M16 6 Q17.3 12 25 18" class="kb" />
@@ -44,8 +44,8 @@
   <div class="rcat-row">
     <span class="rcat-lbl">K</span>
     <div class="rcat-items">
-      <svg viewBox="0 0 76 34" aria-label="△ △ y z reduces to y">
-        <title>△ △ y z ⟶ y</title>
+      <svg viewBox="0 0 76 34" aria-label="t(t, y) applied to z reduces to y">
+        <title>t(t, y)(z) ⟶ y (K: drop z)</title>
         <path d="M21 5 Q19.9 9.5 13 14" class="wire" />
         <path d="M21 5 Q22.5 10.5 32 16" class="del" />
         <path d="M13 14 Q12 19 6 24" class="del" />
@@ -64,8 +64,8 @@
   <div class="rcat-row">
     <span class="rcat-lbl">S</span>
     <div class="rcat-items">
-      <svg viewBox="0 0 98 34" aria-label="△ (△ x) y z reduces to x z (y z)">
-        <title>△ (△ x) y z ⟶ x z (y z)</title>
+      <svg viewBox="0 0 98 34" aria-label="t(t(x), y) applied to z reduces to x(z)(y(z))">
+        <title>t(t(x), y)(z) ⟶ x(z)(y(z)) (S: share z)</title>
         <path d="M22 5 Q20.7 9 13 13" class="wire" />
         <path d="M22 5 Q23.4 10 32 15" class="kc" />
         <path d="M13 13 Q12.2 16.5 7 20" class="wire" />
@@ -98,8 +98,8 @@
   <div class="rcat-row">
     <span class="rcat-lbl">triage</span>
     <div class="rcat-items">
-      <svg viewBox="0 0 74 34" aria-label="△ (△ w x) y △ reduces to w">
-        <title>△ (△ w x) y △ ⟶ w</title>
+      <svg viewBox="0 0 74 34" aria-label="t(t(w, x), y) applied to t reduces to w">
+        <title>t(t(w, x), y)(t) ⟶ w (triage: leaf)</title>
         <path d="M23 5 Q21.6 8.5 13 12" class="wire" />
         <path d="M23 5 Q24.5 10.5 34 16" class="del" />
         <path d="M13 12 Q12.3 15.5 8 19" class="wire" />
@@ -117,8 +117,8 @@
         <text x="63" y="20" class="lbl ka-t">w</text>
       </svg>
 
-      <svg viewBox="0 0 84 34" aria-label="△ (△ w x) y (△ u) reduces to x u">
-        <title>△ (△ w x) y (△ u) ⟶ x u</title>
+      <svg viewBox="0 0 84 34" aria-label="t(t(w, x), y) applied to t(u) reduces to x(u)">
+        <title>t(t(w, x), y)(t(u)) ⟶ x(u) (triage: stem)</title>
         <path d="M23 5 Q21.6 8.5 13 12" class="wire" />
         <path d="M23 5 Q24.5 9.5 34 14" class="wire" />
         <path d="M34 14 Q34 19 34 24" class="kc" />
@@ -142,8 +142,8 @@
         <text x="74" y="31" class="lbl kc-t">u</text>
       </svg>
 
-      <svg viewBox="0 0 92 34" aria-label="△ (△ w x) y (△ u v) reduces to y u v">
-        <title>△ (△ w x) y (△ u v) ⟶ y u v</title>
+      <svg viewBox="0 0 92 34" aria-label="t(t(w, x), y) applied to t(u, v) reduces to y(u, v)">
+        <title>t(t(w, x), y)(t(u, v)) ⟶ y(u, v) (triage: fork)</title>
         <path d="M23 5 Q21.6 8.5 13 12" class="wire" />
         <path d="M23 5 Q24.7 9.5 35 14" class="wire" />
         <path d="M35 14 Q34.3 19 30 24" class="kc" />
@@ -174,6 +174,14 @@
       </svg>
     </div>
   </div>
+
+  <p class="rules-key">
+    <span class="key-item"><svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><circle cx="5" cy="5" r="3" class="node" /></svg> leaf <code>t</code></span>
+    <span class="key-sep" aria-hidden="true">·</span>
+    <span class="key-item"><svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><circle cx="5" cy="5" r="3" class="app" /></svg> apply</span>
+    <span class="key-sep" aria-hidden="true">·</span>
+    <span class="key-item"><svg viewBox="0 0 14 10" width="13" height="9" aria-hidden="true"><path d="M1 5 L13 5" class="del" /></svg> dropped</span>
+  </p>
 </div>
 
 <style>
@@ -272,5 +280,27 @@
     fill: var(--err);
     font-weight: 400;
     opacity: 0.78;
+  }
+  .rules-key {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 0 0;
+    font-size: 0.74rem;
+    line-height: 1.4;
+    color: var(--fg-faint);
+  }
+  .key-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .key-item code {
+    font-size: 0.72rem;
+    padding: 0 3px;
+  }
+  .key-sep {
+    opacity: 0.55;
   }
 </style>
