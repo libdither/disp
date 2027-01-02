@@ -88,7 +88,7 @@
   />
 </svelte:head>
 
-<div class="status-shell">
+<div class="status-shell" class:wide={activeView === 'capabilities'}>
   <h1 class="sr-only">Disp Status &amp; Capabilities</h1>
   <!-- Quiet inline view switcher (no heavy header bar, strictly zero pills) -->
   <nav class="view-tabs" aria-label="Status sections">
@@ -141,6 +141,13 @@
     padding: 1.1rem 1.25rem 3.5rem;
     font-size: 0.86rem;
     color: var(--fg);
+  }
+  .status-shell.wide {
+    max-width: min(1720px, 100%);
+    padding: 0.35rem clamp(12px, 2.2vw, 34px) 3rem;
+  }
+  .status-shell.wide .view-tabs {
+    margin-bottom: 0.5rem;
   }
   .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .muted { color: var(--fg-muted); }

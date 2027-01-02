@@ -47,9 +47,22 @@ export interface CurvedLabelLayout {
   collided: boolean
 }
 
+export interface LangVisualMeta {
+  prominence: number
+  frontLayer: number
+  isParetoFront: boolean
+  /// 0 = full vivid family color, up to ~0.86 = heavily greyed-out background context
+  greyMix: number
+  /// 0..1 local spatial crowding on the active plot viewport
+  clutter: number
+  /// 0..1 age-based de-emphasis (modulated by mainstream importance)
+  ageFactor: number
+  year: number
+}
+
 export interface CurvedPlotLayout {
   curvePaths: Map<string, string>
-  prominenceByLang: Map<string, { prominence: number; frontLayer: number; isParetoFront: boolean }>
+  prominenceByLang: Map<string, LangVisualMeta>
   labels: CurvedLabelLayout[]
 }
 
@@ -97,6 +110,54 @@ const LANG_POPULARITY: Record<string, number> = {
   blood: 0.26,
   omega: 0.24,
   rattle: 0.24,
+  bend2: 0.26,
+}
+
+/// First-appearance year for each language, used alongside mainstream importance and local
+/// plot crowding to variably grey out older/cluttered/less-prominent background languages.
+export const LANG_YEAR: Record<string, number> = {
+  fortran: 1957,
+  commonlisp: 1984,
+  c: 1972,
+  scheme: 1975,
+  ada: 1980,
+  cpp: 1985,
+  erlang: 1986,
+  perl: 1987,
+  haskell: 1990,
+  python: 1991,
+  lua: 1993,
+  java: 1995,
+  javascript: 1995,
+  php: 1995,
+  ruby: 1995,
+  ocaml: 1996,
+  csharp: 2000,
+  d: 2001,
+  fsharp: 2005,
+  nim: 2008,
+  go: 2009,
+  dafny: 2009,
+  rust: 2010,
+  kotlin: 2011,
+  dart: 2011,
+  elixir: 2011,
+  julia: 2012,
+  typescript: 2012,
+  lean4: 2013,
+  swift: 2014,
+  crystal: 2014,
+  cakeml: 2014,
+  odin: 2016,
+  zig: 2016,
+  gleam: 2016,
+  verus: 2022,
+  blood: 2023,
+  omega: 2024,
+  rattle: 2024,
+  bend2: 2025,
+  'disp-today': 2025,
+  'disp-ideal': 2025,
 }
 
 /// NSGA-II non-dominated sorting over plotted curves in raw data coordinates.
@@ -158,15 +219,105 @@ export function computeParetoLayers(
   return layers
 }
 
-function computeVisualProminence(lang: HvLangRow, frontLayer: number): number {
-  if (lang.isDisp) return 1.0
+/// Compute 0..1 local spatial crowding per language in normalized plot coordinates.
+/// Curves packed tightly inside a dense cluster score near 1; isolated curves in open
+/// whitespace score near 0. Zooming spreads points apart, naturally lowering clutter.
+export function computeLocalClutter(curves: CurveInput[], bounds: PlotBounds): Map<string, number> {
+  const out = new Map<string, number>()
+  const w = Math.max(1, bounds.xMax - bounds.xMin)
+  const h = Math.max(1, bounds.yMax - bounds.yMin)
+  const inBounds = (p: Vec2) =>
+    p.x >= bounds.xMin - 8 && p.x <= bounds.xMax + 8 && p.y >= bounds.yMin - 8 && p.y <= bounds.yMax + 8
+
+  // Normalized visible points per curve (subsample to <= 7 points per curve for fast O(N^2) with N<=40)
+  const normPts: { id: string; pts: [number, number][] }[] = []
+  for (const c of curves) {
+    if (c.lang.isIdeal || c.pts.length === 0) continue
+    const vis = c.pts.filter(inBounds)
+    const src = vis.length > 0 ? vis : c.pts
+    const step = Math.max(1, Math.floor(src.length / 7))
+    const pts: [number, number][] = []
+    for (let i = 0; i < src.length; i += step) {
+      pts.push([(src[i]!.x - bounds.xMin) / w, (src[i]!.y - bounds.yMin) / h])
+    }
+    if (src.length > 1) {
+      const last = src[src.length - 1]!
+      pts.push([(last.x - bounds.xMin) / w, (last.y - bounds.yMin) / h])
+    }
+    normPts.push({ id: c.lang.id, pts })
+  }
+
+  const sigmaSq = 0.095 * 0.095
+  for (let i = 0; i < normPts.length; i++) {
+    const a = normPts[i]!
+    let density = 0
+    for (let j = 0; j < normPts.length; j++) {
+      if (i === j) continue
+      const b = normPts[j]!
+      let minD2 = Infinity
+      for (let pi = 0; pi < a.pts.length; pi++) {
+        const [ax, ay] = a.pts[pi]!
+        for (let pj = 0; pj < b.pts.length; pj++) {
+          const [bx, by] = b.pts[pj]!
+          const dx = ax - bx
+          const dy = ay - by
+          const d2 = dx * dx + dy * dy
+          if (d2 < minD2) minD2 = d2
+        }
+      }
+      density += Math.exp(-minD2 / sigmaSq)
+    }
+    out.set(a.id, clamp(density / 5.5, 0, 1))
+  }
+  return out
+}
+
+export const DEEMPHASIS_WEIGHTS = {
+  unimportance: 0.42,
+  age: 0.34,
+  clutter: 0.24,
+  ageRefYear: 2014,
+  paretoScale: 0.52,
+} as const
+
+/// Compute visual prominence and variable greying-out (`greyMix` in 0..0.94) from
+/// mainstream unimportance, Pareto front standing, language age, and local plot crowding.
+export function computeLanguageDeemphasis(opts: {
+  lang: HvLangRow
+  frontLayer: number
+  clutter: number
+  zoomFactor?: number
+}): LangVisualMeta {
+  const { lang, frontLayer, clutter, zoomFactor = 1 } = opts
+  const year = LANG_YEAR[lang.id] ?? 2005
+  const isParetoFront = !lang.isIdeal && frontLayer === 0
+  if (lang.isDisp) {
+    return { prominence: 1.0, frontLayer, isParetoFront, greyMix: 0, clutter, ageFactor: 0, year }
+  }
   const pop = LANG_POPULARITY[lang.id] ?? 0.25
   const pareto = Math.exp(-frontLayer * 0.46)
-  // Global Pareto Front 0 winners always pop into the foreground even if niche;
-  // mainstream anchors also stay clearly prominent even when dominated.
   const blended = 0.56 * pop + 0.44 * pareto
   const frontBoost = frontLayer === 0 ? 0.88 : frontLayer === 1 ? 0.64 : 0
-  return clamp(Math.max(blended, frontBoost), 0.18, 0.98)
+  const prominence = clamp(Math.max(blended, frontBoost), 0.18, 0.98)
+
+  const unimportance = 1 - pop
+  // Older languages ramp up smoothly before ~2014, modulated by mainstream importance so
+  // iconic anchors (C, C++, Python, JS) keep a light patina while legacy niche languages fade clearly.
+  const rawAge = clamp((DEEMPHASIS_WEIGHTS.ageRefYear - year) / 42, 0, 1)
+  const ageFactor = rawAge * (1 - 0.55 * pop)
+
+  // Weighted greying-out: unimportance + age + local spatial crowding (crowded niche curves fade most;
+  // isolated curves in open whitespace remain clearer).
+  let desatRaw =
+    DEEMPHASIS_WEIGHTS.unimportance * unimportance +
+    DEEMPHASIS_WEIGHTS.age * ageFactor +
+    DEEMPHASIS_WEIGHTS.clutter * clutter * (0.35 + 0.65 * unimportance)
+  if (isParetoFront) desatRaw *= DEEMPHASIS_WEIGHTS.paretoScale
+  // Zooming in spreads clusters apart and lifts background greying so inspected regions come alive.
+  const zoomLift = clamp(Math.log2(Math.max(1, zoomFactor)) * 0.26, 0, 0.72)
+  const greyMix = clamp(desatRaw * 1.15 * (1 - zoomLift), 0, 0.94)
+
+  return { prominence, frontLayer, isParetoFront, greyMix, clutter, ageFactor, year }
 }
 
 interface CubicSeg {
@@ -819,13 +970,19 @@ export function computeCurvedPlotLayout(opts: {
   yBetterHigh: boolean
   zoomFactor?: number
   showIdeal?: boolean
+  includeScore?: boolean
 }): CurvedPlotLayout {
-  const { curves, bounds, phone, xBetterHigh, yBetterHigh, zoomFactor = 1, showIdeal = false } = opts
+  const { curves, bounds, phone, xBetterHigh, yBetterHigh, zoomFactor = 1, showIdeal = false, includeScore = true } = opts
   const curvePaths = new Map<string, string>()
-  const prominenceByLang = new Map<string, { prominence: number; frontLayer: number; isParetoFront: boolean }>()
+  const prominenceByLang = new Map<string, LangVisualMeta>()
 
   const frontLayers = computeParetoLayers(curves, xBetterHigh, yBetterHigh)
+  const localClutter = computeLocalClutter(curves, bounds)
   const zoomBoost = Math.min(1.22, 1 + Math.max(0, zoomFactor - 1) * 0.08)
+  const plotW = Math.max(1, bounds.xMax - bounds.xMin)
+  // Smoothly scale font targets when rendering on wide fullscreen canvases (~1300px) while
+  // preserving compact sizing on 700px layouts and mobile screens.
+  const canvasScale = phone ? 1.0 : clamp(plotW / 740, 1.0, 1.34)
 
   const prepared: PreparedCurve[] = []
   const allDotsByLang = new Map<string, Vec2[]>()
@@ -839,12 +996,13 @@ export function computeCurvedPlotLayout(opts: {
     }
 
     const frontLayer = frontLayers.get(c.lang.id) ?? 99
-    const isParetoFront = !c.lang.isIdeal && frontLayer === 0
-    const prominence = computeVisualProminence(c.lang, frontLayer)
-    prominenceByLang.set(c.lang.id, { prominence, frontLayer, isParetoFront })
+    const clutter = localClutter.get(c.lang.id) ?? 0
+    const meta = computeLanguageDeemphasis({ lang: c.lang, frontLayer, clutter, zoomFactor })
+    const { prominence, isParetoFront } = meta
+    prominenceByLang.set(c.lang.id, meta)
 
     const isFocus = c.lang.isDisp
-    const text = curveLabelName(c.lang, c.score, phone, showIdeal, true)
+    const text = curveLabelName(c.lang, c.score, phone, showIdeal, includeScore)
     const oriented = orientLeftToRight(c.pts)
     const spline = oriented === c.pts ? visibleCurveSpline : buildSmoothSpline(oriented)
     const isMulti = spline.pts.length >= 2 && spline.totalLen > 0.5
@@ -878,11 +1036,11 @@ export function computeCurvedPlotLayout(opts: {
     }
     coarsePtsByLang.set(c.lang.id, coarse)
 
-    // Scale font target smoothly by visual prominence (Pareto front + popularity + Disp)
-    const baseMax = phone ? 6.8 + prominence * 3.1 : 5.9 + prominence * 3.2
-    const baseMin = phone ? 5.2 + prominence * 1.4 : 4.6 + prominence * 1.7
-    const maxFs = (isFocus ? (phone ? 10.2 : 9.5) : baseMax) * zoomBoost
-    const minFs = isFocus ? (phone ? 7.0 : 6.6) : baseMin
+    // Scale font target smoothly by visual prominence (Pareto front + popularity + Disp) and canvas width
+    const baseMax = (phone ? 6.8 + prominence * 3.1 : 5.9 + prominence * 3.2) * canvasScale
+    const baseMin = (phone ? 5.2 + prominence * 1.4 : 4.8 + prominence * 1.8) * Math.min(1.36, canvasScale)
+    const maxFs = (isFocus ? (phone ? 10.2 : 9.8 * canvasScale) : baseMax) * zoomBoost
+    const minFs = isFocus ? (phone ? 7.2 : 7.2 * Math.min(1.36, canvasScale)) : baseMin
 
     const visLen = visInterval ? Math.max(0, visInterval[1] - visInterval[0]) : 0
     const maxW = estimateLabelWidth(text, maxFs)

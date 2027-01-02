@@ -32,7 +32,12 @@ import type {
   HvLangRow,
   StatusSummaryPayload,
 } from "../src/lib/status/benchmarks.ts"
-import { computeCurvedPlotLayout } from "../src/lib/status/curved-labels.ts"
+import {
+  LANG_YEAR,
+  computeCurvedPlotLayout,
+  computeLanguageDeemphasis,
+  computeLocalClutter,
+} from "../src/lib/status/curved-labels.ts"
 import {
   buildFrontierInspectorState,
   buildSingleBenchmarkInspectorState,
@@ -1012,5 +1017,91 @@ describe("build-lang-benchmarks --check output comparator", () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true })
     }
+  })
+})
+
+describe("variable language de-emphasis and fullscreen curved layout", () => {
+  const fullBounds = { xMin: 58, xMax: 1320, yMin: 22, yMax: 600 }
+  const fullCurves = summary.languages
+    .filter((l: HvLangRow) => !l.isIdeal && l.d1?.frontierPS?.length)
+    .map((l: HvLangRow) => {
+      const rawPts = l.d1!.frontierPS!
+      const pts = rawPts.map(([x, y]) => ({
+        x: fullBounds.xMin + ((Math.log10(x) - Math.log10(450)) / (Math.log10(3000) - Math.log10(450))) * (fullBounds.xMax - fullBounds.xMin),
+        y: fullBounds.yMax - ((y - 20) / 70) * (fullBounds.yMax - fullBounds.yMin),
+      }))
+      return { lang: l, pts, rawPts, score: l.execHv ?? 50 }
+    })
+
+  it("places all measured labels with zero collisions on a fullscreen 1360x640 canvas and honors includeScore", () => {
+    const withScores = computeCurvedPlotLayout({
+      curves: fullCurves,
+      bounds: fullBounds,
+      phone: false,
+      xBetterHigh: false,
+      yBetterHigh: true,
+      zoomFactor: 1,
+      showIdeal: false,
+      includeScore: true,
+    })
+    assert.equal(withScores.labels.length, fullCurves.length)
+    assert.equal(withScores.labels.filter(l => /\(\d+\)$/.test(l.text)).length, fullCurves.length)
+    assert.equal(withScores.labels.filter(l => l.collided).length, 0)
+    const sizes = withScores.labels.map(l => l.fontSize).sort((a, b) => a - b)
+    const medianFs = sizes[Math.floor(sizes.length / 2)]!
+    assert.ok(sizes[0]! >= 6.5, `min fullscreen label font too small: ${sizes[0]}`)
+    assert.ok(medianFs >= 8.5, `median fullscreen label font too small: ${medianFs}`)
+
+    const namesOnly = computeCurvedPlotLayout({
+      curves: fullCurves,
+      bounds: fullBounds,
+      phone: false,
+      xBetterHigh: false,
+      yBetterHigh: true,
+      zoomFactor: 1,
+      showIdeal: false,
+      includeScore: false,
+    })
+    assert.equal(namesOnly.labels.length, fullCurves.length)
+    assert.equal(namesOnly.labels.filter(l => /\(\d+\)$/.test(l.text)).length, 0)
+    assert.equal(namesOnly.labels.filter(l => l.collided).length, 0)
+  })
+
+  it("greys out languages variably by unimportance, local clutter, and age, and lifts greying on zoom", () => {
+    const disp = langById.get("disp-today")!
+    const rust = langById.get("rust")!
+    const zig = langById.get("zig")!
+    const fortran = langById.get("fortran")!
+    const ada = langById.get("ada")!
+    assert.ok(disp && rust && zig && fortran && ada)
+    assert.ok(LANG_YEAR[fortran.id]! < 1970 && LANG_YEAR[zig.id]! >= 2015)
+
+    // Disp is never greyed out
+    const dispFade = computeLanguageDeemphasis({ lang: disp, frontLayer: 3, clutter: 1, zoomFactor: 1 })
+    assert.equal(dispFade.greyMix, 0)
+
+    // Older, less mainstream languages grey out more than modern mainstream ones at equal layer & clutter
+    const rustFade = computeLanguageDeemphasis({ lang: rust, frontLayer: 1, clutter: 0.5, zoomFactor: 1 })
+    const zigFade = computeLanguageDeemphasis({ lang: zig, frontLayer: 1, clutter: 0.5, zoomFactor: 1 })
+    const fortranFade = computeLanguageDeemphasis({ lang: fortran, frontLayer: 1, clutter: 0.5, zoomFactor: 1 })
+    const adaFade = computeLanguageDeemphasis({ lang: ada, frontLayer: 1, clutter: 0.5, zoomFactor: 1 })
+    assert.ok(fortranFade.greyMix > zigFade.greyMix, `Fortran (${fortranFade.greyMix}) should grey out more than Zig (${zigFade.greyMix})`)
+    assert.ok(adaFade.greyMix > rustFade.greyMix, `Ada (${adaFade.greyMix}) should grey out more than Rust (${rustFade.greyMix})`)
+    assert.ok(fortranFade.ageFactor > zigFade.ageFactor)
+
+    // Higher local clutter increases greying; Pareto front 0 reduces greying; zooming in lifts greying
+    const sparse = computeLanguageDeemphasis({ lang: ada, frontLayer: 2, clutter: 0.05, zoomFactor: 1 })
+    const crowded = computeLanguageDeemphasis({ lang: ada, frontLayer: 2, clutter: 0.95, zoomFactor: 1 })
+    const front = computeLanguageDeemphasis({ lang: ada, frontLayer: 0, clutter: 0.95, zoomFactor: 1 })
+    const zoomed = computeLanguageDeemphasis({ lang: ada, frontLayer: 2, clutter: 0.95, zoomFactor: 4 })
+    assert.ok(crowded.greyMix > sparse.greyMix, "crowded regions should grey out more than sparse regions")
+    assert.ok(front.greyMix < crowded.greyMix, "Pareto front languages should stay brighter than dominated layers")
+    assert.ok(zoomed.greyMix < crowded.greyMix, "zooming in should lift greying to reveal crowded detail")
+
+    // Local clutter detects the dense cluster vs isolated points
+    const clutter = computeLocalClutter(fullCurves, fullBounds)
+    assert.equal(clutter.size, fullCurves.length)
+    const vals = [...clutter.values()]
+    assert.ok(Math.max(...vals) > 0.7 && Math.min(...vals) < 0.35, "clutter should span from isolated to crowded regions")
   })
 })

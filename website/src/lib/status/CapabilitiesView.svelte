@@ -22,7 +22,12 @@
     loadFrontierDetails,
     singlePointNeedsFrontierDetails,
   } from '$lib/status/dot-inspector-data'
-  import { computeCurvedPlotLayout, smoothCurvePath } from '$lib/status/curved-labels'
+  import {
+    DEEMPHASIS_WEIGHTS,
+    computeCurvedPlotLayout,
+    smoothCurvePath,
+    type LangVisualMeta,
+  } from '$lib/status/curved-labels'
   import DispLedgerSection, { type LedgerTab } from '$lib/status/DispLedgerSection.svelte'
   import {
     AMORTIZATION_PRESETS,
@@ -169,11 +174,25 @@
     )
     crossoverPresetId = matched?.id ?? null
   }
-  type Drawer = 'axes' | 'filters' | 'guide'
+  type Drawer = 'axes' | 'filters' | 'guide' | 'rankings'
   let drawer = $state<Drawer | null>(null)
+  let rankingsSearch = $state('')
+  let rankingsSearchEl = $state<HTMLInputElement | null>(null)
+  let rankingsDialogEl = $state<HTMLDialogElement | null>(null)
   function toggleDrawer(next: Drawer) {
     drawer = drawer === next ? null : next
   }
+
+  $effect(() => {
+    const dlg = rankingsDialogEl
+    if (!dlg) return
+    if (drawer === 'rankings') {
+      if (!dlg.open) dlg.showModal()
+      void tick().then(() => rankingsSearchEl?.focus({ preventScroll: true }))
+    } else if (dlg.open) {
+      dlg.close()
+    }
+  })
 
   let codeModalTarget = $state<CodeModalTarget | null>(null)
   let hoveredDot = $state<{ langId: string; dotIdx: number } | null>(null)
@@ -212,6 +231,8 @@
   let requireFullCov = $state(false)
   let showTopOnly = $state(false)
   let localOnly = $state(false)
+  let smartFade = $state(true)
+  let showLabelScores = $state(true)
   let enabledFams = $state<Record<FamilyId, boolean>>({
     disp: true,
     verified: true,
@@ -228,6 +249,8 @@
     requireFullCov = false
     showTopOnly = false
     localOnly = false
+    smartFade = true
+    showLabelScores = true
     for (const f of FAMILIES) enabledFams[f.id] = true
     pushUrlState()
   }
@@ -235,6 +258,8 @@
   const defaultLanguage = 'rust'
   let pinnedLangId = $state<string>(defaultLanguage)
   let hoveredLangId = $state<string | null>(null)
+  let selectedDotIdx = $state<number | null>(null)
+  let liveNotice = $state('')
 
   // Per-domain lazy-loaded benchmark variants (splits ~2 MiB monolithic JSON into 6 chunks)
   const domainVariantCache = new Map<DomainId, Promise<BenchmarkVariantsPayload>>()
@@ -422,8 +447,9 @@
     if (url.href !== window.location.href) pushState(url, {})
   }
 
-  function pinLanguage(id: string) {
+  function pinLanguage(id: string, dotIdx?: number) {
     pinnedLangId = id
+    selectedDotIdx = dotIdx ?? null
     hoveredLangId = null
     pushUrlState()
   }
@@ -691,9 +717,29 @@
   )
 
   const phone = new MediaQuery('(max-width: 620px)')
-  const W2 = $derived(phone.current ? 380 : 700)
-  const H2 = $derived(phone.current ? 336 : 435)
-  const PAD2 = $derived(phone.current ? { l: 48, r: 16, t: 18, b: 40 } : { l: 54, r: 18, t: 20, b: 38 })
+  let stageEl = $state<HTMLDivElement | null>(null)
+  let stageSize = $state<{ w: number; h: number } | null>(null)
+  const W2 = $derived(stageSize ? Math.max(300, Math.round(stageSize.w)) : (phone.current ? 360 : 1120))
+  const H2 = $derived(stageSize ? Math.max(320, Math.round(stageSize.h)) : (phone.current ? 440 : 580))
+  const PAD2 = $derived(phone.current ? { l: 44, r: 14, t: 22, b: 36 } : { l: 54, r: 22, t: 24, b: 40 })
+
+  $effect(() => {
+    const el = stageEl
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const r = el.getBoundingClientRect()
+      const nw = Math.round(r.width)
+      const nh = Math.round(r.height)
+      if (nw < 240 || nh < 240) return
+      if (!stageSize || Math.abs(stageSize.w - nw) >= 4 || Math.abs(stageSize.h - nh) >= 4) {
+        stageSize = { w: nw, h: nh }
+      }
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  })
 
   function paretoMinBy<T>(items: T[], getPt: (item: T) => [number, number]): T[] {
     const sorted = [...items].sort((a, b) => {
@@ -830,8 +876,15 @@
   }
 
   const MIN_ZOOM_SPAN = 0.04
+  const UNIT_ZOOM: ZoomWindow = { x0: 0, x1: 1, y0: 0, y1: 1 }
   let zoomView = $state<ZoomWindow | null>(null)
+  let liveZoomView = $state<ZoomWindow | null>(null)
+  let pendingLiveZoom: ZoomWindow | null = null
+  let liveZoomRaf = 0
+  let liveZoomSettleTimer: ReturnType<typeof setTimeout> | null = null
   let svg2dEl = $state<SVGSVGElement | null>(null)
+  let zoomSheetEl = $state<SVGGElement | null>(null)
+  let chartFocused = $state(false)
   let brushRect = $state<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
   let panActive = $state(false)
   let suppressPlotAnim = false
@@ -851,6 +904,68 @@
     | { kind: 'pan'; startClientX: number; startClientY: number; startView: ZoomWindow; moved: boolean }
     | null = null
 
+  function clearLiveZoomTimers() {
+    if (liveZoomRaf) {
+      cancelAnimationFrame(liveZoomRaf)
+      liveZoomRaf = 0
+    }
+    if (liveZoomSettleTimer != null) {
+      clearTimeout(liveZoomSettleTimer)
+      liveZoomSettleTimer = null
+    }
+  }
+
+  function applySheetTransform(cur: ZoomWindow | null) {
+    const sheet = zoomSheetEl
+    if (!sheet) return
+    const base = zoomView ?? UNIT_ZOOM
+    const target = cur ?? UNIT_ZOOM
+    const bSpanX = Math.max(1e-6, base.x1 - base.x0)
+    const bSpanY = Math.max(1e-6, base.y1 - base.y0)
+    const tSpanX = Math.max(1e-6, target.x1 - target.x0)
+    const tSpanY = Math.max(1e-6, target.y1 - target.y0)
+    const sx = bSpanX / tSpanX
+    const sy = bSpanY / tSpanY
+    const innerW = Math.max(1, W2 - PAD2.l - PAD2.r - 2 * plot2dMeta.xPadInset)
+    const innerH = Math.max(1, H2 - PAD2.t - PAD2.b)
+    const tx = ((base.x0 - target.x0) / tSpanX) * innerW
+    const ty = plot2dMeta.yBetterHigh
+      ? ((target.y1 - base.y1) / tSpanY) * innerH
+      : ((base.y0 - target.y0) / tSpanY) * innerH
+    if (Math.abs(sx - 1) < 1e-4 && Math.abs(sy - 1) < 1e-4 && Math.abs(tx) < 0.05 && Math.abs(ty) < 0.05) {
+      sheet.style.transform = ''
+    } else {
+      sheet.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${sx.toFixed(5)}, ${sy.toFixed(5)})`
+    }
+  }
+
+  function commitLiveZoom() {
+    clearLiveZoomTimers()
+    const next = pendingLiveZoom
+    pendingLiveZoom = null
+    liveZoomView = null
+    if (zoomSheetEl) zoomSheetEl.style.transform = ''
+    suppressPlotAnim = true
+    zoomView = next
+  }
+
+  function scheduleLiveZoom(next: ZoomWindow | null, settleDelayMs = 115) {
+    pendingLiveZoom = next
+    if (settleDelayMs <= 0) {
+      commitLiveZoom()
+      return
+    }
+    if (!liveZoomRaf) {
+      liveZoomRaf = requestAnimationFrame(() => {
+        liveZoomRaf = 0
+        liveZoomView = pendingLiveZoom
+        applySheetTransform(pendingLiveZoom)
+      })
+    }
+    if (liveZoomSettleTimer != null) clearTimeout(liveZoomSettleTimer)
+    liveZoomSettleTimer = setTimeout(commitLiveZoom, settleDelayMs)
+  }
+
   const zoomContextKey = $derived(
     `${plotMode}|${activeBenchmarkId}|${singleBmAxis}|${chartX.join(',')}|${chartY.join(',')}`,
   )
@@ -858,12 +973,17 @@
   $effect(() => {
     const k = zoomContextKey
     if (lastZoomContextKey && k !== lastZoomContextKey) {
+      clearLiveZoomTimers()
+      pendingLiveZoom = null
+      liveZoomView = null
+      if (zoomSheetEl) zoomSheetEl.style.transform = ''
       if (zoomView) {
         suppressPlotAnim = true
         zoomView = null
       }
       inspectedDot = null
       hoveredDot = null
+      selectedDotIdx = null
     }
     lastZoomContextKey = k
   })
@@ -1089,10 +1209,39 @@
     return { ...b, xMin, xMax, yMin, yMax, xTicks, yTicks }
   })
 
+  const activeZoomView = $derived(liveZoomView ?? zoomView)
+
+  // Lightweight live axis frame updated smoothly during wheel/pinch/pan without triggering curved-label layout
+  const liveAxisMeta2d = $derived.by(() => {
+    const b = basePlot2d
+    const z = activeZoomView
+    const [xMin, xMax] = z ? applyZoomWindow(b.xMin, b.xMax, b.xScale, z.x0, z.x1) : [b.xMin, b.xMax]
+    const [yMin, yMax] = z ? applyZoomWindow(b.yMin, b.yMax, b.yScale, z.y0, z.y1) : [b.yMin, b.yMax]
+    const xTicks =
+      b.baseXTicks ??
+      (b.xScale === 'log'
+        ? niceLogTicks(xMin, xMax, phone.current ? 5 : 7)
+        : niceLinearTicks(xMin, xMax, phone.current ? 4 : 7))
+    const yTicks =
+      b.baseYTicks ??
+      (b.yScale === 'log'
+        ? niceLogTicks(yMin, yMax, 5)
+        : niceLinearTicks(yMin, yMax, 6))
+    return { ...b, xMin, xMax, yMin, yMax, xTicks, yTicks }
+  })
+
   const zoomFactor2d = $derived.by(() => {
     if (!zoomView) return 1
     const zx = 1 / Math.max(0.01, zoomView.x1 - zoomView.x0)
     const zy = 1 / Math.max(0.01, zoomView.y1 - zoomView.y0)
+    return Math.max(zx, zy)
+  })
+
+  const liveZoomFactor2d = $derived.by(() => {
+    const z = activeZoomView
+    if (!z) return 1
+    const zx = 1 / Math.max(0.01, z.x1 - z.x0)
+    const zy = 1 / Math.max(0.01, z.y1 - z.y0)
     return Math.max(zx, zy)
   })
 
@@ -1125,13 +1274,37 @@
     )
   }
 
+  function px2XAxis(val: number): number {
+    const m = liveAxisMeta2d
+    return mapAxisCoord(
+      val,
+      { title: '', scale: m.xScale, min: m.xMin, max: m.xMax, ticks: [], fmtTick: m.fmtX, betterHigh: m.idealRight, axisLabel: '', isIndex: false },
+      PAD2.l + m.xPadInset,
+      W2 - PAD2.r - m.xPadInset,
+      false,
+      false,
+    )
+  }
+
+  function px2YAxis(val: number): number {
+    const m = liveAxisMeta2d
+    return mapAxisCoord(
+      val,
+      { title: '', scale: m.yScale, min: m.yMin, max: m.yMax, ticks: [], fmtTick: m.fmtY, betterHigh: m.yBetterHigh, axisLabel: '', isIndex: false },
+      PAD2.t,
+      H2 - PAD2.b,
+      true,
+      false,
+    )
+  }
+
   const visibleXTicks = $derived.by(() => {
-    const { xTicks, fmtX } = plot2dMeta
+    const { xTicks, fmtX } = liveAxisMeta2d
     let edge = -Infinity
-    const cw = phone.current ? 3.8 : 3.2
-    const gap = phone.current ? 6 : 10
+    const cw = phone.current ? 4.2 : 3.6
+    const gap = phone.current ? 8 : 14
     return xTicks.filter(t => {
-      const x = px2X(t)
+      const x = px2XAxis(t)
       if (x < PAD2.l - 2 || x > W2 - PAD2.r + 2) return false
       const half = fmtX(t).length * cw
       if (x - half < edge) return false
@@ -1141,12 +1314,12 @@
   })
 
   const visibleYTicks = $derived.by(() => {
-    const { yTicks } = plot2dMeta
+    const { yTicks } = liveAxisMeta2d
     const kept: { t: number; y: number }[] = []
     for (const t of yTicks) {
-      const y = px2Y(t)
+      const y = px2YAxis(t)
       if (y < PAD2.t - 2 || y > H2 - PAD2.b + 2) continue
-      if (kept.some(k => Math.abs(k.y - y) < 14)) continue
+      if (kept.some(k => Math.abs(k.y - y) < 22)) continue
       kept.push({ t, y })
     }
     return kept.map(k => k.t)
@@ -1175,9 +1348,9 @@
     }
   }
 
-  function zoom2dAt(factor: number, svgX?: number, svgY?: number) {
+  function zoom2dAt(factor: number, svgX?: number, svgY?: number, settleDelayMs = 115) {
     if (!canZoom2d) return
-    const cur = zoomView ?? { x0: 0, x1: 1, y0: 0, y1: 1 }
+    const cur = pendingLiveZoom ?? liveZoomView ?? zoomView ?? UNIT_ZOOM
     const xLo = PAD2.l + plot2dMeta.xPadInset
     const xHi = W2 - PAD2.r - plot2dMeta.xPadInset
     const yLo = PAD2.t
@@ -1192,33 +1365,40 @@
     const nySpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.y1 - cur.y0) * factor))
     const nx0 = ax - fx * nxSpan
     const ny0 = ay - fy * nySpan
-    suppressPlotAnim = true
-    zoomView = clampZoomWindow({ x0: nx0, x1: nx0 + nxSpan, y0: ny0, y1: ny0 + nySpan })
+    const next = clampZoomWindow({ x0: nx0, x1: nx0 + nxSpan, y0: ny0, y1: ny0 + nySpan })
+    scheduleLiveZoom(next, settleDelayMs)
   }
 
   function zoom2dBy(factor: number) {
-    zoom2dAt(factor)
+    const fc = focusLang ? curveByLangId.get(focusLang.id) : undefined
+    const pt = fc && fc.pts.length > 0 ? fc.pts[Math.min(activeDotIdx, fc.pts.length - 1)] : undefined
+    const inView = pt && pt.x >= PAD2.l && pt.x <= W2 - PAD2.r && pt.y >= PAD2.t && pt.y <= H2 - PAD2.b
+    zoom2dAt(factor, inView ? pt.x : undefined, inView ? pt.y : undefined, 95)
   }
 
   function resetZoom2d() {
+    clearLiveZoomTimers()
+    pendingLiveZoom = null
+    liveZoomView = null
+    if (zoomSheetEl) zoomSheetEl.style.transform = ''
     if (!zoomView) return
     suppressPlotAnim = true
     zoomView = null
   }
 
-  function pan2dFrom(startView: ZoomWindow, dxSvg: number, dySvg: number) {
+  function pan2dFrom(startView: ZoomWindow, dxSvg: number, dySvg: number, settleDelayMs = 140) {
     const plotW = Math.max(1, W2 - PAD2.r - PAD2.l - 2 * plot2dMeta.xPadInset)
     const plotH = Math.max(1, H2 - PAD2.b - PAD2.t)
     const dxData = -(dxSvg / plotW) * (startView.x1 - startView.x0)
     const dyScreen = -(dySvg / plotH)
     const dyData = (plot2dMeta.yBetterHigh ? -dyScreen : dyScreen) * (startView.y1 - startView.y0)
-    suppressPlotAnim = true
-    zoomView = clampZoomWindow({
+    const next = clampZoomWindow({
       x0: startView.x0 + dxData,
       x1: startView.x1 + dxData,
       y0: startView.y0 + dyData,
       y1: startView.y1 + dyData,
     })
+    scheduleLiveZoom(next, settleDelayMs)
   }
 
   function on2dPointerDown(ev: PointerEvent) {
@@ -1226,7 +1406,8 @@
     const pt = clientToSvg2d(ev.clientX, ev.clientY)
     if (!pt) return
     if (pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
-    const mode: 'brush' | 'pan' = zoomView && !ev.shiftKey ? 'pan' : 'brush'
+    const activeZ = pendingLiveZoom ?? liveZoomView ?? zoomView
+    const mode: 'brush' | 'pan' = activeZ && !ev.shiftKey ? 'pan' : 'brush'
     drag2d = {
       mode,
       pointerId: ev.pointerId,
@@ -1234,7 +1415,7 @@
       startClientY: ev.clientY,
       startSvgX: pt.x,
       startSvgY: pt.y,
-      startView: zoomView ? { ...zoomView } : { x0: 0, x1: 1, y0: 0, y1: 1 },
+      startView: activeZ ? { ...activeZ } : { ...UNIT_ZOOM },
       moved: false,
     }
   }
@@ -1251,7 +1432,7 @@
     if (!pt) return
     if (drag2d.mode === 'pan') {
       panActive = true
-      pan2dFrom(drag2d.startView, pt.x - drag2d.startSvgX, pt.y - drag2d.startSvgY)
+      pan2dFrom(drag2d.startView, pt.x - drag2d.startSvgX, pt.y - drag2d.startSvgY, 180)
     } else {
       const cx = Math.max(PAD2.l, Math.min(W2 - PAD2.r, pt.x))
       const cy = Math.max(PAD2.t, Math.min(H2 - PAD2.b, pt.y))
@@ -1272,6 +1453,10 @@
     if (!d.moved) return
     justDragged2d = true
     setTimeout(() => { justDragged2d = false }, 50)
+    if (d.mode === 'pan') {
+      if (pendingLiveZoom !== null || liveZoomView !== null) commitLiveZoom()
+      return
+    }
     if (d.mode === 'brush' && br) {
       const bw = Math.abs(br.x1 - br.x0)
       const bh = Math.abs(br.y1 - br.y0)
@@ -1293,6 +1478,10 @@
       const nx1 = sv.x0 + fx1 * (sv.x1 - sv.x0)
       const ny0 = sv.y0 + fy0 * (sv.y1 - sv.y0)
       const ny1 = sv.y0 + fy1 * (sv.y1 - sv.y0)
+      clearLiveZoomTimers()
+      pendingLiveZoom = null
+      liveZoomView = null
+      if (zoomSheetEl) zoomSheetEl.style.transform = ''
       suppressPlotAnim = true
       zoomView = clampZoomWindow({
         x0: bw >= 10 ? nx0 : sv.x0,
@@ -1307,22 +1496,31 @@
     if (!canZoom2d) return
     const pt = clientToSvg2d(ev.clientX, ev.clientY)
     if (!pt || pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
-    zoom2dAt(ev.shiftKey ? 2 : 0.5, pt.x, pt.y)
+    zoom2dAt(ev.shiftKey ? 2 : 0.5, pt.x, pt.y, 0)
   }
 
   $effect(() => {
     const el = svg2dEl
     if (!el) return
     const onWheel = (ev: WheelEvent) => {
-      if (!canZoom2d || (!ev.ctrlKey && !ev.metaKey)) return
+      if (!canZoom2d) return
+      const activeZ = pendingLiveZoom ?? liveZoomView ?? zoomView
+      const wantsZoom =
+        ev.ctrlKey ||
+        ev.metaKey ||
+        chartFocused ||
+        activeZ != null ||
+        (ev.deltaY < 0 && window.scrollY <= 24)
+      if (!wantsZoom) return
       const pt = clientToSvg2d(ev.clientX, ev.clientY)
       if (!pt || pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
       ev.preventDefault()
       const factor = Math.max(0.75, Math.min(1.35, Math.exp(ev.deltaY * 0.004)))
-      zoom2dAt(factor, pt.x, pt.y)
+      zoom2dAt(factor, pt.x, pt.y, 115)
     }
     const onTouchStart = (ev: TouchEvent) => {
       if (!canZoom2d) return
+      const activeZ = pendingLiveZoom ?? liveZoomView ?? zoomView
       if (ev.touches.length === 2) {
         const a = ev.touches[0]!
         const b = ev.touches[1]!
@@ -1334,16 +1532,16 @@
             kind: 'pinch',
             startDist: dist,
             startMid: mid,
-            startView: zoomView ? { ...zoomView } : { x0: 0, x1: 1, y0: 0, y1: 1 },
+            startView: activeZ ? { ...activeZ } : { ...UNIT_ZOOM },
           }
         }
-      } else if (ev.touches.length === 1 && zoomView) {
+      } else if (ev.touches.length === 1 && activeZ) {
         const t = ev.touches[0]!
         touchGesture2d = {
           kind: 'pan',
           startClientX: t.clientX,
           startClientY: t.clientY,
-          startView: { ...zoomView },
+          startView: { ...activeZ },
           moved: false,
         }
       }
@@ -1369,13 +1567,13 @@
         const ay = sv.y0 + fy * (sv.y1 - sv.y0)
         const nxSpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.x1 - sv.x0) * factor))
         const nySpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.y1 - sv.y0) * factor))
-        suppressPlotAnim = true
-        zoomView = clampZoomWindow({
+        const next = clampZoomWindow({
           x0: ax - fx * nxSpan,
           x1: ax - fx * nxSpan + nxSpan,
           y0: ay - fy * nySpan,
           y1: ay - fy * nySpan + nySpan,
         })
+        scheduleLiveZoom(next, 180)
         justDragged2d = true
       } else if (touchGesture2d.kind === 'pan' && ev.touches.length === 1) {
         const t = ev.touches[0]!
@@ -1385,18 +1583,19 @@
         ev.preventDefault()
         const dxSvg = ((t.clientX - touchGesture2d.startClientX) / Math.max(1, rect.width)) * W2
         const dySvg = ((t.clientY - touchGesture2d.startClientY) / Math.max(1, rect.height)) * H2
-        pan2dFrom(touchGesture2d.startView, dxSvg, dySvg)
+        pan2dFrom(touchGesture2d.startView, dxSvg, dySvg, 180)
         justDragged2d = true
       }
     }
     const onTouchEnd = () => {
       if (touchGesture2d && (touchGesture2d.kind === 'pinch' || touchGesture2d.moved)) {
+        if (pendingLiveZoom !== null || liveZoomView !== null) commitLiveZoom()
         setTimeout(() => { justDragged2d = false }, 60)
       }
       touchGesture2d = null
     }
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' && zoomView && !codeModalTarget && !inspectedDot && !nearby.length) {
+      if (ev.key === 'Escape' && (zoomView || liveZoomView) && !codeModalTarget && !inspectedDot && !nearby.length && drawer !== 'rankings') {
         resetZoom2d()
       }
     }
@@ -1407,6 +1606,7 @@
     el.addEventListener('touchcancel', onTouchEnd)
     window.addEventListener('keydown', onKeyDown)
     return () => {
+      clearLiveZoomTimers()
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('touchstart', onTouchStart)
       el.removeEventListener('touchmove', onTouchMove)
@@ -1564,7 +1764,7 @@
     if (!showCurvedLabels) {
       return {
         curvePaths: new Map<string, string>(),
-        prominenceByLang: new Map<string, { prominence: number; frontLayer: number; isParetoFront: boolean }>(),
+        prominenceByLang: new Map<string, LangVisualMeta>(),
         labels: [],
       }
     }
@@ -1576,8 +1776,29 @@
       yBetterHigh: plot2dMeta.yBetterHigh,
       zoomFactor: zoomFactor2d,
       showIdeal,
+      includeScore: showLabelScores,
     })
   })
+
+  function langStrokeColor(col: string, greyMix: number, active: boolean, hasHov: boolean, isDisp: boolean): string {
+    if (isDisp || active) return col
+    const mix = hasHov ? Math.max(greyMix, 0.78) : smartFade ? greyMix : 0
+    if (mix <= 0.02) return col
+    const pct = Math.max(6, Math.round((1 - mix) * 100))
+    return `color-mix(in oklab, ${col} ${pct}%, var(--fg-faint))`
+  }
+
+  function langLabelColor(col: string, greyMix: number, effProm: number, active: boolean, hasHov: boolean, isDisp: boolean): string {
+    if (isDisp) return 'var(--ok)'
+    if (active) return `color-mix(in oklab, ${col} 78%, var(--fg))`
+    const mix = hasHov ? Math.max(greyMix, 0.82) : smartFade ? greyMix : 0
+    if (mix > 0.02) {
+      const colPct = Math.max(6, Math.round((1 - mix) * 78))
+      const neutral = mix > 0.44 ? 'var(--fg-faint)' : 'var(--fg-muted)'
+      return `color-mix(in oklab, ${col} ${colPct}%, ${neutral})`
+    }
+    return `color-mix(in oklab, ${col} ${Math.round(64 + effProm * 14)}%, var(--fg))`
+  }
 
   const orderedLabels2d = $derived.by(() =>
     [...curvedLayout2d.labels].sort((a, b) => {
@@ -2233,6 +2454,106 @@
   const hoveredLang = $derived(hoveredLangId ? visibleLangs.find(l => l.id === hoveredLangId) ?? null : null)
   const focusLang = $derived(hoveredLang ?? pinnedLang)
 
+  const activeFocusCurve = $derived((plotMode === '2d' || activeBenchmark) && focusLang ? curveByLangId.get(focusLang.id) ?? null : null)
+  const activeDotIdx = $derived.by(() => {
+    const pts = activeFocusCurve?.pts
+    if (!pts || pts.length === 0) return 0
+    if (hoveredDot && focusLang && hoveredDot.langId === focusLang.id) {
+      return Math.max(0, Math.min(pts.length - 1, hoveredDot.dotIdx))
+    }
+    if (selectedDotIdx != null) {
+      return Math.max(0, Math.min(pts.length - 1, selectedDotIdx))
+    }
+    return pts.length - 1
+  })
+
+  const activeSelectedRawPt = $derived<[number, number] | null>(
+    activeFocusCurve?.rawPts?.[activeDotIdx] ?? null,
+  )
+
+  const filteredRankEntries = $derived.by(() => {
+    const q = rankingsSearch.trim().toLowerCase()
+    if (!q) return rankedEntries
+    const scoreMatch = (l: HvLangRow) => {
+      const short = plotName(l).toLowerCase()
+      const full = l.label.toLowerCase()
+      if (short === q || full === q) return 0
+      if (short.startsWith(q) || full.startsWith(q)) return 1
+      return 2
+    }
+    return rankedEntries
+      .filter(e => e.lang.label.toLowerCase().includes(q) || plotName(e.lang).toLowerCase().includes(q))
+      .sort((a, b) => scoreMatch(a.lang) - scoreMatch(b.lang))
+  })
+
+  const selectableLangs = $derived.by(() => {
+    const list = rankedEntries.map(e => e.lang)
+    return list.length > 0 ? list : visibleLangs
+  })
+
+  function stepSelectedLanguage(delta: number) {
+    const list = selectableLangs
+    if (!list.length) return
+    const curIdx = list.findIndex(l => l.id === pinnedLang?.id)
+    const next = list[((curIdx < 0 ? 0 : curIdx) + delta + list.length) % list.length]!
+    pinLanguage(next.id)
+    liveNotice = `${next.label} selected`
+  }
+
+  function stepSelectedDot(delta: number) {
+    const curve = activeFocusCurve
+    if (!curve || curve.pts.length <= 1) return
+    const next = Math.max(0, Math.min(curve.pts.length - 1, activeDotIdx + delta))
+    selectedDotIdx = next
+    const rawPt = curve.rawPts[next]
+    if (focusLang && rawPt) {
+      liveNotice = `${focusLang.label}, point ${next + 1} of ${curve.pts.length}: ${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])}`
+    }
+  }
+
+  function onStageKeyDown(ev: KeyboardEvent) {
+    if (plotMode !== '2d' && !activeBenchmark) return
+    if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement || ev.target instanceof HTMLTextAreaElement) return
+    if (ev.shiftKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
+      const z = pendingLiveZoom ?? liveZoomView ?? zoomView
+      if (!z) return
+      ev.preventDefault()
+      const stepX = (z.x1 - z.x0) * 0.14
+      const stepY = (z.y1 - z.y0) * 0.14
+      const dx = ev.key === 'ArrowLeft' ? -stepX : ev.key === 'ArrowRight' ? stepX : 0
+      const dySign = plot2dMeta.yBetterHigh ? 1 : -1
+      const dy = ev.key === 'ArrowUp' ? stepY * dySign : ev.key === 'ArrowDown' ? -stepY * dySign : 0
+      const next = clampZoomWindow({ x0: z.x0 + dx, x1: z.x1 + dx, y0: z.y0 + dy, y1: z.y1 + dy })
+      scheduleLiveZoom(next, 110)
+      return
+    }
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      stepSelectedLanguage(1)
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      stepSelectedLanguage(-1)
+    } else if (ev.key === 'ArrowRight') {
+      ev.preventDefault()
+      stepSelectedDot(1)
+    } else if (ev.key === 'ArrowLeft') {
+      ev.preventDefault()
+      stepSelectedDot(-1)
+    } else if (ev.key === '+' || ev.key === '=') {
+      ev.preventDefault()
+      zoom2dBy(1 / 1.5)
+    } else if (ev.key === '-' || ev.key === '_') {
+      ev.preventDefault()
+      zoom2dBy(1.5)
+    } else if (ev.key === '0') {
+      ev.preventDefault()
+      resetZoom2d()
+    } else if ((ev.key === 'Enter' || ev.key === ' ') && focusLang && activeFocusCurve && activeFocusCurve.pts.length > 0) {
+      ev.preventDefault()
+      openDotInspector(focusLang, activeDotIdx)
+    }
+  }
+
   const dispNumbersJump = $derived.by((): { tab: LedgerTab; label: string } => {
     if (activeBenchmark?.domain === 'd5') return { tab: 'proofs', label: '12 proofs ⊞' }
     if (!activeBenchmark && plotMode === '2d' && (ySet.includes('proofs') || xSet.includes('proofs') || xSet.includes('tcbLoc') || ySet.includes('tcbLoc'))) {
@@ -2404,6 +2725,10 @@
           onSelect={pickBenchmark} />
       </div>
       <div class="tools">
+        <button type="button" class="action" aria-expanded={drawer === 'rankings'} onclick={() => toggleDrawer('rankings')}>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h1M3 10h1M3 15h1M8 5h9M8 10h7M8 15h5"/></svg>
+          Rankings<span class="count">{rankedEntries.length}</span>
+        </button>
         <button type="button" class="action" aria-expanded={drawer === 'filters'} onclick={() => toggleDrawer('filters')}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 4h16l-6.5 7v5l-3 1v-6Z"/></svg>
           Filters{#if activeFiltersCount}<span class="count">{activeFiltersCount}</span>{/if}
@@ -2491,12 +2816,40 @@
           {/each}
         </div>
         <div class="filter-group options">
+          <label>
+            <input type="checkbox" bind:checked={smartFade} />
+            Variably grey out older, cluttered &amp; background languages
+            <InfoTip
+              align="left"
+              title="Variable greying-out"
+              text={`Blends curves and labels toward muted ink by mainstream unimportance (${Math.round(DEEMPHASIS_WEIGHTS.unimportance * 100)}%), language age before ${DEEMPHASIS_WEIGHTS.ageRefYear} (${Math.round(DEEMPHASIS_WEIGHTS.age * 100)}%), and local spatial crowding (${Math.round(DEEMPHASIS_WEIGHTS.clutter * 100)}%). Pareto-front curves stay ~2× brighter, Disp stays full color, hovering spotlights any curve, and zooming in automatically lifts greying.`}
+            />
+          </label>
+          <label><input type="checkbox" bind:checked={showLabelScores} />Show ranking scores on curve labels</label>
           <label><input type="checkbox" bind:checked={localOnly} />Local bench/suite languages only (same hardware)</label>
           <label><input type="checkbox" bind:checked={showIdeal} />Show Disp’s target</label>
           <label><input type="checkbox" bind:checked={requireFullCov} />Require all metrics in an average</label>
           <label><input type="checkbox" bind:checked={strictSafe} />Exclude unsafe and FFI runs in Dynamic</label>
           <label><input type="checkbox" bind:checked={showTopOnly} />Show key languages only on the chart</label>
         </div>
+        {#if smartFade && (plotMode === '2d' || activeBenchmark)}
+          {@const fm = focusLang ? curvedLayout2d.prominenceByLang.get(focusLang.id) : undefined}
+          <div class="fade-cue mono muted">
+            <span>
+              Fade mix: {Math.round(DEEMPHASIS_WEIGHTS.unimportance * 100)}% unimportance · {Math.round(DEEMPHASIS_WEIGHTS.age * 100)}% age (&lt;{DEEMPHASIS_WEIGHTS.ageRefYear}) · {Math.round(DEEMPHASIS_WEIGHTS.clutter * 100)}% local clutter (lifts on zoom)
+            </span>
+            {#if focusLang && fm}
+              <span class="fade-cue-sel">
+                {plotName(focusLang)}{#if !focusLang.isDisp} ({fm.year}){/if}:
+                {#if focusLang.isDisp}
+                  <strong>0% muted</strong> (always highlighted)
+                {:else}
+                  <strong>{Math.round(fm.greyMix * 100)}% muted</strong> · age {Math.round(fm.ageFactor * 100)}% · clutter {Math.round(fm.clutter * 100)}%{fm.isParetoFront ? ' · Pareto front' : ` · front layer ${fm.frontLayer}`}
+                {/if}
+              </span>
+            {/if}
+          </div>
+        {/if}
       </div>
     {/if}
   </div>
@@ -2505,7 +2858,7 @@
     <div class="guide-box">
       <div>
         <div class="kicker">Reading the charts</div>
-        <p><strong>Scatter</strong> compares two axes, auto-fitted to visible points. Drag a box, double-click, or pinch/Ctrl+scroll to zoom; drag to pan when zoomed, and press <kbd>Esc</kbd> to reset. A line connects the best trade-offs for a language when the same runs measured both metrics.</p>
+        <p><strong>Scatter</strong> compares two axes, auto-fitted to visible points. Focus the chart and scroll, pinch, Ctrl+scroll, double-click, or press <kbd>+</kbd>/<kbd>−</kbd> to zoom; drag or <kbd>Shift</kbd>+arrows to pan; <kbd>↑</kbd>/<kbd>↓</kbd> cycles languages, <kbd>←</kbd>/<kbd>→</kbd> steps points, <kbd>Enter</kbd> opens score &amp; code, and <kbd>0</kbd>/<kbd>Esc</kbd> fits all.</p>
         <p><strong>Profile</strong> compares each metric on a 0–100 scale. Drag the axes or use the arrows to reorder them.</p>
         <p><strong>3D</strong> compares speed, memory and code size. Choose an individual benchmark to see its scatter plot.</p>
         <p><strong>Crossover</strong> plots total amortized time <code>T_cold + E·T_incr + N·(T_startup + W·T_steady)</code> on a log-log scale to expose exact break-even points between scripting/JIT and compiled languages.</p>
@@ -2539,121 +2892,139 @@
     </div>
   {/if}
 
-  <!-- 2. Studio Grid: Interactive Plot (2D Composable / Multi-Axis Profile / 3D Cube) + Reactive Ranking Sidebar -->
-  <div class="studio-grid">
-    <div class="plot-panel" bind:this={plotPanelEl}>
+  <!-- 2. Fullscreen Graph Stage (Rankings opens on demand as a searchable slide-over drawer) -->
+  <div class="graph-stage-wrap">
+    <div class="plot-panel fullscreen-panel" bind:this={plotPanelEl}>
       <div class="plot-head">
         <div class="plot-heading">
-          <div class="plot-title">
-            {#if plotMode === '2d' || activeBenchmark}
-              {plot2dMeta.title}
-              <InfoTip
-                align="left"
-                title={activeBenchmark ? activeBenchmark.name : plot2dMeta.title}
-                text={activeBenchmark
-                  ? `${activeBenchmark.summary} Measures: ${activeBenchmark.measuredDims.join(', ')}.`
-                  : plot2dMeta.why}
-              />
-            {:else if plotMode === 'profile'}
-              Language profiles · {profileOrder.length} metrics
-              <InfoTip
-                align="left"
-                title="Multi-Axis Profile"
-                text="Each vertical bar is one metric normalized 0–100 (higher = better). Reorder axes in the bar above to place any two dimensions side by side and inspect their correlation."
-              />
-            {:else if plotMode === 'crossover'}
-              Amortized total time · Break-even crossover
-              <InfoTip
-                align="left"
-                title="Use-Case Amortization & Crossover"
-                text="Models total developer + runtime wall time across E incremental edits, N process runs, and W C-equivalent compute seconds per run. Lower curves are faster; diamonds mark exact algebraic break-even crossovers."
-              />
-            {:else}
-              Speed, memory and code size
-            {/if}
+          <div class="plot-title-group">
+            <h2 class="plot-title">
+              {#if plotMode === '2d' || activeBenchmark}
+                {plot2dMeta.title}
+                <InfoTip
+                  align="left"
+                  title={activeBenchmark ? activeBenchmark.name : plot2dMeta.title}
+                  text={activeBenchmark
+                    ? `${activeBenchmark.summary} Measures: ${activeBenchmark.measuredDims.join(', ')}.`
+                    : plot2dMeta.why}
+                />
+              {:else if plotMode === 'profile'}
+                Language profiles · {profileOrder.length} metrics
+                <InfoTip
+                  align="left"
+                  title="Multi-Axis Profile"
+                  text="Each vertical bar is one metric normalized 0–100 (higher = better). Reorder axes in the bar above to place any two dimensions side by side and inspect their correlation."
+                />
+              {:else if plotMode === 'crossover'}
+                Amortized total time · Break-even crossover
+                <InfoTip
+                  align="left"
+                  title="Use-Case Amortization & Crossover"
+                  text="Models total developer + runtime wall time across E incremental edits, N process runs, and W C-equivalent compute seconds per run. Lower curves are faster; diamonds mark exact algebraic break-even crossovers."
+                />
+              {:else}
+                Speed, memory and code size
+              {/if}
+            </h2>
+            <div class="plot-meta-inline">
+              {#if plotMode === '2d' || activeBenchmark}
+                <span class="mono muted">{stableCurves2d.length} languages</span>
+                <span class="meta-dot" aria-hidden="true">·</span>
+              {/if}
+              {#if hasAnyWarmJit}
+                <div class="jit-switch mono" role="group" aria-label="Execution mode for JIT runtimes">
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    class:active={!warmJit}
+                    title="Fresh CLI process execution including startup and JIT compilation"
+                    onclick={() => { if (warmJit) { warmJit = false; pushUrlState() } }}
+                  >Cold CLI</button>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    class:active={warmJit}
+                    title="In-process steady-state medians (BENCH_ITERS=10) for JIT runtimes; AOT languages unchanged"
+                    onclick={() => { if (!warmJit) { warmJit = true; pushUrlState() } }}
+                  >Warm JIT</button>
+                </div>
+              {/if}
+              <ComparisonLink getLink={comparisonLink} />
+            </div>
           </div>
           <div class="plot-actions">
             {#if (plotMode === '2d' || activeBenchmark) && canZoom2d}
-              <div class="zoom-controls mono" role="group" aria-label="Chart zoom">
+              <div class="zoom-pill mono" role="group" aria-label="Chart zoom">
                 <button
                   type="button"
-                  class="mini-btn"
+                  class="zoom-btn"
                   aria-label="Zoom out"
-                  title="Zoom out (Shift+double-click or Ctrl+scroll)"
-                  disabled={!zoomView}
+                  title="Zoom out (−)"
+                  disabled={!activeZoomView}
                   onclick={() => zoom2dBy(1.5)}
                 >−</button>
+                <output class="zoom-factor" aria-label="Zoom level" aria-live="off">
+                  {liveZoomFactor2d < 1.05 ? '1×' : `${liveZoomFactor2d.toFixed(liveZoomFactor2d >= 10 ? 0 : 1)}×`}
+                </output>
                 <button
                   type="button"
-                  class="mini-btn"
+                  class="zoom-btn"
                   aria-label="Zoom in"
-                  title="Zoom in (drag a box, double-click, or Ctrl+scroll)"
+                  title="Zoom in (+)"
                   onclick={() => zoom2dBy(1 / 1.5)}
                 >+</button>
-                {#if zoomView}
-                  <button
-                    type="button"
-                    class="mini-btn zoom-reset"
-                    aria-label="Reset zoom"
-                    title="Reset zoom (Esc)"
-                    onclick={resetZoom2d}
-                  >{zoomFactor2d.toFixed(1)}× ↺</button>
-                {/if}
-              </div>
-            {/if}
-            {#if hasAnyWarmJit}
-              <div class="jit-switch mono" role="group" aria-label="Execution mode for JIT runtimes">
+                <span class="zoom-sep" aria-hidden="true"></span>
                 <button
                   type="button"
-                  class="mini-btn"
-                  class:active={!warmJit}
-                  title="Fresh CLI process execution including startup and JIT compilation"
-                  onclick={() => { if (warmJit) { warmJit = false; pushUrlState() } }}
-                >Cold CLI</button>
-                <button
-                  type="button"
-                  class="mini-btn"
-                  class:active={warmJit}
-                  title="In-process steady-state medians (BENCH_ITERS=10) for JIT runtimes; AOT languages unchanged"
-                  onclick={() => { if (!warmJit) { warmJit = true; pushUrlState() } }}
-                >Warm JIT</button>
+                  class="zoom-btn zoom-fit"
+                  aria-label="Reset zoom"
+                  title="Fit all languages (0 or Esc)"
+                  disabled={!activeZoomView}
+                  onclick={resetZoom2d}
+                >Fit</button>
               </div>
             {/if}
-            <ComparisonLink getLink={comparisonLink} />
           </div>
-        </div>
-        <div class="plot-hint">
-          {#if plotMode === '2d' || activeBenchmark}
-            {plot2dMeta.why}{#if warmJit && hasAnyWarmJit}{' '}Showing warmed steady-state JIT speeds (AOT languages unchanged).{/if}
-          {:else if plotMode === 'profile'}
-            Higher scores are better. Select a language to see its measurements.{#if warmJit && hasAnyWarmJit}{' '}Speed axis uses warmed JIT steady-state medians.{/if}
-          {:else if plotMode === 'crossover'}
-            Pick a preset or tune edits (E), runs (N), and compute work (W) to see where fast-build runtimes cross over to AOT native speed.{#if warmJit && hasAnyWarmJit}{' '}Compute term uses warmed JIT steady-state speeds.{/if}
-          {:else}
-            Drag to rotate. Each point combines results from 10 numeric benchmarks.{#if warmJit && hasAnyWarmJit}{' '}Speed uses warmed JIT steady-state medians.{/if}
-          {/if}
         </div>
       </div>
 
       {#if plotMode === '2d' || activeBenchmark}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <svg
-          bind:this={svg2dEl}
-          class="plot-svg plot-2d"
-          class:zoomable={canZoom2d}
-          class:zoomed={!!zoomView}
-          class:panning={panActive}
-          class:brushing={!!brushRect}
-          onclickcapture={inspectTap}
-          onpointerdown={on2dPointerDown}
-          onpointermove={on2dPointerMove}
-          onpointerup={on2dPointerUp}
-          onpointercancel={on2dPointerUp}
-          ondblclick={on2dDblClick}
-          viewBox={`0 0 ${W2} ${H2}`}
-          role="img"
-          aria-label={plot2dMeta.title}
+        <div
+          class="plot-stage"
+          class:focused={chartFocused}
+          bind:this={stageEl}
+          role="application"
+          tabindex="0"
+          aria-label={`${plot2dMeta.title}. Interactive chart.`}
+          aria-describedby="plot-keys-hint"
+          onfocus={() => (chartFocused = true)}
+          onblur={() => (chartFocused = false)}
+          onkeydown={onStageKeyDown}
         >
+          <span id="plot-keys-hint" class="sr-only">
+            Up and down arrows change language. Left and right arrows change point along the curve. Enter opens score and code. Plus and minus zoom. Shift plus arrows pan when zoomed. Zero or Escape fits all languages.
+          </span>
+          <span class="sr-only" aria-live="polite">{liveNotice}</span>
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <svg
+            bind:this={svg2dEl}
+            class="plot-svg plot-2d"
+            class:zoomable={canZoom2d}
+            class:zoomed={!!activeZoomView}
+            class:panning={panActive}
+            class:brushing={!!brushRect}
+            onclickcapture={inspectTap}
+            onpointerdown={on2dPointerDown}
+            onpointermove={on2dPointerMove}
+            onpointerup={on2dPointerUp}
+            onpointercancel={on2dPointerUp}
+            ondblclick={on2dDblClick}
+            viewBox={`0 0 ${W2} ${H2}`}
+            role="img"
+            aria-label={plot2dMeta.title}
+          >
           <defs>
             <clipPath id="plot-2d-clip">
               <rect x={PAD2.l - 6} y={PAD2.t - 6} width={W2 - PAD2.l - PAD2.r + 12} height={H2 - PAD2.t - PAD2.b + 12} />
@@ -2667,22 +3038,22 @@
             {/if}
           </defs>
           {#each visibleYTicks as t}
-            {@const y = px2Y(t)}
+            {@const y = px2YAxis(t)}
             <line x1={PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
-            <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{plot2dMeta.fmtY(t)}</text>
+            <text x={PAD2.l - 8} y={y + 3.5} text-anchor="end" class="ax-tick">{liveAxisMeta2d.fmtY(t)}</text>
           {/each}
           {#each visibleXTicks as t}
-            {@const x = px2X(t)}
+            {@const x = px2XAxis(t)}
             <line x1={x} y1={PAD2.t} x2={x} y2={H2 - PAD2.b} class="gridline" />
-            <text x={x} y={H2 - PAD2.b + 15} text-anchor="middle" class="ax-tick">{plot2dMeta.fmtX(t)}</text>
+            <text x={x} y={H2 - PAD2.b + 16} text-anchor="middle" class="ax-tick">{liveAxisMeta2d.fmtX(t)}</text>
           {/each}
 
-          <text x={W2 / 2} y={H2 - 6} text-anchor="middle" class="ax-title">{axisCaption(plot2dMeta.xLabel, xSpec)}</text>
+          <text x={W2 / 2} y={H2 - 4} text-anchor="middle" class="ax-title">{axisCaption(plot2dMeta.xLabel, xSpec)}</text>
           <text x={14} y={H2 / 2} transform={`rotate(-90 14 ${H2 / 2})`} text-anchor="middle" class="ax-title">{axisCaption(plot2dMeta.yLabel, ySpec)}</text>
 
           <text
             x={plot2dMeta.idealRight ? W2 - PAD2.r - 4 : PAD2.l + 6}
-            y={12}
+            y={13}
             text-anchor={plot2dMeta.idealRight ? 'end' : 'start'}
             class="ax-ideal"
           >{plot2dMeta.idealText}</text>
@@ -2694,6 +3065,9 @@
           {/if}
 
           <g clip-path="url(#plot-2d-clip)">
+            <g transform={`translate(${PAD2.l + plot2dMeta.xPadInset} ${PAD2.t})`}>
+              <g class="plot-zoom-sheet" bind:this={zoomSheetEl}>
+                <g transform={`translate(${-(PAD2.l + plot2dMeta.xPadInset)} ${-PAD2.t})`}>
             {#if plot2dMeta.showDispTcbLine && dispTodayRow?.d5.tcbLoc}
               {@const xDisp = px2X(dispTodayRow.d5.tcbLoc)}
               <line x1={xDisp} y1={PAD2.t + 18} x2={xDisp} y2={H2 - PAD2.b} stroke="var(--ok)" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.7" />
@@ -2708,19 +3082,21 @@
                 {@const col = familyColor(c.lang.family)}
                 {@const promInfo = curvedLayout2d.prominenceByLang.get(c.lang.id)}
                 {@const effProm = Math.min(1, (promInfo?.prominence ?? (c.isKey ? 0.72 : 0.32)) + (zoomView ? 0.24 : 0))}
+                {@const greyMix = promInfo?.greyMix ?? 0}
                 {@const isFront = promInfo?.isParetoFront ?? false}
                 {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
                 {@const isHov = !c.exiting && hoveredLang?.id === c.lang.id}
                 {@const active = isPin || isHov}
                 {@const hasHov = hoveredLang != null}
-                {@const baseOpacity = isHov ? 1 : hasHov ? (c.lang.isDisp ? 0.72 : isPin ? 0.72 : 0.16 + effProm * 0.12) : active ? 1 : c.lang.isDisp ? 0.98 : 0.24 + effProm * 0.70}
+                {@const inkCol = langStrokeColor(col, greyMix, active, hasHov, Boolean(c.lang.isDisp))}
+                {@const baseOpacity = isHov ? 1 : hasHov ? (c.lang.isDisp ? 0.76 : isPin ? 0.78 : 0.18) : active ? 1 : c.lang.isDisp ? 0.98 : smartFade ? 0.26 + (1 - greyMix) * 0.70 : 0.24 + effProm * 0.7}
                 {@const opacity = baseOpacity * c.alpha}
                 {@const curveD = c.pts.length > 1 ? (showCurvedLabels && !animCurves ? (curvedLayout2d.curvePaths.get(c.lang.id) ?? smoothCurvePath(c.pts)) : '') : ''}
                 <g
                   class="curve-g"
                   class:exiting={c.exiting}
                   role="button"
-                  tabindex={c.exiting ? -1 : 0}
+                  tabindex={-1}
                   aria-label={`Select ${c.lang.label} curve`}
                   {opacity}
                   onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
@@ -2730,14 +3106,14 @@
                 >
                   {#if c.ciBar && !animCurves}
                     {@const cb = c.ciBar}
-                    <g class="ci-whisker" opacity={active ? 0.85 : c.lang.isDisp ? 0.65 : 0.25 + effProm * 0.3}>
-                      <line x1={cb.x1} y1={cb.y1} x2={cb.x2} y2={cb.y2} stroke={col} stroke-width={active ? 1.5 : 1.05} />
+                    <g class="ci-whisker" opacity={active ? 0.85 : c.lang.isDisp ? 0.65 : 0.25 + (1 - greyMix) * 0.3}>
+                      <line x1={cb.x1} y1={cb.y1} x2={cb.x2} y2={cb.y2} stroke={inkCol} stroke-width={active ? 1.5 : 1.05} />
                       {#if cb.horiz}
-                        <line x1={cb.x1} y1={cb.y1 - 2.6} x2={cb.x1} y2={cb.y1 + 2.6} stroke={col} stroke-width="1" />
-                        <line x1={cb.x2} y1={cb.y2 - 2.6} x2={cb.x2} y2={cb.y2 + 2.6} stroke={col} stroke-width="1" />
+                        <line x1={cb.x1} y1={cb.y1 - 2.6} x2={cb.x1} y2={cb.y1 + 2.6} stroke={inkCol} stroke-width="1" />
+                        <line x1={cb.x2} y1={cb.y2 - 2.6} x2={cb.x2} y2={cb.y2 + 2.6} stroke={inkCol} stroke-width="1" />
                       {:else}
-                        <line x1={cb.x1 - 2.6} y1={cb.y1} x2={cb.x1 + 2.6} y2={cb.y1} stroke={col} stroke-width="1" />
-                        <line x1={cb.x2 - 2.6} y1={cb.y2} x2={cb.x2 + 2.6} y2={cb.y2} stroke={col} stroke-width="1" />
+                        <line x1={cb.x1 - 2.6} y1={cb.y1} x2={cb.x1 + 2.6} y2={cb.y1} stroke={inkCol} stroke-width="1" />
+                        <line x1={cb.x2 - 2.6} y1={cb.y2} x2={cb.x2 + 2.6} y2={cb.y2} stroke={inkCol} stroke-width="1" />
                       {/if}
                     </g>
                   {/if}
@@ -2745,8 +3121,8 @@
                     <path
                       d={curveD}
                       fill="none"
-                      stroke={col}
-                      stroke-width={isHov ? 2.6 : isPin || c.lang.isDisp ? 2.2 : isFront ? 1.9 : +(0.95 + effProm * 0.85).toFixed(2)}
+                      stroke={inkCol}
+                      stroke-width={isHov ? 2.7 : isPin || c.lang.isDisp ? 2.3 : isFront ? 1.95 : +(1.05 + (1 - greyMix) * 0.8).toFixed(2)}
                       stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
                       stroke-linecap="round"
                       stroke-linejoin="round"
@@ -2755,8 +3131,8 @@
                     <polyline
                       points={c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
                       fill="none"
-                      stroke={col}
-                      stroke-width={isHov ? 2.6 : isPin || c.lang.isDisp ? 2.2 : 1.4}
+                      stroke={inkCol}
+                      stroke-width={isHov ? 2.7 : isPin || c.lang.isDisp ? 2.3 : 1.4}
                       stroke-dasharray={c.lang.isIdeal ? '5 3' : undefined}
                       stroke-linecap="round"
                       stroke-linejoin="round"
@@ -2771,14 +3147,16 @@
               <g class="plot-labels">
                 {#each orderedLabels2d as lb (lb.lang.id)}
                   {@const col = familyColor(lb.lang.family)}
+                  {@const promInfo = curvedLayout2d.prominenceByLang.get(lb.lang.id)}
                   {@const effProm = Math.min(1, lb.prominence + (zoomView ? 0.24 : 0))}
+                  {@const greyMix = promInfo?.greyMix ?? 0}
                   {@const isPin = pinnedLang?.id === lb.lang.id}
                   {@const isHov = hoveredLang?.id === lb.lang.id}
                   {@const active = isPin || isHov}
                   {@const hasHov = hoveredLang != null}
-                  {@const lblOpacity = isHov ? 1 : hasHov ? (lb.lang.isDisp || isPin ? 0.85 : 0.18 + effProm * 0.14) : active || lb.lang.isDisp ? 1 : 0.46 + effProm * 0.52}
-                  {@const lblFill = lb.lang.isDisp ? 'var(--ok)' : `color-mix(in oklab, ${col} ${Math.round(64 + effProm * 14)}%, var(--fg))`}
-                  {@const fs = isHov ? Math.min(10.2, Math.max(lb.fontSize * 1.12, 8.2)) : lb.fontSize}
+                  {@const lblOpacity = isHov ? 1 : hasHov ? (lb.lang.isDisp || isPin ? 0.86 : 0.18) : active || lb.lang.isDisp ? 1 : smartFade ? 0.34 + (1 - greyMix) * 0.64 : 0.46 + effProm * 0.52}
+                  {@const lblFill = langLabelColor(col, greyMix, effProm, active, hasHov, Boolean(lb.lang.isDisp))}
+                  {@const fs = isHov ? Math.min(14, Math.max(lb.fontSize * 1.1, 10)) : lb.fontSize}
                   {@const haloW = +(fs * 0.44).toFixed(2)}
                   {#if lb.mode === 'curved'}
                     <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -2833,36 +3211,38 @@
                 {@const col = familyColor(c.lang.family)}
                 {@const promInfo = curvedLayout2d.prominenceByLang.get(c.lang.id)}
                 {@const effProm = Math.min(1, (promInfo?.prominence ?? (c.isKey ? 0.72 : 0.32)) + (zoomView ? 0.24 : 0))}
+                {@const greyMix = promInfo?.greyMix ?? 0}
                 {@const isPin = !c.exiting && pinnedLang?.id === c.lang.id}
                 {@const isHov = !c.exiting && hoveredLang?.id === c.lang.id}
                 {@const active = isPin || isHov}
                 {@const hasHov = hoveredLang != null}
-                {@const dotGroupOp = (isHov ? 1 : hasHov ? (c.lang.isDisp || isPin ? 0.8 : 0.2) : active || c.lang.isDisp ? 1 : 0.42 + effProm * 0.56) * c.alpha}
+                {@const inkCol = langStrokeColor(col, greyMix, active, hasHov, Boolean(c.lang.isDisp))}
+                {@const dotGroupOp = (isHov ? 1 : hasHov ? (c.lang.isDisp || isPin ? 0.84 : 0.2) : active || c.lang.isDisp ? 1 : smartFade ? 0.30 + (1 - greyMix) * 0.68 : 0.42 + effProm * 0.56) * c.alpha}
                 <g class="pt-g" aria-label={`Inspect ${c.lang.label}`} opacity={dotGroupOp} class:exiting={c.exiting}>
                   {#each c.pts as p, pi}
                     {@const isEnd = pi === 0 || pi === c.pts.length - 1}
                     {#if showCurvedLabels || isEnd || c.lang.isDisp}
                       {@const isDotHov = hoveredDot?.langId === c.lang.id && hoveredDot?.dotIdx === pi}
-                      {@const isDotSel = inspectedDot?.langId === c.lang.id && inspectedDot?.dotIdx === pi}
+                      {@const isDotSel = (inspectedDot?.langId === c.lang.id && inspectedDot?.dotIdx === pi) || (isPin && pi === activeDotIdx)}
                       {@const dotHot = isDotHov || isDotSel}
                       {@const rawPt = c.rawPts[pi]}
                       {#if dotHot}
-                        <circle cx={p.x} cy={p.y} r={c.lang.isDisp ? 7.6 : 6.4} fill="none" stroke={col} stroke-width="1.4" opacity="0.65" pointer-events="none" />
+                        <circle cx={p.x} cy={p.y} r={c.lang.isDisp ? 9 : 7.8} fill="none" stroke={inkCol} stroke-width="1.6" opacity="0.72" pointer-events="none" />
                       {/if}
                       {#if c.lang.isDisp}
-                        {@const half = dotHot ? 4.8 : active ? 4.2 : 3.5}
+                        {@const half = dotHot ? 5.2 : active ? 4.5 : 3.8}
                         <rect
                           class="dot-hit"
                           data-dot-idx={pi}
                           role="button"
-                          tabindex={!c.exiting && (isPin || c.lang.isDisp) ? 0 : -1}
+                          tabindex={-1}
                           aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.pts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
                           x={p.x - half}
                           y={p.y - half}
                           width={half * 2}
                           height={half * 2}
-                          fill={c.lang.isIdeal ? 'var(--bg-elev)' : col}
-                          stroke={c.lang.isIdeal ? col : dotHot || isPin ? 'var(--fg)' : 'var(--bg-elev)'}
+                          fill={c.lang.isIdeal ? 'var(--bg-elev)' : inkCol}
+                          stroke={c.lang.isIdeal ? inkCol : dotHot || isPin ? 'var(--fg)' : 'var(--bg-elev)'}
                           stroke-width={c.lang.isIdeal ? 1.8 : dotHot ? 1.8 : isPin ? 1.4 : 1}
                           onmouseenter={() => {
                             if (!c.exiting) {
@@ -2876,11 +3256,15 @@
                           }}
                           onclick={ev => {
                             ev.stopPropagation()
-                            if (!c.exiting && !justDragged2d) openDotInspector(c.lang, pi)
+                            if (!c.exiting && !justDragged2d) {
+                              selectedDotIdx = pi
+                              openDotInspector(c.lang, pi)
+                            }
                           }}
                           onkeydown={ev => {
                             if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) {
                               ev.preventDefault()
+                              selectedDotIdx = pi
                               openDotInspector(c.lang, pi)
                             }
                           }}
@@ -2890,12 +3274,12 @@
                           class="dot-hit"
                           data-dot-idx={pi}
                           role="button"
-                          tabindex={!c.exiting && isPin ? 0 : -1}
+                          tabindex={-1}
                           aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.pts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
                           cx={p.x}
                           cy={p.y}
-                          r={dotHot ? 4.6 : active ? (isEnd ? 3.8 : 3.2) : isEnd ? +(2.4 + effProm * 1.1).toFixed(2) : +(1.8 + effProm * 0.85).toFixed(2)}
-                          fill={col}
+                          r={dotHot ? 4.8 : active ? (isEnd ? 4.1 : 3.4) : isEnd ? +(2.5 + (1 - greyMix) * 1.1).toFixed(2) : +(1.9 + (1 - greyMix) * 0.85).toFixed(2)}
+                          fill={inkCol}
                           stroke={dotHot ? 'var(--fg)' : isPin ? 'var(--fg)' : 'var(--bg-elev)'}
                           stroke-width={dotHot ? 1.8 : isPin ? 1.3 : 0.9}
                           onmouseenter={() => {
@@ -2910,11 +3294,15 @@
                           }}
                           onclick={ev => {
                             ev.stopPropagation()
-                            if (!c.exiting && !justDragged2d) openDotInspector(c.lang, pi)
+                            if (!c.exiting && !justDragged2d) {
+                              selectedDotIdx = pi
+                              openDotInspector(c.lang, pi)
+                            }
                           }}
                           onkeydown={ev => {
                             if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) {
                               ev.preventDefault()
+                              selectedDotIdx = pi
                               openDotInspector(c.lang, pi)
                             }
                           }}
@@ -2924,6 +3312,9 @@
                   {/each}
                 </g>
               {/each}
+            </g>
+                </g>
+              </g>
             </g>
           </g>
 
@@ -2937,6 +3328,7 @@
             />
           {/if}
         </svg>
+        </div>
 
       {:else if plotMode === 'profile'}
         <svg class="plot-svg" onclickcapture={inspectTap} viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label="Multi-Axis Capability Profile">
@@ -3127,171 +3519,244 @@
         </svg>
       {/if}
 
-      <!-- Compact 1-Line Headline Ribbon -->
-      <div class="stat-ribbon">
-        <div class="rib-item">
-          <span class="kicker">TOP{minAssurance > 0 ? ` (${minAssurance}+)` : ''}</span>
-          {#if lensLeader}
-            <LangLogo id={lensLeader.lang.id} size={15} />
-            <strong class="mono">{lensLeader.primary}</strong>
-            <span>{plotName(lensLeader.lang)}</span>
-          {:else}
-            <strong class="mono muted">—</strong>
-          {/if}
-        </div>
-        {#if dispTodayRow && dispRibbonEntry}
-          {@const evidence = dispEvidence(dispTodayRow, true)}
-          <div class="rib-item">
-            <span class="kicker">
-              DISP TODAY
-              <InfoTip
-                title="How Disp is measured"
-                text="All 17 local languages — including Disp — are measured directly on the same bare-metal host via bench/suite/ with same-campaign paired GCC -O2 controls across Numeric (10 tasks), Dynamic (4 tasks), Startup, Compile Time, and Change Locality (D6). No external cross-hardware calibration is used. Disp's numeric and dynamic programs are pure ordinary Disp compiled via certified unboxed U64/F64 lowering; startup uses kernel-checked IO."
-              />
-            </span>
-            {#if evidence && dispRibbonEntry.sortKey != null}<Evidence kind={evidence} />{/if}
-            <strong class="mono" class:ok={dispRibbonEntry.primary !== '—'} class:muted={dispRibbonEntry.primary === '—'}>
-              {dispRibbonEntry.primary === '—' ? 'unmeasured' : dispRibbonEntry.primary}
-            </strong>
-            <button type="button" class="inline-ev-btn" onclick={() => openLedger(dispNumbersJump.tab)}>
-              {dispNumbersJump.label}
-            </button>
-          </div>
-        {/if}
-        {#if dispIdealRow && goalRibbonEntry}
-          <div class="rib-item">
-            <span class="kicker">
-              <Evidence kind="Projected" label="Disp goal" />
-              <InfoTip
-                align="right"
-                title="Disp (goal) — Unmeasured Target"
-                text="This goal models future compiler performance. Show it on the chart and at the end of the scorecard. It never affects ranks."
-              />
-            </span>
-            <strong class="mono info">{goalRibbonEntry.primary}</strong>
-            <button
-              type="button"
-              class="inline-ev-btn"
-              title="Toggle Disp (goal) target on the plot and scorecard"
-              onclick={() => { showIdeal = !showIdeal; pushUrlState() }}
-            >{showIdeal ? 'Hide' : 'Show'}</button>
-          </div>
-        {/if}
-      </div>
-
       {#if nearby.length}
         <NearbyLanguages languages={nearby} selected={pinnedLang?.id} readout={focusReadout}
           onPick={pinLanguage} onDismiss={() => (nearby = [])} />
       {/if}
 
+      <!-- Persistent Accessible Selected-Point Footer Bar -->
       {#if focusLang}
         {@const evidence = dispEvidence(focusLang)}
-        {@const focusCurve = (plotMode === '2d' || activeBenchmark) ? curveByLangId.get(focusLang.id) : undefined}
         {@const focusFront = (plotMode === '2d' || activeBenchmark) ? curvedLayout2d.prominenceByLang.get(focusLang.id)?.isParetoFront : false}
-        <div class="focus-bar mono">
-          <span class="kicker">{hoveredLangId ? 'HOVER' : 'SELECTED'}</span>
-          <LangLogo id={focusLang.id} size={14} />
-          <strong class:ok={focusLang.isDisp}>{focusLang.label}</strong>
-          <span class="amark" class:hi={focusLang.assurance >= 85} class:mid={focusLang.assurance >= 60 && focusLang.assurance < 85} title={assuranceTip(focusLang)}>{focusLang.assurance.toFixed(1)}</span>
-          {#if focusFront}<span class="pareto-tag" title="Pareto-undominated on the current axes">Pareto front</span>{/if}
-          {#if evidence}<Evidence kind={evidence} />{/if}
-          <span class="muted focus-vals">{focusReadout(focusLang)}</span>
-          {#if focusCurve && focusCurve.pts.length > 0}
-            <button
-              type="button"
-              class="inspect-dot-btn"
-              onclick={() => openDotInspector(focusLang, focusCurve.pts.length - 1)}
-            >Score &amp; code ↗</button>
-          {/if}
-        </div>
-      {/if}
-    </div>
-
-    <!-- Reactive Ranking Sidebar -->
-    <aside class="rank-panel">
-      <div class="rank-top">
-        {#if !activeBenchmark && plotMode === '2d'}
-          <label>Rank by
-            <WheelPicker ariaLabel="Rank by" value={effRankSort}
-              items={[
-                { id: 'y', label: ySpec.title },
-                { id: 'combined', label: 'Both axes · average' },
-                { id: 'x', label: xSpec.title },
-              ] as const}
-              onSelect={id => { rankSortMode = id; pushUrlState() }} />
-          </label>
-        {:else}
-          <strong>{activeBenchmark?.name ?? (plotMode === 'profile' ? 'Profile average' : plotMode === 'crossover' ? 'Amortized total time' : '3D numeric balance')}</strong>
-          <span class="mono muted rank-unit">{activeBenchmark ? activeBenchmark.primaryMetric.label : plotMode === 'crossover' ? 'lower = faster' : '0–100'}</span>
-        {/if}
-      </div>
-      {#if activeBenchmark}
-        <div class="rank-sub muted">{activeBenchmark.baselineLabel}</div>
-      {/if}
-
-      <div class="rank-list">
-        {#each (belowFoldReady ? rankedEntries : rankedEntries.slice(0, phone.current ? 4 : 10)) as entry, idx (entry.lang.id)}
-          {@const l = entry.lang}
-          {@const bmTask = activeBenchmark ? effTask(l, activeBenchmark.id) : null}
-          {@const evidence = dispEvidence(l, true)}
-          <div
-            class="rank-row"
-            class:pinned={pinnedLang?.id === l.id}
-            role="button"
-            tabindex="0"
-            onmouseenter={() => (hoveredLangId = l.id)}
-            onmouseleave={() => { if (hoveredLangId === l.id) hoveredLangId = null }}
-            onclick={() => pinLanguage(l.id)}
-            onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinLanguage(l.id) } }}
-          >
-            <span class="mono muted">{idx + 1}</span>
-            <div class="rank-mid">
-              <div class="rank-name">
-                <LangLogo id={l.id} size={15} />
-                <span class:disp-bold={l.isDisp}>{l.label}</span>
-                <span class="amark" class:hi={l.assurance >= 85} class:mid={l.assurance >= 60 && l.assurance < 85} title={assuranceTip(l)}>{Math.round(l.assurance)}</span>
+        {@const focusMeta = (plotMode === '2d' || activeBenchmark) ? curvedLayout2d.prominenceByLang.get(focusLang.id) : undefined}
+        <footer class="selection-foot focus-bar">
+          <div class="foot-chosen">
+            <label class="lang-picker" title="Choose language">
+              <span class="lang-swatch" style:background={familyColor(focusLang.family)}></span>
+              <LangLogo id={focusLang.id} size={15} />
+              <strong class="lang-picker-name" class:ok={focusLang.isDisp}>{focusLang.label}</strong>
+              <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+              <select
+                aria-label="Select language"
+                value={pinnedLang?.id ?? focusLang.id}
+                onchange={ev => pinLanguage((ev.currentTarget as HTMLSelectElement).value)}
+              >
+                {#each selectableLangs as l (l.id)}
+                  <option value={l.id}>{l.label}</option>
+                {/each}
+              </select>
+            </label>
+            {#if activeFocusCurve && activeFocusCurve.pts.length > 1}
+              <div class="dot-stepper mono" role="group" aria-label="Step points along curve">
+                <button
+                  type="button"
+                  class="step-btn"
+                  aria-label="Previous point"
+                  disabled={activeDotIdx <= 0}
+                  onclick={() => stepSelectedDot(-1)}
+                >‹</button>
+                <span class="step-pos">{activeDotIdx + 1} of {activeFocusCurve.pts.length}</span>
+                <button
+                  type="button"
+                  class="step-btn"
+                  aria-label="Next point"
+                  disabled={activeDotIdx >= activeFocusCurve.pts.length - 1}
+                  onclick={() => stepSelectedDot(1)}
+                >›</button>
               </div>
-              {#if bmTask}
-                <div class="rank-ev-line">
-                  {#if bmTask.provenance.kind === 'external'}
-                    <a
-                      class="ev-link mono"
-                      href={bmTask.provenance.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      onclick={ev => ev.stopPropagation()}
-                    >{bmTask.provenance.label}</a>
-                  {:else}
-                    <button
-                      type="button"
-                      class="ev-link local mono"
-                      onclick={ev => {
-                        ev.stopPropagation()
-                        openLedger(activeBenchmark?.domain === 'd5' ? 'proofs' : 'elf')
-                      }}
-                    >{bmTask.provenance.label} ⊞</button>
-                  {/if}
-                </div>
-              {:else if entry.sub}
-                <div class="rank-subline muted">
-                  {entry.sub}{#if plotMode === '2d' && !plottedLangIds.has(l.id)}<span class="off-plot"> · not on plot</span>{/if}
-                </div>
-              {/if}
-            </div>
-            <span class="mono r rank-val" class:ok={l.isDisp}>
-              {entry.primary}
-              {#if evidence && entry.sortKey != null}<Evidence kind={evidence} />{/if}
-            </span>
-            {#if entry.barPct > 0}
-              <span class="rank-bar" style={`width:${Math.min(100, entry.barPct)}%;background:${familyColor(l.family)}`}></span>
             {/if}
           </div>
-        {/each}
-      </div>
-    </aside>
+
+          <div class="foot-values mono">
+            {#if (plotMode === '2d' || activeBenchmark) && activeSelectedRawPt}
+              <span class="foot-metric">
+                <span class="muted">{activeBenchmark ? plot2dMeta.yLabel.replace(/\s*\(.*?\)/g, '').replace(/[→↑←↓]/g, '').trim() : ySpec.title}</span>
+                <span class="foot-val">{plot2dMeta.fmtY(activeSelectedRawPt[1])}</span>
+              </span>
+              <span class="foot-metric">
+                <span class="muted">{activeBenchmark ? plot2dMeta.xLabel.replace(/\s*\(.*?\)/g, '').replace(/[→↑←↓]/g, '').trim() : xSpec.title}</span>
+                <span class="foot-val">{plot2dMeta.fmtX(activeSelectedRawPt[0])}</span>
+              </span>
+            {:else}
+              <span class="muted foot-readout">{focusReadout(focusLang)}</span>
+            {/if}
+            <span class="amark" class:hi={focusLang.assurance >= 85} class:mid={focusLang.assurance >= 60 && focusLang.assurance < 85} title={assuranceTip(focusLang)}>
+              A {focusLang.assurance.toFixed(1)}
+            </span>
+            {#if focusMeta?.year && !focusLang.isDisp}
+              <span class="muted foot-year" title={`First appeared ${focusMeta.year}`}>{focusMeta.year}</span>
+            {/if}
+            {#if focusFront}<span class="pareto-tag" title="Pareto-undominated on the current axes">Pareto front</span>{/if}
+            {#if evidence}<Evidence kind={evidence} />{/if}
+          </div>
+
+          <div class="foot-actions">
+            {#if activeFocusCurve && activeFocusCurve.pts.length > 0}
+              <button
+                type="button"
+                class="inspect-cta"
+                onclick={() => openDotInspector(focusLang, activeDotIdx)}
+              >Score &amp; code →</button>
+            {/if}
+          </div>
+        </footer>
+      {/if}
+    </div>
   </div>
 
-  <!-- 3. Benchmarks & Category Winners (Inline Animated Accordion) -->
+  <!-- Slide-Over Searchable Rankings Drawer -->
+  <dialog
+    bind:this={rankingsDialogEl}
+    class="rank-dialog"
+    aria-label="Language rankings"
+    onclose={() => { if (drawer === 'rankings') drawer = null }}
+    onclick={ev => { if (ev.target === rankingsDialogEl) drawer = null }}
+  >
+    {#if drawer === 'rankings'}
+      <div class="rank-drawer-inner">
+        <header class="rank-drawer-head">
+          <h2>Rankings</h2>
+          <button type="button" class="rank-close" aria-label="Close rankings" onclick={() => (drawer = null)}>✕</button>
+        </header>
+
+        <div class="rank-drawer-summary mono">
+          {#if lensLeader}
+            <div class="rs-chip">
+              <span class="kicker">TOP</span>
+              <LangLogo id={lensLeader.lang.id} size={14} />
+              <strong>{lensLeader.primary}</strong>
+              <span>{plotName(lensLeader.lang)}</span>
+            </div>
+          {/if}
+          {#if dispTodayRow && dispRibbonEntry}
+            <div class="rs-chip">
+              <span class="kicker">DISP</span>
+              <strong class:ok={dispRibbonEntry.primary !== '—'}>{dispRibbonEntry.primary === '—' ? 'unmeasured' : dispRibbonEntry.primary}</strong>
+              <button type="button" class="inline-ev-btn" onclick={() => { drawer = null; openLedger(dispNumbersJump.tab) }}>
+                {dispNumbersJump.label}
+              </button>
+            </div>
+          {/if}
+          {#if dispIdealRow && goalRibbonEntry}
+            <div class="rs-chip">
+              <span class="kicker">GOAL</span>
+              <strong class="info">{goalRibbonEntry.primary}</strong>
+              <button type="button" class="inline-ev-btn" onclick={() => { showIdeal = !showIdeal; pushUrlState() }}>
+                {showIdeal ? 'Hide' : 'Show'}
+              </button>
+            </div>
+          {/if}
+        </div>
+
+        <div class="rank-drawer-controls">
+          <input
+            bind:this={rankingsSearchEl}
+            type="search"
+            class="rank-search"
+            placeholder="Find a language…"
+            aria-label="Filter languages"
+            bind:value={rankingsSearch}
+            onkeydown={ev => {
+              if (ev.key === 'Escape') {
+                ev.preventDefault()
+                drawer = null
+              } else if (ev.key === 'Enter' && filteredRankEntries.length > 0) {
+                ev.preventDefault()
+                pinLanguage(filteredRankEntries[0]!.lang.id)
+                drawer = null
+              }
+            }}
+          />
+          <div class="rank-top">
+            {#if !activeBenchmark && plotMode === '2d'}
+              <label>Rank by
+                <WheelPicker ariaLabel="Rank by" value={effRankSort}
+                  items={[
+                    { id: 'y', label: ySpec.title },
+                    { id: 'combined', label: 'Both axes · average' },
+                    { id: 'x', label: xSpec.title },
+                  ] as const}
+                  onSelect={id => { rankSortMode = id; pushUrlState() }} />
+              </label>
+            {:else}
+              <strong>{activeBenchmark?.name ?? (plotMode === 'profile' ? 'Profile average' : plotMode === 'crossover' ? 'Amortized total time' : '3D numeric balance')}</strong>
+              <span class="mono muted rank-unit">{activeBenchmark ? activeBenchmark.primaryMetric.label : plotMode === 'crossover' ? 'lower = faster' : '0–100'}</span>
+            {/if}
+          </div>
+          {#if activeBenchmark}
+            <div class="rank-sub muted">{activeBenchmark.baselineLabel}</div>
+          {/if}
+        </div>
+
+        <div class="rank-list">
+          {#each filteredRankEntries as entry, idx (entry.lang.id)}
+            {@const l = entry.lang}
+            {@const bmTask = activeBenchmark ? effTask(l, activeBenchmark.id) : null}
+            {@const evidence = dispEvidence(l, true)}
+            <div
+              class="rank-row"
+              class:pinned={pinnedLang?.id === l.id}
+              role="button"
+              tabindex="0"
+              onmouseenter={() => (hoveredLangId = l.id)}
+              onmouseleave={() => { if (hoveredLangId === l.id) hoveredLangId = null }}
+              onclick={() => { pinLanguage(l.id); drawer = null }}
+              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinLanguage(l.id); drawer = null } }}
+            >
+              <span class="mono muted">{idx + 1}</span>
+              <div class="rank-mid">
+                <div class="rank-name">
+                  <LangLogo id={l.id} size={15} />
+                  <span class:disp-bold={l.isDisp}>{l.label}</span>
+                  <span class="amark" class:hi={l.assurance >= 85} class:mid={l.assurance >= 60 && l.assurance < 85} title={assuranceTip(l)}>{Math.round(l.assurance)}</span>
+                </div>
+                {#if bmTask}
+                  <div class="rank-ev-line">
+                    {#if bmTask.provenance.kind === 'external'}
+                      <a
+                        class="ev-link mono"
+                        href={bmTask.provenance.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        onclick={ev => ev.stopPropagation()}
+                      >{bmTask.provenance.label}</a>
+                    {:else}
+                      <button
+                        type="button"
+                        class="ev-link local mono"
+                        onclick={ev => {
+                          ev.stopPropagation()
+                          drawer = null
+                          openLedger(activeBenchmark?.domain === 'd5' ? 'proofs' : 'elf')
+                        }}
+                      >{bmTask.provenance.label} ⊞</button>
+                    {/if}
+                  </div>
+                {:else if entry.sub}
+                  <div class="rank-subline muted">
+                    {entry.sub}{#if plotMode === '2d' && !plottedLangIds.has(l.id)}<span class="off-plot"> · not on plot</span>{/if}
+                  </div>
+                {/if}
+              </div>
+              <span class="mono r rank-val" class:ok={l.isDisp}>
+                {entry.primary}
+                {#if evidence && entry.sortKey != null}<Evidence kind={evidence} />{/if}
+              </span>
+              {#if entry.barPct > 0}
+                <span class="rank-bar" style={`width:${Math.min(100, entry.barPct)}%;background:${familyColor(l.family)}`}></span>
+              {/if}
+            </div>
+          {/each}
+          {#if !filteredRankEntries.length}
+            <p class="muted" style="padding: 1rem 0.25rem; font-size: 0.8rem;">No matching languages.</p>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </dialog>
+
+  <!-- 3. Below-the-fold Explorers, Master Scorecard & Disp Self-Run Ledger -->
+  <div class="below-fold">
   {#if belowFoldReady}
     <BenchmarkExplorer
       {benchmarks}
@@ -3496,6 +3961,7 @@
       />
     {/if}
   {/if}
+  </div>
 
   <CodeModal target={codeModalTarget} onClose={() => (codeModalTarget = null)} />
   {#if dotInspectorState}
@@ -3602,6 +4068,16 @@
   .filter-group { flex-wrap: wrap; gap: 0.25rem 1.2rem; }
   .drawer label { min-height: 32px; cursor: pointer; }
   .drawer input { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+  .fade-cue {
+    border-top: 1px solid var(--border);
+    padding-top: 0.45rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.25rem 0.8rem;
+    font-size: 0.7rem;
+  }
+  .fade-cue-sel strong { color: var(--fg); font-weight: 600; }
   .axis-row {
     display: grid;
     grid-template-columns: 7rem minmax(0, 1fr) auto;
@@ -3623,29 +4099,34 @@
   .metric button:first-child:not(:only-child) { margin-left: -0.4rem; }
   .metric button:last-child { margin-right: -0.4rem; }
 
-  @media (max-width: 960px) {
-    .toolbar { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; }
+  @media (max-width: 1080px) {
+    .toolbar { display: grid; grid-template-columns: 1fr auto; gap: 0.45rem 0.55rem; }
     .modes { justify-self: start; }
     .tools { grid-area: 1 / 2; justify-self: end; }
     .comparison { grid-area: 2 / 1; }
     .bm-select { grid-area: 2 / 2; width: 100%; max-width: 12rem; }
-    .modes button, .action { min-height: 40px; }
+    .modes button, .action { min-height: 38px; }
     .metric, .metric button { min-height: 38px; }
     .metric button { min-width: 34px; }
     .filter-group { display: grid; grid-template-columns: 1fr 1fr; }
     .drawer label { min-height: 38px; }
   }
-  @media (max-width: 620px) {
-    .control-bar { --picker-height: 40px; font-size: 0.77rem; margin-bottom: 0.55rem; }
-    .toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 0.45rem 0.25rem; }
-    .modes button, .action { padding-inline: 0.45rem; gap: 0.25rem; }
+  @media (max-width: 700px) {
+    .control-bar { --picker-height: 38px; font-size: 0.77rem; margin-bottom: 0.5rem; }
+    .toolbar { grid-template-columns: minmax(0, 1fr) auto; gap: 0.4rem 0.3rem; }
+    .modes { grid-area: 1 / 1 / 2 / -1; width: 100%; justify-self: stretch; }
+    .modes button { flex: 1; justify-content: center; padding-inline: 0.35rem; gap: 0.25rem; min-height: 36px; }
+    .comparison { grid-area: 2 / 1; }
+    .bm-select { grid-area: 2 / 2; width: 8.6rem; }
+    .tools { grid-area: 3 / 1 / 4 / -1; justify-self: stretch; justify-content: flex-start; gap: 0.35rem; flex-wrap: wrap; }
+    .tools .action { min-height: 34px; padding-inline: 0.55rem; border: 1px solid var(--border); background: var(--bg-elev); }
+    .action { padding-inline: 0.45rem; gap: 0.25rem; min-height: 38px; }
     .wide, .comparison svg { display: none; }
     .comparison .action { text-transform: capitalize; font-weight: 550; }
     .comparison.profile .wide, .comparison.profile svg { display: inline; }
     .comparison.profile .action { text-transform: none; }
     .comparison:empty + .bm-select { grid-column: 1 / -1; width: 100%; max-width: none; }
     .comparison :global(.schip-wrap) { flex: 1; }
-    .bm-select { width: 8.6rem; }
     .drawer { padding: 0.5rem 0.6rem; }
     .axis-row { grid-template-columns: 1fr auto; }
     .profile-order { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -3658,15 +4139,27 @@
     .filter-group.options { grid-template-columns: 1fr; }
     .drawer label { flex-wrap: wrap; }
   }
-  @media (max-width: 385px) {
-    .modes svg, .tools button:first-child svg { display: none; }
+  @media (max-width: 440px) {
+    .modes svg { display: none; }
     .bm-select { width: 7.8rem; }
-    .toolbar { font-size: 0.72rem; }
+    .toolbar { font-size: 0.73rem; }
   }
   @media (max-width: 355px) {
     .toolbar .bm-select { width: 7.1rem; }
     .profile-order .metric { font-size: 0.7rem; }
-    .toolbar .action { padding-inline: 0.28rem; }
+    .toolbar .action { padding-inline: 0.35rem; }
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   .guide-box {
@@ -3674,7 +4167,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.85rem 1.15rem;
     padding: 0.75rem 0.95rem;
-    margin-bottom: 0.7rem;
+    margin-bottom: 0.65rem;
     border: 1px solid var(--border);
     border-left: 3px solid var(--accent-2);
     background: color-mix(in oklab, var(--g3) 5%, var(--bg-elev));
@@ -3689,50 +4182,67 @@
   }
   .map-list strong, .assur-legend strong { color: var(--fg); }
 
-  /* 2. Studio Grid */
-  .studio-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 304px;
-    gap: 1rem;
-    align-items: start;
-    margin-bottom: 1.35rem;
+  /* 2. Fullscreen Graph Stage */
+  .graph-stage-wrap {
+    margin-bottom: 1.25rem;
   }
-  @media (max-width: 920px) { .studio-grid { grid-template-columns: minmax(0, 1fr); } }
-
-  .plot-panel {
+  .plot-panel.fullscreen-panel {
     border: 1px solid var(--border);
+    border-radius: 10px;
     background: var(--bg-elev);
-    padding: 0.65rem 0.85rem;
+    padding: 0.6rem 0.95rem 0.7rem;
     min-width: 0;
+    box-shadow: var(--shadow-soft);
   }
   .plot-head {
+    margin-bottom: 0.25rem;
+  }
+  .plot-heading {
     display: flex;
-    flex-direction: column;
-    gap: 0.18rem;
-    margin-bottom: 0.32rem;
-    min-height: 48px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.35rem 0.85rem;
+    align-items: center;
   }
-  .plot-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.35rem 0.55rem; align-items: center; }
-  .plot-actions { display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
-  .jit-switch, .zoom-controls { display: inline-flex; gap: 0; }
-  .jit-switch .mini-btn + .mini-btn, .zoom-controls .mini-btn + .mini-btn { margin-left: -1px; }
-  .zoom-controls .mini-btn { min-width: 1.4rem; text-align: center; }
-  .zoom-controls .zoom-reset { color: var(--accent-2); border-color: color-mix(in oklab, var(--accent) 45%, var(--border)); }
-  .plot-title { min-height: 24px; font-size: 0.98rem; letter-spacing: -0.02em; font-weight: 600; color: var(--fg); display: flex; align-items: center; flex-wrap: wrap; }
-  .plot-hint {
-    font-size: 0.79rem;
-    color: var(--fg-muted);
-    line-height: 1.35;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
+  .plot-title-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 0.85rem;
+    min-width: 0;
   }
+  .plot-title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: clamp(1.12rem, 1.75vw, 1.45rem);
+    letter-spacing: -0.02em;
+    font-weight: 500;
+    color: var(--fg);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    flex-wrap: wrap;
+  }
+  .plot-meta-inline {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    font-size: 0.74rem;
+  }
+  .meta-dot { color: var(--fg-faint); }
+  .plot-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+  }
+  .jit-switch { display: inline-flex; gap: 0; }
+  .jit-switch .mini-btn + .mini-btn { margin-left: -1px; }
   .mini-btn {
-    padding: 0.14rem 0.42rem;
+    padding: 0.16rem 0.46rem;
     font-family: var(--font-mono);
-    font-size: 0.68rem;
+    font-size: 0.69rem;
     border: 1px solid var(--border);
     background: var(--bg);
     color: var(--fg-muted);
@@ -3740,21 +4250,78 @@
   .mini-btn:hover { color: var(--fg); border-color: var(--border-strong); }
   .mini-btn.active { color: var(--fg); border-color: var(--accent); font-weight: 600; }
 
+  .zoom-pill {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border-strong);
+    background: var(--bg);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 1px;
+  }
+  .zoom-btn {
+    min-width: 30px;
+    min-height: 28px;
+    padding: 0 0.42rem;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    line-height: 1;
+    color: var(--fg-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .zoom-btn:hover:not(:disabled) { background: var(--bg-panel); color: var(--fg); }
+  .zoom-factor {
+    min-width: 2.35rem;
+    text-align: center;
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    user-select: none;
+  }
+  .zoom-sep {
+    width: 1px;
+    height: 15px;
+    background: var(--border);
+    margin: 0 2px;
+  }
+  .zoom-fit {
+    font-size: 0.72rem;
+    color: var(--accent-2);
+    padding: 0 0.55rem;
+  }
+
+  .plot-stage {
+    position: relative;
+    width: 100%;
+    height: clamp(420px, calc(100dvh - 280px), 760px);
+    min-height: 360px;
+    border-radius: 6px;
+    outline: none;
+  }
+  .plot-stage.focused:focus-visible {
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+  .plot-zoom-sheet {
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+
   .plot-svg { display: block; width: 100%; height: auto; -webkit-tap-highlight-color: transparent; }
-  .plot-2d { touch-action: pan-y; user-select: none; }
+  .plot-2d { height: 100%; touch-action: pan-y; user-select: none; }
   .plot-2d.zoomable { cursor: crosshair; }
   .plot-2d.zoomed { touch-action: none; cursor: grab; }
   .plot-2d.panning { cursor: grabbing; }
   .plot-2d.brushing { cursor: crosshair; }
   .zoom-brush { fill: color-mix(in oklab, var(--accent) 14%, transparent); stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 4 3; pointer-events: none; }
-  .plot-3d { max-height: 415px; cursor: grab; touch-action: none; user-select: none; }
+  .plot-3d { max-height: min(640px, calc(100dvh - 245px)); cursor: grab; touch-action: none; user-select: none; }
   .plot-3d.grabbing { cursor: grabbing; }
   .gridline { stroke: var(--border); stroke-dasharray: 3 4; }
   .prof-axis { stroke: var(--border-strong); stroke-width: 1.3; }
   .cube-edge { stroke: var(--border-strong); stroke-width: 0.9; opacity: 0.55; }
-  .ax-tick { fill: var(--fg-faint); font-family: var(--font-mono); font-size: 9.5px; }
-  .ax-title { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.2px; letter-spacing: 0.04em; }
-  .ax-ideal { fill: var(--ok); font-family: var(--font-mono); font-size: 8.8px; font-weight: 600; letter-spacing: 0.04em; }
+  .ax-tick { fill: var(--fg-faint); font-family: var(--font-mono); font-size: 10.5px; }
+  .ax-title { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.04em; }
+  .ax-ideal { fill: var(--ok); font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; letter-spacing: 0.04em; }
   .pt-g, .curve-g { cursor: pointer; }
   .pt-g.exiting, .curve-g.exiting, .exiting { pointer-events: none; }
   .dot-hit { cursor: pointer; }
@@ -3763,7 +4330,7 @@
   .curved-lbl {
     font-family: var(--font-mono);
     font-weight: 500;
-    letter-spacing: 0.02em;
+    letter-spacing: 0.015em;
     paint-order: stroke;
     stroke: var(--bg-elev);
     stroke-linejoin: round;
@@ -3776,33 +4343,16 @@
   .curved-lbl.disp-lbl { font-weight: 700; }
   .pareto-tag {
     font-family: var(--font-mono);
-    font-size: 0.6rem;
-    padding: 0.02rem 0.3rem;
+    font-size: 0.64rem;
+    padding: 0.05rem 0.36rem;
     border: 1px solid color-mix(in oklab, var(--ok) 45%, var(--border));
     color: var(--ok);
-    border-radius: 3px;
+    border-radius: 999px;
     white-space: nowrap;
   }
-  .pt-lbl { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 9.5px; pointer-events: none; paint-order: stroke; stroke: var(--bg-elev); stroke-width: 3.2px; stroke-linejoin: round; }
+  .pt-lbl { fill: var(--fg-muted); font-family: var(--font-mono); font-size: 10px; pointer-events: none; paint-order: stroke; stroke: var(--bg-elev); stroke-width: 3.2px; stroke-linejoin: round; }
   .pt-lbl.bold { fill: var(--fg); font-weight: 600; }
 
-  .stat-ribbon {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.35rem 0.65rem;
-    border-top: 1px solid var(--border-strong);
-    margin-top: 0.45rem;
-    padding-top: 0.45rem;
-    font-size: 0.73rem;
-    overflow: hidden;
-  }
-  .rib-item { display: inline-flex; flex-wrap: nowrap; align-items: baseline; gap: 0.28rem; white-space: nowrap; min-width: 0; }
-  .rib-item strong { font-size: 0.81rem; }
-  @media (max-width: 820px) {
-    .rib-item { flex-wrap: wrap; white-space: normal; }
-  }
   .inline-ev-btn {
     font-family: var(--font-mono);
     font-size: 0.7rem;
@@ -3812,69 +4362,254 @@
   }
   .inline-ev-btn:hover { border-bottom-style: solid; }
 
-  .focus-bar {
+  /* Persistent Accessible Selected-Point Footer Bar */
+  .selection-foot {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem;
+    justify-content: space-between;
+    gap: 0.5rem 0.9rem;
     border-top: 1px solid var(--border);
-    margin-top: 0.4rem;
-    padding-top: 0.38rem;
-    font-size: 0.72rem;
-    overflow: hidden;
+    margin-top: 0.45rem;
+    padding-top: 0.55rem;
+    font-size: 0.78rem;
   }
-  .focus-vals { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .inspect-dot-btn {
-    margin-left: auto;
-    flex-shrink: 0;
-    padding: 0.14rem 0.44rem;
+  .foot-chosen {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+  }
+  .lang-picker {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    min-height: 34px;
+    padding: 0 0.65rem 0 0.5rem;
     border: 1px solid var(--border-strong);
+    border-radius: 6px;
     background: var(--bg);
-    color: var(--accent);
-    font-size: 0.67rem;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .lang-picker:hover { border-color: var(--accent); background: var(--bg-panel); }
+  .lang-picker:focus-within { box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 45%, transparent); }
+  .lang-picker select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+    font-size: 16px;
+  }
+  .lang-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+  .lang-picker-name {
+    max-width: 14rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .inspect-dot-btn:hover { border-color: var(--accent); background: var(--bg-panel); }
+  .lang-picker .chev {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: var(--fg-muted);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex-shrink: 0;
+  }
+  .dot-stepper {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    font-size: 0.72rem;
+  }
+  .step-btn {
+    min-width: 28px;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1rem;
+    color: var(--fg-muted);
+  }
+  .step-btn:hover:not(:disabled) { background: var(--bg-panel); color: var(--fg); }
+  .step-pos {
+    padding: 0 0.35rem;
+    color: var(--fg-muted);
+    white-space: nowrap;
+  }
+  .foot-values {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.85rem;
+    flex: 1 1 auto;
+    font-size: 0.75rem;
+  }
+  .foot-metric {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 0.32rem;
+    white-space: nowrap;
+  }
+  .foot-metric .foot-val { color: var(--fg); font-weight: 650; }
+  .foot-readout { font-size: 0.74rem; }
+  .foot-year {
+    font-size: 0.69rem;
+    padding: 0.04rem 0.34rem;
+    border-radius: 4px;
+    background: var(--bg-panel);
+  }
+  .foot-actions {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .inspect-cta {
+    min-height: 34px;
+    padding: 0 0.85rem;
+    border-radius: 7px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.78rem;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: filter 0.14s ease;
+  }
+  :global([data-theme='dark']) .inspect-cta { color: #0e1610; }
+  .inspect-cta:hover { filter: brightness(1.07); }
   .sc-lang-cell { display: inline-flex; align-items: center; gap: 0.42rem; white-space: nowrap; }
 
-  @media (max-width: 620px) {
-    .studio-grid { gap: 0.65rem; }
-    .plot-panel { padding: 0.6rem; }
-    .plot-title { font-size: 0.92rem; display: block; text-wrap: balance; }
-    .plot-hint { font-size: 0.75rem; display: block; }
-    .plot-svg { max-height: 365px; }
-    .ax-tick, .pt-lbl { font-size: 11.5px; }
-    .ax-title, .ax-ideal { font-size: 10.5px; }
-    .plot-3d :is(.pt-lbl, .ax-title, .ax-ideal) { font-size: 15px; }
-    .stat-ribbon { display: grid; grid-template-columns: 1fr 1.25fr 0.9fr; align-items: start; gap: 0.35rem; }
-    .rib-item { gap: 0.16rem 0.3rem; }
-    .rib-item .kicker { flex-basis: 100%; white-space: nowrap; letter-spacing: 0; }
-    .rib-item strong { font-size: 0.74rem; }
-    .rib-item .inline-ev-btn { white-space: nowrap; }
-    .rib-item:first-child span:last-child { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .focus-bar { flex-wrap: wrap; gap: 0.25rem; }
-    .focus-vals { flex-basis: 100%; white-space: normal; }
+  @media (max-width: 700px) {
+    .plot-panel.fullscreen-panel { padding: 0.5rem 0.6rem 0.6rem; border-radius: 8px; }
+    .plot-title { font-size: 1.05rem; }
+    .plot-stage { height: clamp(350px, calc(100dvh - 395px), 450px); min-height: 340px; }
+    .ax-tick, .pt-lbl { font-size: 10px; }
+    .ax-title, .ax-ideal { font-size: 9.5px; }
+    .plot-3d :is(.pt-lbl, .ax-title, .ax-ideal) { font-size: 14px; }
+    .zoom-btn { min-width: 34px; min-height: 32px; }
+    .selection-foot { gap: 0.45rem; }
+    .foot-chosen { width: 100%; justify-content: space-between; }
+    .lang-picker { flex: 1; min-height: 38px; }
+    .foot-values { flex-basis: 100%; gap: 0.3rem 0.65rem; }
+    .foot-actions { width: 100%; margin-left: 0; }
+    .inspect-cta { width: 100%; min-height: 40px; }
   }
 
-  /* Reactive Sidebar */
-  .rank-panel {
-    border: 1px solid var(--border);
+  /* Slide-Over Searchable Rankings Drawer */
+  .rank-dialog {
+    margin: 0 0 0 auto;
+    padding: 0;
+    width: min(420px, 100vw);
+    height: 100dvh;
+    max-width: 100vw;
+    max-height: 100dvh;
+    border: none;
+    border-left: 1px solid var(--border-strong);
     background: var(--bg-elev);
-    padding: 0.6rem 0.78rem;
-    max-height: 640px;
+    color: var(--fg);
+    box-shadow: var(--shadow-lift);
+  }
+  .rank-dialog::backdrop {
+    background: rgba(15, 24, 18, 0.38);
+    backdrop-filter: blur(2px);
+  }
+  .rank-drawer-inner {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+  }
+  .rank-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.8rem 1rem 0.65rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .rank-drawer-head h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    font-weight: 500;
+  }
+  .rank-close {
+    min-width: 34px;
+    min-height: 34px;
+    border-radius: 6px;
+    color: var(--fg-muted);
+    font-size: 1rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .rank-close:hover { background: var(--bg-panel); color: var(--fg); }
+  .rank-drawer-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+    padding: 0.55rem 1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    font-size: 0.72rem;
+  }
+  .rs-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    white-space: nowrap;
+  }
+  .rank-drawer-controls {
+    padding: 0.65rem 1rem 0.5rem;
+    border-bottom: 1px solid var(--border-strong);
+    display: grid;
+    gap: 0.5rem;
+  }
+  .rank-search {
+    width: 100%;
+    min-height: 36px;
+    padding: 0.35rem 0.65rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.82rem;
+  }
+  .rank-search:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 30%, transparent);
+  }
+  .rank-list {
+    flex: 1 1 auto;
     overflow-y: auto;
+    padding: 0.25rem 0.85rem 1.25rem;
     contain: layout paint;
   }
-  .rank-top { margin-bottom: 0.4rem; display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: 0.78rem; }
+  .rank-top { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: 0.78rem; }
   .rank-unit { font-size: 0.68rem; text-transform: uppercase; }
   .rank-top label { display: flex; align-items: center; gap: 0.5rem; width: 100%; font-weight: 600; }
   .rank-top :global(.schip-wrap) { flex: 1; font-weight: 500; }
   .rank-sub {
     font-size: 0.68rem;
-    padding-bottom: 0.4rem;
-    margin-top: 0.2rem;
-    margin-bottom: 0.18rem;
-    border-bottom: 1px solid var(--border-strong);
+  }
+
+  .below-fold {
+    max-width: 1280px;
+    margin: 1.4rem auto 0;
   }
   .rank-row {
     display: grid;
