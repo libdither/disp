@@ -288,13 +288,8 @@ export function buildCurveAnimTracks<TLang>(
     if (!targetIds.has(sc.id) && sc.alpha > 0.02) {
       const n = sc.pts.length
       const dotVertexIndices =
-        sc.dotVertexIndices && sc.dotVertexIndices.length > 0
-          ? sc.dotVertexIndices.filter(i => i >= 0 && i < n)
-          : Array.from({ length: Math.min(sc.dotPts.length, n) }, (_, i) => i)
-      const mergingVertexIndices =
-        sc.mergingVertexIndices && sc.mergingVertexIndices.length > 0
-          ? sc.mergingVertexIndices.filter(i => i >= 0 && i < n)
-          : []
+        sc.dotVertexIndices ?? Array.from({ length: Math.min(sc.dotPts.length, n) }, (_, i) => i)
+      const mergingVertexIndices = sc.mergingVertexIndices ?? []
       tracks.push({
         id: sc.id,
         lang: sc.lang,

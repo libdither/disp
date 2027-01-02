@@ -7,7 +7,8 @@
 //   key can only reveal incoming transactions, never spend, and publishing it
 //   makes the donation ledger verifiable by anyone. The scan is incremental —
 //   the committed JSON carries scannedToHeight + the tx list, and each run
-//   resumes ~a day behind it (reorg margin), so CI never rescans the chain.
+//   resumes ~2 hours (60 blocks, 6x Monero finality) behind it, so CI never
+//   rescans the whole chain.
 //
 //   GitHub Sponsors — the aggregate GraphQL fields (sponsor count + recurring
 //   monthly dollars) are readable with the default CI token. True lifetime
@@ -22,6 +23,13 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { execSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import moneroTs from 'monero-ts'
+import {
+  XMR_STOP_GRACE_MS,
+  mergeScannedXmrTxs,
+  parseXmrSyncTimeoutMs,
+  type ScannedXmrTransfer,
+  type XmrTx
+} from './dono-stats-helpers.mts'
 
 // The published donation address is a SUBADDRESS (mainnet tag 0x2a, leading
 // '8'); view-only wallets root at a primary. XMR_SCAN_PRIMARY is the
@@ -40,26 +48,17 @@ const XMR_NODES = [
   'https://node.sethforprivacy.com',
   'https://xmr-node.cakewallet.com:18081'
 ]
-const XMR_CREATE_TIMEOUT_MS = 30_000
-const XMR_SYNC_TIMEOUT_MS = (() => {
-  const raw = Number(process.env.XMR_SYNC_TIMEOUT_MS)
-  return Number.isFinite(raw) && raw >= 5_000 ? raw : 90_000
-})()
-const XMR_STOP_GRACE_MS = 25_000
+const XMR_CREATE_TIMEOUT_MS = 15_000
+const XMR_DAEMON_HEIGHT_TIMEOUT_MS = 10_000
+const XMR_SYNC_TIMEOUT_MS = parseXmrSyncTimeoutMs(process.env.XMR_SYNC_TIMEOUT_MS)
 const GH_LOGIN = 'zyansheep'
 const ATOMIC = 1e12
 const OUT = fileURLToPath(new URL('../src/lib/dono-stats.json', import.meta.url))
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
 
-interface XmrTx {
-  hash: string
-  xmr: number
-  ts: string // ISO; block time, estimated from height when the block is unavailable
-  height: number
-}
 interface Stats {
   updatedAt: string
-  xmr: { ok: boolean; scannedToHeight: number; txs: XmrTx[]; note: string }
+  xmr: { ok: boolean; scannedToHeight: number; partial?: boolean; txs: XmrTx[]; note: string }
   github: {
     ok: boolean
     sponsorCount: number
@@ -110,7 +109,7 @@ async function scanXmr(): Promise<Stats['xmr']> {
       const derived = await wallet.getAddress(0, 1)
       if (derived !== XMR_DONATION_ADDRESS)
         throw new Error(`scan wallet does not derive the donation subaddress at (0,1): ${derived}`)
-      const daemonTip = await deadline(wallet.getDaemonHeight(), 15_000, `daemon height via ${host}`)
+      const daemonTip = await deadline(wallet.getDaemonHeight(), XMR_DAEMON_HEIGHT_TIMEOUT_MS, `daemon height via ${host}`)
       // Request a graceful stop at XMR_SYNC_TIMEOUT_MS so partial block progress is preserved
       // instead of discarded; keep a hard deadline XMR_STOP_GRACE_MS later if the RPC socket wedges.
       stopTimer = setTimeout(() => {
@@ -128,22 +127,17 @@ async function scanXmr(): Promise<Stats['xmr']> {
       const transfers = (await wallet.getIncomingTransfers({ txQuery: { isConfirmed: true } })).filter(
         (tr) => tr.getAddress() === XMR_DONATION_ADDRESS
       )
-      const merged = new Map<string, XmrTx>((prev?.xmr.txs ?? []).map((t) => [t.hash, t]))
-      for (const tr of transfers) {
+      const scanned: ScannedXmrTransfer[] = transfers.map((tr) => {
         const tx = tr.getTx()
         const height = tx.getHeight() ?? 0
         const blockTs = tx.getBlock()?.getTimestamp()
         const ts = blockTs
           ? new Date(Number(blockTs) * 1000).toISOString()
           : new Date(now.getTime() - Math.max(0, daemonTip - height) * 120_000).toISOString()
-        const hash = tx.getHash()
-        const xmr = Number(tr.getAmount()) / ATOMIC
-        const seen = merged.get(hash)
-        // one tx can carry several outputs for us: sum them under the hash
-        merged.set(hash, seen && seen.height === height ? { ...seen, xmr: seen.xmr + xmr } : { hash, xmr, ts, height })
-      }
+        return { hash: tx.getHash(), xmr: Number(tr.getAmount()) / ATOMIC, ts, height }
+      })
+      const txs = mergeScannedXmrTxs(prev?.xmr.txs ?? [], scanned)
       await deadline(wallet.close(), 5_000, 'wallet close').catch(() => {})
-      const txs = [...merged.values()].sort((a, b) => a.height - b.height)
       const secs = ((Date.now() - t0) / 1000).toFixed(1)
       const caughtUp = !stoppedEarly || reached >= daemonTip - 5
       console.log(
@@ -152,6 +146,7 @@ async function scanXmr(): Promise<Stats['xmr']> {
       return {
         ok: true,
         scannedToHeight: Math.max(prevHeight, reached),
+        ...(caughtUp ? {} : { partial: true }),
         txs,
         note: caughtUp
           ? `scanned to ${reached} via ${host}`
