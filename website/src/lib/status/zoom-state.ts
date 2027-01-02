@@ -178,7 +178,12 @@ export interface AnimPoint {
 export interface AnimCurveLike<TLang = unknown> {
   id: string
   lang: TLang
+  /// Polyline vertices used for curve drawing (padded without moving original corners when lengths differ).
   pts: AnimPoint[]
+  /// Interactive benchmark dot positions, strictly 1-to-1 with `rawPts`.
+  dotPts: AnimPoint[]
+  /// Temporary non-interactive merging dots when a curve shrinks in point count during a morph.
+  mergingPts?: AnimPoint[]
   rawPts: [number, number][]
   isKey: boolean
   score: number | null
@@ -191,6 +196,10 @@ export interface CurveAnimTrack<TLang = unknown> {
   lang: TLang
   fromPts: AnimPoint[]
   toPts: AnimPoint[]
+  /// Indices into `fromPts`/`toPts` corresponding 1-to-1 to the real destination `rawPts`.
+  dotVertexIndices: number[]
+  /// Indices into `fromPts`/`toPts` for temporary merging vertices (non-interactive).
+  mergingVertexIndices: number[]
   rawPts: [number, number][]
   fromAlpha: number
   toAlpha: number
@@ -205,27 +214,61 @@ export function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - u, 3)
 }
 
-export function resampleAnimPts(
+/// Monotone surjective index map from `0..targetLen-1` onto `0..srcLen-1` (for `srcLen <= targetLen`).
+/// Every original vertex appears verbatim at least once in exact order, so frame 0 never shifts corners.
+export function monotoneIndexMap(srcLen: number, targetLen: number): number[] {
+  if (targetLen <= 0) return []
+  if (srcLen <= 1) return Array.from({ length: targetLen }, () => 0)
+  if (srcLen >= targetLen) return Array.from({ length: targetLen }, (_, i) => i)
+  const map: number[] = []
+  for (let i = 0; i < targetLen; i++) {
+    map.push(Math.min(srcLen - 1, Math.floor((i * srcLen) / targetLen)))
+  }
+  return map
+}
+
+/// Pad a polyline to `count` vertices by duplicating vertices monotonically without moving any original vertex.
+export function padAnimPtsPreservingVertices(
   pts: AnimPoint[],
   count: number,
   fallback: AnimPoint = { x: 0, y: 0 },
 ): AnimPoint[] {
   if (pts.length === count) return pts
-  if (pts.length <= 1 || count <= 1) {
-    const p = pts[0] ?? fallback
-    return Array.from({ length: Math.max(1, count) }, () => ({ x: p.x, y: p.y }))
+  if (pts.length === 0) return Array.from({ length: Math.max(1, count) }, () => ({ x: fallback.x, y: fallback.y }))
+  if (count <= 1) return [{ x: pts[0]!.x, y: pts[0]!.y }]
+  const map = monotoneIndexMap(pts.length, count)
+  return map.map(idx => {
+    const p = pts[idx]!
+    return { x: p.x, y: p.y }
+  })
+}
+
+/// Partition `0..n-1` into primary indices (1-to-1 with the `destLen` destination benchmark dots)
+/// and any extra merging indices (rendered non-interactively while collapsing into neighbors).
+function partitionVertexRoles(destLen: number, n: number): { dotVertexIndices: number[]; mergingVertexIndices: number[] } {
+  if (destLen <= 0 || n <= 0) return { dotVertexIndices: [], mergingVertexIndices: [] }
+  if (destLen >= n) {
+    return {
+      dotVertexIndices: Array.from({ length: destLen }, (_, i) => i),
+      mergingVertexIndices: [],
+    }
   }
-  const out: AnimPoint[] = []
-  const maxSeg = pts.length - 1
-  for (let i = 0; i < count; i++) {
-    const pos = (i / (count - 1)) * maxSeg
-    const idx = Math.min(maxSeg - 1, Math.floor(pos))
-    const frac = pos - idx
-    const a = pts[idx]!
-    const b = pts[idx + 1]!
-    out.push({ x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac })
+  const toMap = monotoneIndexMap(destLen, n)
+  const primarySet = new Set<number>()
+  const dotVertexIndices: number[] = []
+  for (let j = 0; j < destLen; j++) {
+    // Pick the first vertex mapped to destination dot `j` as its interactive anchor.
+    const idx = toMap.indexOf(j)
+    if (idx >= 0) {
+      primarySet.add(idx)
+      dotVertexIndices.push(idx)
+    }
   }
-  return out
+  const mergingVertexIndices: number[] = []
+  for (let i = 0; i < n; i++) {
+    if (!primarySet.has(i)) mergingVertexIndices.push(i)
+  }
+  return { dotVertexIndices, mergingVertexIndices }
 }
 
 /// Build entering, exiting, and morphing curve tracks from the exact current on-screen curves.
@@ -240,11 +283,14 @@ export function buildCurveAnimTracks<TLang>(
 
   for (const sc of fromCurves) {
     if (!targetIds.has(sc.id) && sc.alpha > 0.02) {
+      const n = sc.pts.length
       tracks.push({
         id: sc.id,
         lang: sc.lang,
         fromPts: sc.pts,
         toPts: sc.pts,
+        dotVertexIndices: Array.from({ length: Math.min(sc.dotPts.length, n) }, (_, i) => i),
+        mergingVertexIndices: [],
         rawPts: sc.rawPts,
         fromAlpha: sc.alpha,
         toAlpha: 0,
@@ -260,9 +306,10 @@ export function buildCurveAnimTracks<TLang>(
     const sc = startById.get(tc.id)
     if (sc) {
       const n = Math.max(sc.pts.length, tc.pts.length)
-      const fromPts = resampleAnimPts(sc.pts, n, fallbackPt)
-      const toPts = resampleAnimPts(tc.pts, n, fallbackPt)
-      let stationary = Math.abs(sc.alpha - 1) < 0.005 && sc.pts.length === tc.pts.length
+      const fromPts = padAnimPtsPreservingVertices(sc.pts, n, fallbackPt)
+      const toPts = padAnimPtsPreservingVertices(tc.pts, n, fallbackPt)
+      const { dotVertexIndices, mergingVertexIndices } = partitionVertexRoles(tc.dotPts.length, n)
+      let stationary = Math.abs(sc.alpha - 1) < 0.005 && sc.pts.length === tc.pts.length && mergingVertexIndices.length === 0
       if (stationary) {
         for (let i = 0; i < n; i++) {
           if (Math.hypot(toPts[i]!.x - fromPts[i]!.x, toPts[i]!.y - fromPts[i]!.y) > 0.05) {
@@ -276,6 +323,8 @@ export function buildCurveAnimTracks<TLang>(
         lang: tc.lang,
         fromPts,
         toPts,
+        dotVertexIndices,
+        mergingVertexIndices,
         rawPts: tc.rawPts,
         fromAlpha: sc.alpha,
         toAlpha: 1,
@@ -290,6 +339,8 @@ export function buildCurveAnimTracks<TLang>(
         lang: tc.lang,
         fromPts: tc.pts,
         toPts: tc.pts,
+        dotVertexIndices: Array.from({ length: tc.dotPts.length }, (_, i) => i),
+        mergingVertexIndices: [],
         rawPts: tc.rawPts,
         fromAlpha: 0,
         toAlpha: 1,
@@ -346,13 +397,24 @@ export function evalCurveAnimTracks<TLang>(
   const e = Math.max(0, Math.min(1, easedT))
   return tracks.map(tr => {
     if (tr.staticSnap) return tr.staticSnap
+    const pts = tr.fromPts.map((fp, i) => {
+      const tp = tr.toPts[i]!
+      return { x: fp.x + (tp.x - fp.x) * e, y: fp.y + (tp.y - fp.y) * e }
+    })
+    const dotPts =
+      tr.mergingVertexIndices.length === 0 && tr.dotVertexIndices.length === pts.length
+        ? pts
+        : tr.dotVertexIndices.map(idx => pts[idx]!)
+    const mergingPts =
+      tr.mergingVertexIndices.length > 0
+        ? tr.mergingVertexIndices.map(idx => pts[idx]!)
+        : undefined
     return {
       id: tr.id,
       lang: tr.lang,
-      pts: tr.fromPts.map((fp, i) => {
-        const tp = tr.toPts[i]!
-        return { x: fp.x + (tp.x - fp.x) * e, y: fp.y + (tp.y - fp.y) * e }
-      }),
+      pts,
+      dotPts,
+      ...(mergingPts ? { mergingPts } : {}),
       rawPts: tr.rawPts,
       isKey: tr.isKey,
       score: tr.score,

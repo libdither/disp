@@ -52,7 +52,7 @@
     toCommittedZoom,
     zoomFactorOf,
     zoomWindowAt,
-    type AnimPoint,
+    type AnimCurveLike,
     type PlotSelection,
     type ZoomWindow,
   } from '$lib/status/zoom-state'
@@ -238,7 +238,9 @@
   let frontierDetails = $state<FrontierDetailsPayload | null>(null)
   let frontierDetailsError = $state<string | null>(null)
   let frontierDetailsLoading = false
+  let urlSyncRaf = 0
   let urlSyncTimer: ReturnType<typeof setTimeout> | null = null
+  let hoverPrefetchTimer: ReturnType<typeof setTimeout> | null = null
   let openLedgerTab = $state<LedgerTab | null>(null)
   let pendingLedgerScroll = $state(false)
   let pendingSuiteReadyScroll = $state(false)
@@ -330,7 +332,15 @@
     if (opts?.pushUrl !== false) pushUrlState()
   }
 
+  function cancelHoverPrefetch() {
+    if (hoverPrefetchTimer != null) {
+      clearTimeout(hoverPrefetchTimer)
+      hoverPrefetchTimer = null
+    }
+  }
+
   function clearHoverFor(langId?: string, dotIdx?: number) {
+    cancelHoverPrefetch()
     if (!pointerHover) return
     if (langId == null) {
       pointerHover = null
@@ -345,9 +355,24 @@
     pointerHover = langId ? { langId, dotIdx: null } : null
   }
 
+  function isSaveDataEnabled(): boolean {
+    if (typeof navigator === 'undefined') return false
+    return Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData)
+  }
+
+  function scheduleHoverPrefetch(langId: string) {
+    if (isSaveDataEnabled()) return
+    prefetchDotInspectorData()
+    cancelHoverPrefetch()
+    hoverPrefetchTimer = setTimeout(() => {
+      hoverPrefetchTimer = null
+      prefetchLangBundle(langId)
+    }, 75)
+  }
+
   function onStagePointerMove(ev: PointerEvent) {
     pointerPreview = recordPointerMove(pointerPreview, ev.clientX, ev.clientY)
-    if (!activeBenchmark && !frontierDetails && !frontierDetailsLoading && !frontierDetailsError) {
+    if (!isSaveDataEnabled() && !activeBenchmark && !frontierDetails && !frontierDetailsLoading && !frontierDetailsError) {
       ensureFrontierDetailsLoaded()
     }
   }
@@ -356,14 +381,14 @@
     if (ev) pointerPreview = recordPointerMove(pointerPreview, ev.clientX, ev.clientY)
     if (!acceptsPointerPreview(pointerPreview)) return
     pointerHover = { langId, dotIdx: null }
-    prefetchDotInspectorData(langId)
+    scheduleHoverPrefetch(langId)
   }
 
   function previewDotHover(langId: string, dotIdx: number, ev?: MouseEvent) {
     if (ev) pointerPreview = recordPointerMove(pointerPreview, ev.clientX, ev.clientY)
     if (!acceptsPointerPreview(pointerPreview)) return
     pointerHover = { langId, dotIdx }
-    prefetchDotInspectorData(langId)
+    scheduleHoverPrefetch(langId)
   }
 
   // Per-domain lazy-loaded benchmark variants (splits ~2 MiB monolithic JSON into 6 chunks)
@@ -544,26 +569,37 @@
     return url.href
   }
 
-  function pushUrlState() {
-    if (!urlReady) return
+  function cancelScheduledUrlSync() {
+    if (urlSyncRaf) {
+      cancelAnimationFrame(urlSyncRaf)
+      urlSyncRaf = 0
+    }
     if (urlSyncTimer != null) {
       clearTimeout(urlSyncTimer)
       urlSyncTimer = null
     }
+  }
+
+  function pushUrlState() {
+    if (!urlReady) return
+    cancelScheduledUrlSync()
     const url = new URL(window.location.href)
     for (const key of ['m', 's', 'plot']) url.searchParams.delete(key)
     writeComparison(url.searchParams)
     if (url.href !== window.location.href) pushState(url, {})
   }
 
-  /// Defer URL history sync off the click-to-paint hot path so SvelteKit navigation state updates never delay animations or modals.
+  /// Defer URL history sync past the click-to-paint frame (rAF -> macrotask) so SvelteKit navigation state updates never delay animations or modals.
   function scheduleUrlSync() {
     if (!urlReady) return
-    if (urlSyncTimer != null) clearTimeout(urlSyncTimer)
-    urlSyncTimer = setTimeout(() => {
-      urlSyncTimer = null
-      pushUrlState()
-    }, 0)
+    cancelScheduledUrlSync()
+    urlSyncRaf = requestAnimationFrame(() => {
+      urlSyncRaf = 0
+      urlSyncTimer = setTimeout(() => {
+        urlSyncTimer = null
+        pushUrlState()
+      }, 0)
+    })
   }
 
   function pinLanguage(id: string, dotIdx?: number) {
@@ -574,7 +610,10 @@
     const sp = window.location.search ? new URLSearchParams(window.location.search) : null
     const viewParam = sp?.get('view')
     if (viewParam === 'checkers' || viewParam === 'codebase') return
-    if (sp) applySearchParams(sp)
+    if (sp) {
+      suppressPlotAnim = true
+      applySearchParams(sp)
+    }
     const syncHash = (scrollToLedger = false) => {
       const hash = window.location.hash
       if (hash === '#disp-native-elf' || hash === '#disp-d4' || hash === '#disp-ledger' || hash.startsWith('#cell=disp-d1') || hash.startsWith('#cell=disp-d4')) {
@@ -602,10 +641,8 @@
     return () => {
       window.removeEventListener('popstate', onPop)
       window.removeEventListener('hashchange', onHash)
-      if (urlSyncTimer != null) {
-        clearTimeout(urlSyncTimer)
-        urlSyncTimer = null
-      }
+      cancelScheduledUrlSync()
+      cancelHoverPrefetch()
       if (plotAnimRaf) cancelAnimationFrame(plotAnimRaf)
       if (profAnimRaf) cancelAnimationFrame(profAnimRaf)
     }
@@ -1012,7 +1049,6 @@
     startSvgX: number
     startSvgY: number
     startView: ZoomWindow
-    dragThreshold: number
     moved: boolean
   } | null = null
   let touchGesture2d:
@@ -1455,7 +1491,6 @@
     if (pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
     const activeZ = currentGestureZoom()
     const mode: 'brush' | 'pan' = !isUnitZoom(activeZ) && !ev.shiftKey ? 'pan' : 'brush'
-    const startedOnDot = Boolean((ev.target as Element | null)?.closest?.('.dot-hit'))
     drag2d = {
       mode,
       pointerId: ev.pointerId,
@@ -1464,7 +1499,6 @@
       startSvgX: pt.x,
       startSvgY: pt.y,
       startView: { ...activeZ },
-      dragThreshold: startedOnDot ? 10 : 5,
       moved: false,
     }
   }
@@ -1473,7 +1507,7 @@
     if (!drag2d || ev.pointerId !== drag2d.pointerId) return
     const dist = Math.hypot(ev.clientX - drag2d.startClientX, ev.clientY - drag2d.startClientY)
     if (!drag2d.moved) {
-      if (dist < drag2d.dragThreshold) return
+      if (dist < 5) return
       drag2d.moved = true
       try { svg2dEl?.setPointerCapture(ev.pointerId) } catch { /* ignore */ }
     }
@@ -1716,6 +1750,7 @@
   }
 
   function prefetchDotInspectorData(langId?: string) {
+    if (isSaveDataEnabled()) return
     if (!activeBenchmark && !frontierDetails && !frontierDetailsLoading && !frontierDetailsError) {
       ensureFrontierDetailsLoaded()
     }
@@ -1724,9 +1759,7 @@
 
   // Silently warm frontier details + pinned language source bundle during idle time well after initial paint / view transitions.
   $effect(() => {
-    if (!showScorecard || typeof window === 'undefined') return
-    const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
-    if (conn?.saveData) return
+    if (!showScorecard || typeof window === 'undefined' || isSaveDataEnabled()) return
     let idleId: number | null = null
     const ric = (window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
@@ -1891,19 +1924,11 @@
   )
 
   // ── Reversible 2D SVG Interpolator (pre-paint to prevent frame-0 destination flashes) ──
-  interface AnimCurve {
-    id: string
-    lang: HvLangRow
-    pts: AnimPoint[]
-    rawPts: [number, number][]
+  type AnimCurve = AnimCurveLike<HvLangRow> & {
     ciBar?: { x1: number; y1: number; x2: number; y2: number; horiz: boolean }
-    isKey: boolean
-    score: number | null
-    alpha: number
-    exiting?: boolean
   }
 
-  let animCurves = $state<AnimCurve[] | null>(null)
+  let animCurves = $state.raw<AnimCurve[] | null>(null)
   let plotAnimRaf = 0
   let prevPlotGeomKey = ''
   let prevSnapCurves: AnimCurve[] = []
@@ -1922,15 +1947,19 @@
     }
     const modeNow = plotMode
     const cur = stableCurves2d
-    const targetCurves: AnimCurve[] = cur.map(c => ({
-      id: c.lang.id,
-      lang: c.lang,
-      pts: c.pts.map(p => ({ x: p.x, y: p.y })),
-      rawPts: c.rawPts,
-      isKey: c.isKey,
-      score: c.score,
-      alpha: 1,
-    }))
+    const targetCurves: AnimCurve[] = cur.map(c => {
+      const pts = c.pts.map(p => ({ x: p.x, y: p.y }))
+      return {
+        id: c.lang.id,
+        lang: c.lang,
+        pts,
+        dotPts: pts,
+        rawPts: c.rawPts,
+        isKey: c.isKey,
+        score: c.score,
+        alpha: 1,
+      }
+    })
 
     const geomKey = cur
       .map(c => `${c.lang.id}:${c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(';')}`)
@@ -2015,6 +2044,7 @@
         id: c.lang.id,
         lang: c.lang,
         pts: c.pts,
+        dotPts: c.pts,
         rawPts: c.rawPts,
         ...(c.ciBar ? { ciBar: c.ciBar } : {}),
         isKey: c.isKey,
@@ -3248,11 +3278,37 @@
                 {@const inkCol = langStrokeColor(col, greyMix, active, hasHov, Boolean(c.lang.isDisp))}
                 {@const dotGroupOp = (isHov ? 1 : hasHov ? (c.lang.isDisp || isPin ? 0.84 : 0.2) : active || c.lang.isDisp ? 1 : smartFade ? 0.30 + (1 - greyMix) * 0.68 : 0.42 + effProm * 0.56) * c.alpha}
                 <g class="pt-g" aria-label={`Inspect ${c.lang.label}`} opacity={dotGroupOp} class:exiting={c.exiting}>
-                  {#each c.pts as p, pi}
-                    {@const isEnd = pi === 0 || pi === c.pts.length - 1}
+                  {#if c.mergingPts}
+                    {#each c.mergingPts as mp}
+                      {#if c.lang.isDisp}
+                        <rect
+                          x={mp.x - 3.8}
+                          y={mp.y - 3.8}
+                          width="7.6"
+                          height="7.6"
+                          fill={c.lang.isIdeal ? 'var(--bg-elev)' : inkCol}
+                          stroke={c.lang.isIdeal ? inkCol : 'var(--bg-elev)'}
+                          stroke-width={c.lang.isIdeal ? 1.8 : 1}
+                          pointer-events="none"
+                        />
+                      {:else}
+                        <circle
+                          cx={mp.x}
+                          cy={mp.y}
+                          r={+(1.9 + (1 - greyMix) * 0.85).toFixed(2)}
+                          fill={inkCol}
+                          stroke="var(--bg-elev)"
+                          stroke-width="0.9"
+                          pointer-events="none"
+                        />
+                      {/if}
+                    {/each}
+                  {/if}
+                  {#each c.dotPts as p, pi}
+                    {@const isEnd = pi === 0 || pi === c.dotPts.length - 1}
                     {#if showCurvedLabels || isEnd || c.lang.isDisp}
                       {@const isDotHov = hoveredDot?.langId === c.lang.id && hoveredDot?.dotIdx === pi}
-                      {@const isDotSel = (inspectedDot?.langId === c.lang.id && inspectedDot?.dotIdx === pi) || (isPin && pi === resolveActiveDotIdx(c.lang.id, c.pts.length, selection, pointerHover))}
+                      {@const isDotSel = (inspectedDot?.langId === c.lang.id && inspectedDot?.dotIdx === pi) || (isPin && pi === resolveActiveDotIdx(c.lang.id, c.dotPts.length, selection, pointerHover))}
                       {@const dotHot = isDotHov || isDotSel}
                       {@const rawPt = c.rawPts[pi]}
                       {#if dotHot}
@@ -3265,7 +3321,7 @@
                           data-dot-idx={pi}
                           role="button"
                           tabindex={-1}
-                          aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.pts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
+                          aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.dotPts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
                           x={p.x - half}
                           y={p.y - half}
                           width={half * 2}
@@ -3297,7 +3353,7 @@
                           data-dot-idx={pi}
                           role="button"
                           tabindex={-1}
-                          aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.pts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
+                          aria-label={`Inspect ${c.lang.label} dot ${pi + 1} of ${c.dotPts.length}${rawPt ? ` (${plot2dMeta.fmtY(rawPt[1])}, ${plot2dMeta.fmtX(rawPt[0])})` : ''}`}
                           cx={p.x}
                           cy={p.y}
                           r={dotHot ? 4.8 : active ? (isEnd ? 4.1 : 3.4) : isEnd ? +(2.5 + (1 - greyMix) * 1.1).toFixed(2) : +(1.9 + (1 - greyMix) * 0.85).toFixed(2)}

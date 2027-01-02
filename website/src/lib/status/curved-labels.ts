@@ -85,16 +85,16 @@ export function curvedPlotLayoutKey(opts: CurvedPlotLayoutOptions): string {
     yBetterHigh ? '1' : '0',
     showIdeal ? '1' : '0',
     includeScore ? '1' : '0',
-    zoomFactor.toFixed(3),
-    bounds.xMin.toFixed(1),
-    bounds.xMax.toFixed(1),
-    bounds.yMin.toFixed(1),
-    bounds.yMax.toFixed(1),
+    String(zoomFactor),
+    String(bounds.xMin),
+    String(bounds.xMax),
+    String(bounds.yMin),
+    String(bounds.yMax),
   ].join(',')
   const body = curves
     .map(
       c =>
-        `${c.lang.id}:${c.score == null ? '' : c.score.toFixed(2)}:${c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(';')}:${c.rawPts.map(r => `${r[0].toFixed(4)},${r[1].toFixed(4)}`).join(';')}`,
+        `${c.lang.id}:${c.score == null ? '' : String(c.score)}:${c.pts.map(p => `${p.x},${p.y}`).join(';')}:${c.rawPts.map(r => `${r[0]},${r[1]}`).join(';')}`,
     )
     .join('|')
   return `${head}#${body}`

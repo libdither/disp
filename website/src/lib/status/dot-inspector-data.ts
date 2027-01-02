@@ -34,8 +34,9 @@ export function resetFrontierDetailsCache(): void {
   frontierDetailsPromise = null
 }
 
-/// Lazy-load `frontier-details.json` on first dot click (0 bytes on initial `/status` load).
-/// Evicts failed loads so a subsequent click or Retry recovers cleanly.
+/// Lazy-load `frontier-details.json` on demand (0 bytes on initial `/status` load; warmed on
+/// chart interaction or post-load idle unless `saveData` is enabled). Evicts failed loads so
+/// a subsequent click or Retry recovers cleanly.
 export function loadFrontierDetails(
   importer: () => Promise<{ default: unknown }> = () => import('./frontier-details.json'),
 ): Promise<FrontierDetailsPayload> {
