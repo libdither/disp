@@ -15,8 +15,6 @@ ROOT = Path(__file__).resolve().parent
 STORE = "store_flat" if "store_flat.disp" in (ROOT / "kernel.disp").read_text() else "store_buckets"
 SOURCES = ["primitives", "eff", STORE, "sym_machine", "kernel"]
 LABEL = "core/{" + ",".join(SOURCES) + "}.disp"
-MIN_SOURCES = ["primitives", "min_kernel"]
-MIN_LABEL = "core/{primitives,min_kernel}.disp"
 SKIP_DEFS = {"select_lazy", "is_succ", "tree_lt"}
 ROWS = "PURE BASE IND DATA ELIM FIX FULL HYBRID INTENSIONAL".split()
 
@@ -214,44 +212,34 @@ def unpair_list(node, count):
 
 
 class Export:
-    def __init__(self, roots, data, ext=False, target=None, *, min_defs=None):
+    def __init__(self, roots, data, ext=False, target=None):
         self.ext = ext
-        self.min_kernel = min_defs is not None
-        self.module = "Ext" if ext else "Min" if self.min_kernel else "Kernel"
+        self.module = "Ext" if ext else "Kernel"
         self.target = "check_power_cert" if ext else target or "check_cert"
-        self.label = "core/power_kernels.disp" if ext else MIN_LABEL if self.min_kernel else LABEL
-        if self.min_kernel:
-            def_names, def_nodes, self.nodes = min_defs
-            self.source = "\n".join((ROOT / f"{s}.disp").read_text() for s in MIN_SOURCES)
-            self.methods = {}
-            self.core = dict(zip(def_names, def_nodes))
-            self.defs = self.core
-            self.root = self.defs[self.target]
-            self.reuse = {}
-        else:
-            self.source = "\n".join((ROOT / f"{s}.disp").read_text()
-                                    for s in SOURCES + (["power_kernels"] if ext else []))
-            self.methods = impl_methods((ROOT / "kernel.disp").read_text())
-            self.nodes = unpack(data)
-            core, extra = {}, {}
-            for record in roots.splitlines():
-                path, name, idx = record.split()
-                n = int(idx)
-                if not 0 < n < len(self.nodes):
-                    raise ValueError(f"invalid root {record}")
-                if path == "core/power_kernels.disp":
-                    if "." not in name:
-                        extra.setdefault(name, self.nodes[n])
-                elif name not in SKIP_DEFS and ("." not in name or name in self.methods):
-                    core.setdefault(name, self.nodes[n])
-            pos = [k.replace(".", "_") for k in core].index(target or "check_cert")
-            self.core = dict(list(core.items())[:pos+1])
-            self.defs = extra if ext else self.core
-            self.root = next(node for k, node in self.defs.items() if k.replace(".", "_") == self.target)
-            self.reuse = {}
-            if ext:
-                for name, node in self.core.items():
-                    self.reuse.setdefault(node, "KernelTree.t_" + name.replace(".", "_"))
+        self.label = "core/power_kernels.disp" if ext else LABEL
+        self.source = "\n".join((ROOT / f"{s}.disp").read_text()
+                                for s in SOURCES + (["power_kernels"] if ext else []))
+        self.methods = impl_methods((ROOT / "kernel.disp").read_text())
+        self.nodes = unpack(data)
+        core, extra = {}, {}
+        for record in roots.splitlines():
+            path, name, idx = record.split()
+            n = int(idx)
+            if not 0 < n < len(self.nodes):
+                raise ValueError(f"invalid root {record}")
+            if path == "core/power_kernels.disp":
+                if "." not in name:
+                    extra.setdefault(name, self.nodes[n])
+            elif name not in SKIP_DEFS and ("." not in name or name in self.methods):
+                core.setdefault(name, self.nodes[n])
+        pos = [k.replace(".", "_") for k in core].index(target or "check_cert")
+        self.core = dict(list(core.items())[:pos+1])
+        self.defs = extra if ext else self.core
+        self.root = next(node for k, node in self.defs.items() if k.replace(".", "_") == self.target)
+        self.reuse = {}
+        if ext:
+            for name, node in self.core.items():
+                self.reuse.setdefault(node, "KernelTree.t_" + name.replace(".", "_"))
         self.names, self.items = {}, []
         # Unary fuel literals can exceed Python's default recursion limit.
         depth = max(node.depth for node in self.defs.values())
@@ -273,7 +261,7 @@ class Export:
             visit(node)
         self.unique = len(refs)
         self.shared = 0
-        prefix = "en" if self.ext else "mn" if self.min_kernel else "n"
+        prefix = "en" if self.ext else "n"
         for node in order:
             if node in self.names:
                 continue
@@ -349,11 +337,6 @@ class Export:
             stacks = {k: dict(sha256=hashes[k], **row) for k, row in tiers.items()}
             obj = dict(schemaVersion=2, source=self.label, rootDef=self.target, rootSha256=self.root.key,
                        handlers=handlers, stacks=stacks, sharedDagBindings=self.shared, exportedDefs=len(hashes))
-        elif self.min_kernel:
-            files = [f"core/{s}.disp" for s in MIN_SOURCES]
-            obj = dict(schemaVersion=1, source=files[-1], sources=files, primitives=files[0],
-                       root=self.target, rootSha256=self.root.key, handlers={"dispatch_row": hashes["dispatch_row"]},
-                       uniqueNodes=self.unique, sharedDagBindings=self.shared, exportedDefs=len(hashes), defs=hashes)
         else:
             files = [f"core/{s}.disp" for s in SOURCES]
             handlers = {"dispatch_row": hashes["dispatch_row"]}
@@ -364,7 +347,7 @@ class Export:
         return json.dumps(obj, ensure_ascii=False, indent=2) + "\n"
 
     def outputs(self, lift=True):
-        lock_name = "power_kernels.lock.json" if self.ext else "min_kernel.lock.json" if self.min_kernel else "kernel.lock.json"
+        lock_name = "power_kernels.lock.json" if self.ext else "kernel.lock.json"
         outputs = {lock_name: self.lock(),
                    f"lean/{self.module}Tree.lean": self.render(True),
                    f"rocq/{self.module}Tree.v": self.render(False)}
@@ -374,30 +357,6 @@ class Export:
         return outputs
 
 
-def build_min_export(compiler: Path):
-    def_names = []
-    for s in MIN_SOURCES:
-        for n in parse_raw_defs(ROOT / f"{s}.disp"):
-            if n not in def_names:
-                def_names.append(n)
-    with TemporaryDirectory(prefix="disp-min-exp-") as tmp:
-        driver = Path(tmp) / "min_driver.disp"
-        dag = Path(tmp) / "min.dag"
-        entries = ", ".join(def_names)
-        driver.write_text(
-            f'raw open use raw "{ROOT / "primitives.disp"}"\n'
-            f'raw open use raw "{ROOT / "min_kernel.disp"}"\n'
-            f'raw min_bundle := [{entries}]\n'
-        )
-        subprocess.run(
-            [str(compiler.resolve()), "build", "--raw", "--target=dag", "--entry=min_bundle", "-o", str(dag), str(driver)],
-            cwd=ROOT.parent, check=True, timeout=180,
-        )
-        nodes = unpack(dag.read_bytes())
-    def_nodes = unpair_list(nodes[-1], len(def_names))
-    return Export(None, None, False, None, min_defs=(def_names, def_nodes, nodes))
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--compiler", type=Path, default=ROOT.parent / "bin/disp")
@@ -405,23 +364,16 @@ def main():
     p.add_argument("--write-proofs", action="store_true",
                    help="write generated Lean/Rocq files while still checking lockfiles under --check")
     p.add_argument("--ext", action="store_true")
-    p.add_argument("--min", dest="min_kernel", action="store_true",
-                   help="export the minimal Layer 1 reference kernel (`core/min_kernel.disp`)")
     p.add_argument("--no-lift", action="store_true")
     p.add_argument("--def", dest="target")
     args = p.parse_args()
-    if args.ext and args.min_kernel:
-        p.error("--ext and --min are mutually exclusive")
-    if (args.ext or args.min_kernel) and args.target:
-        p.error("the extension and minimal exports need the complete kernel")
-    if args.min_kernel:
-        export = build_min_export(args.compiler)
-    else:
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "trees"
-            run = subprocess.run([args.compiler.resolve(), "core-export", "--trees", path] + (["--ext"] if args.ext else []),
-                                 cwd=ROOT.parent, check=True, text=True, stdout=subprocess.PIPE, timeout=240)
-            export = Export(run.stdout, path.read_bytes(), args.ext, args.target)
+    if args.ext and args.target:
+        p.error("the extension export needs the complete kernel")
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp) / "trees"
+        run = subprocess.run([args.compiler.resolve(), "core-export", "--trees", path] + (["--ext"] if args.ext else []),
+                             cwd=ROOT.parent, check=True, text=True, stdout=subprocess.PIPE, timeout=240)
+        export = Export(run.stdout, path.read_bytes(), args.ext, args.target)
     generated = export.outputs(not args.no_lift)
     stale = []
     if args.check:

@@ -2,9 +2,8 @@
   Disp Verified Core: Shared Parameterized Certified Transfer Core (Rocq 9)
   =========================================================================
   1:1 constructive mirror of `core/lean/TransferCore.lean` (zero axioms).
-  Pure Layer 0+1 transfer logic shared by both `Transfer.v` (`core/kernel.disp`)
-  and `MinTransfer.v` (`core/min_kernel.disp`), with ZERO dependency on `KernelTree`
-  or `MinTree`.
+  Pure Layer 0+1 transfer logic instantiated by `Transfer.v` (`core/kernel.disp`),
+  with ZERO dependency on `KernelTree`.
 *)
 From Corelib Require Import Init.Prelude Lists.ListDef.
 From DispCore Require Import Tree Lift Semantics Sem.

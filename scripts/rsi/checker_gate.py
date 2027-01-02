@@ -2,7 +2,7 @@
 """Phase E (experimental): Type-Bound Layer 2 Checker-Proposal Gate.
 
 Verifies untrusted Layer 2 checker optimization proposals against frozen Layer 0/1
-(`core/min_kernel.disp` or `core/kernel.disp`) without ever modifying Tier 1a TCB files:
+(`core/kernel.disp`) without ever modifying Tier 1a TCB files:
 
 1. Strict proposal manifest validation: descriptive identifiers only (`lib/checkers/**/*.disp`,
    no whitespace/symlinks/control chars, no Tier 1a/1b paths, no arbitrary shell fields, and no
@@ -15,7 +15,7 @@ Verifies untrusted Layer 2 checker optimization proposals against frozen Layer 0
    cache-fill with exact `(module, decl)` parity, and `DISP_MOD_CACHE=1` true warm cache-hit):
    generates an ephemeral gate-owned `gate_bind_check.disp` outside `wt` with Tier-1a-inlined
    `gate_refines_type` that kernel-checks `Cand.<refinement_theorem>` against the exact proposed
-   checker `Cand.<candidate_checker>` and Layer 1 target (`Min.check_cert` or `K.check_cert`).
+   checker `Cand.<candidate_checker>` and Layer 1 target (`K.check_cert`).
    Strict 10-token `verify_ns` parsing + `wt`-anchored path matching blocks whitespace/suffix spoofs.
 4. Pinned-baseline (`--baseline-root base_wt`) vs candidate-bound (`--candidate-root wt`) alternating
    AB/BA benchmarking via `scripts/bench-layer2-checker.py` scored on exact integer nanoseconds with
@@ -50,13 +50,13 @@ STAGE_TAG_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 UINT_RE = re.compile(r"^\d+$")
 PASS_LINE_RE = re.compile(r"^PASS\s+\S+\s+\((\d+)/(\d+)\)\s*$")
 WITNESS_EXPORT_RE = re.compile(
-    r"^(?P<target>min|kernel)_witness exported: "
+    r"^(?P<target>[a-z]+)_witness exported: "
     r"hop1=(?P<hop1>[0-9a-f]+)\.\.\. "
     r"hop2=(?P<hop2>[0-9a-f]+)\.\.\. "
     r"\((?P<unique>\d+) unique nodes, (?P<shared>\d+) shared bindings, (?P<steps>\d+) trace steps\)$"
 )
 
-ALLOWED_TARGETS = frozenset({"min", "kernel"})
+ALLOWED_TARGETS = frozenset({"kernel"})
 ALLOWED_BINDING_MODES = frozenset({"parametric", "concrete"})
 ALLOWED_BENCHMARK_PRESETS = frozenset({
     "layer2_trie_small",
@@ -96,8 +96,6 @@ WITNESS_BUNDLE_SPECS = (
     "lib/prover/auto.disp",
     "lib/checkers/witness_bundle.disp",
     "lib/checkers/trace_cert.disp",
-    "lib/checkers/min_witness_bundle.disp",
-    "lib/checkers/min_trace_cert.disp",
 )
 
 FROZEN_BENCH_SPECS = (
@@ -260,7 +258,7 @@ def validate_checker_proposal(raw: Any) -> dict[str, Any]:
     if not isinstance(refinement_theorem, str) or not DISP_IDENT_RE.match(refinement_theorem):
         raise ValueError(f"invalid refinement_theorem identifier: {refinement_theorem!r}")
 
-    target = raw.get("target", "min")
+    target = raw.get("target", "kernel")
     if not isinstance(target, str) or target not in ALLOWED_TARGETS:
         raise ValueError(f"invalid target {target!r}; expected one of {sorted(ALLOWED_TARGETS)}")
 
@@ -431,10 +429,7 @@ def build_binding_check_sources(proposal: dict[str, Any]) -> tuple[str, str]:
         'open use "core/primitives.disp"',
         'open use raw "core/kernel.disp"',
     ]
-    if target == "min":
-        lines.append('raw let GateMin := use raw "core/min_kernel.disp"')
-    else:
-        lines.append('let GateKernel := use raw "core/kernel.disp"')
+    lines.append('let GateKernel := use raw "core/kernel.disp"')
     if translator is not None:
         lines.append(f'let TrustedSpec := use "{TRUSTED_SAME_CLAIM_SPEC}"')
     lines.append(f'let Cand := use "{mod}"')
@@ -462,7 +457,7 @@ def build_binding_check_sources(proposal: dict[str, Any]) -> tuple[str, str]:
             f"\tCand.{thm}",
         ])
     else:
-        target_expr = "GateMin.check_cert" if target == "min" else "GateKernel.check_cert"
+        target_expr = "GateKernel.check_cert"
         lines.extend([
             f"gate_bound_refinement : gate_refines_type({target_expr}, Cand.{cand}, {d_expr}, {sc_expr}) :=",
             f"\tCand.{thm}",

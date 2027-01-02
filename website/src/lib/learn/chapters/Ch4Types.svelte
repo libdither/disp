@@ -40,8 +40,7 @@
   <p>
     Traditional proof assistants put a separate inference-rule engine in C++, OCaml, or Haskell
     outside the language. Disp's trusted core (<a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a>,
-    791 lines; minimal flat-store reference <a href="https://github.com/libdither/disp/blob/main/core/min_kernel.disp" target="_blank" rel="noopener">core/min_kernel.disp</a>,
-    768 lines; formal spec in <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>)
+    ~825 lines; formal spec in <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a>)
     is written in disp and mechanically proved sound in both Lean 4 and Rocq 9:
     <strong>it runs your program on symbolic unknowns and checks an explicit effect-tree proof.</strong>
   </p>
@@ -105,10 +104,8 @@
       The core engine is op-agnostic and enforces one iron rule: <code>eff_pure(_)</code>
       <strong>never closes a goal</strong>. Every branch must terminate in a verified handler rule.
       Soundness is proved directly on the <strong>actual exported binary trees</strong> of
-      <code>core/kernel.disp</code> (1,390 lines across active <code>core/*.disp</code>, hash-pinned
-      in <code>core/kernel.lock.json</code>) and the standalone minimal reference kernel
-      <code>core/min_kernel.disp</code> (838 lines with <code>primitives.disp</code>, re-checked by
-      two standalone C11 checkers in
+      <code>core/kernel.disp</code> (hash-pinned in <code>core/kernel.lock.json</code> and
+      re-checked by two standalone C11 checkers in
       <a href="https://github.com/libdither/disp/blob/main/core/chk/README.md" target="_blank" rel="noopener">core/chk/</a>)
       in two independent proof assistants:
     </p>

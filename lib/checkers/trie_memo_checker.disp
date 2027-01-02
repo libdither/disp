@@ -1,5 +1,5 @@
 // Verified Layer 2 Hash-Trie Store (`TrieEnv`) and Slot-Bucketed Memoized Checker (`MemoCell`)
-// built directly over Layer 1 `core/min_kernel.disp` using `lib/virtual_double/` combinators.
+// built directly over flat-store `core/kernel.disp` (`Store := FlatStore`) using `lib/virtual_double/` combinators.
 // Zero new Lean 4 or Rocq 9 proof lines needed.
 // lint-allow-file(no-tree-type, max-params)
 raw open use raw "../prelude.disp"
@@ -12,14 +12,15 @@ open use "../virtual_double/repr.disp"
 open use "../virtual_double/hash_map.disp"
 open use "../virtual_double/memo.disp"
 
-let Min := use raw "../../core/min_kernel.disp"
+let Flat := use raw "../../core/store_flat.disp"
+let SM := use raw "../../core/sym_machine.disp" { Store := Flat.FlatStore }
 
 let Log := List(Tree)
 let FlatEnv := Pair(Bool, Log)
 let TrieEnv := Pair(Bool, Pair(Tree, Pair(Tree, Log)))
 let CertCache := List(Pair(Tree, List(Pair(Tree, Bool))))
 
-// Entry tags matching `core/min_kernel.disp` (`1=Subst`, `2=Eq`, `3=Pred`, `7=Univ`, `8=Typed`).
+// Entry tags matching `core/sym_machine.disp` / `core/kernel.disp` (`1=Subst`, `2=Eq`, `3=Pred`, `7=Univ`, `8=Typed`).
 let MIN_TAG_SUBST : Nat := 1
 let MIN_TAG_EQ : Nat := 2
 let MIN_TAG_PRED : Nat := 3
@@ -27,11 +28,11 @@ let MIN_TAG_UNIV : Nat := 7
 let MIN_TAG_TYPED : Nat := 8
 
 // ================================================================
-// Part 1: Verified Depth-d Hash-Trie Store (`TrieEnv`) for `min_kernel`
+// Part 1: Verified Depth-d Hash-Trie Store (`TrieEnv`) for FlatStore
 // ================================================================
 
-/// Layer 1 `core/min_kernel.disp` tagged linear lookup, typed for verified refinement.
-min_lookup_tagged : Log -> Tree -> Tree -> Tree := Min.env_lookup_tagged
+/// Flat-store `core/sym_machine.disp` tagged linear lookup, typed for verified refinement.
+min_lookup_tagged : Log -> Tree -> Tree -> Tree := SM.env_lookup_tagged
 
 /// Extract newest-first `(key, val)` association rows for a single entry tag from a flat log.
 rec extract_tagged : Log -> Tree -> Log := {xs, tag} =>
@@ -55,19 +56,19 @@ rec min_lookup_eq_assoc : {xs : Log, tag : Tree, k : Tree} ->
 			} else { seq(min_lookup_eq_assoc(xs.tail, tag, k), qed) }
 		}
 
-/// Layer 1 flat-store primitives (matching `core/min_kernel.disp`).
+/// Flat-store primitives (matching `core/store_flat.disp`).
 min_flat_empty : FlatEnv := (false, [])
 
-/// Mark a flat `min_kernel` environment as pruned.
+/// Mark a flat-store environment as pruned.
 min_flat_prune : FlatEnv -> FlatEnv := {f} => (true, f.snd)
 
-/// Prepend a tagged entry `(tag, payload)` onto a flat `min_kernel` environment.
+/// Prepend a tagged entry `(tag, payload)` onto a flat-store environment.
 min_flat_push : Tree -> FlatEnv -> FlatEnv := {entry, f} => (f.fst, cons(entry, f.snd))
 
 /// Layer 2 indexed hash-trie store primitives (`Subst` and `Typed` indexed in depth-`d` `TrieMap`s).
 trie_env_empty : Nat -> TrieEnv := {d} => (false, trie_empty(d), trie_empty(d), [])
 
-/// Build a depth-`d` hash-trie store from any flat `min_kernel` environment.
+/// Build a depth-`d` hash-trie store from any flat-store environment.
 trie_env_encode : {d : Nat, hash : Tree -> List(Bool)} -> FlatEnv -> TrieEnv :=>
 	{f} => (
 		f.fst,

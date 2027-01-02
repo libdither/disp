@@ -3,40 +3,41 @@ open use "../surface.disp"
 open use "../../core/eff.disp"
 open use raw "../../core/kernel.disp"
 let C2 := use "rule_elim_bench.disp"
-let Min := use raw "../../core/min_kernel.disp"
-let MinW := use raw "min_witness_bundle.disp"
+let Flat := use raw "../../core/store_flat.disp"
+let FlatK := use raw "../../core/kernel.disp" { Store := Flat.FlatStore }
+let Prod := use "prod_translator.disp"
 let Gat := use raw "../logics/ref_gat.disp"
 open use "bakeoff_d1_d2.disp"
 
-// ---- Candidate D1 Verification Tests (M_sym) ----
-test Min.check_cert(C2.cert_nat_add) = true
-test Min.check_cert(D_d1(C2.cert_nat_add)) = true
-test Min.check_cert(C2.cert_add_rhs) = false
-test Min.check_cert(D_d1(C2.cert_add_rhs)) = true
-test Min.check_cert(C2.cert_ack) = false
-test Min.check_cert(D_d1(C2.cert_ack)) = true
-test Min.check_cert(C2.cert_reuse_left) = false
-test Min.check_cert(D_d1(C2.cert_reuse_left)) = true
-test Min.check_cert(D_d1(C2.cert_tr_add)) = true
-test Min.check_cert(D_d1(C2.cert_tr_ack)) = true
-test Min.check_cert(D_d1(cert_reader_case)) = true
-test MinW.F_prod_min(C2.cert_nat_add) = true
-test MinW.F_prod_min(C2.cert_add_rhs) = true
-test MinW.F_prod_min(C2.cert_ack) = true
-test MinW.F_prod_min(C2.cert_reuse_left) = true
-test MinW.F_prod_min(C2.cert_tr_add) = true
-test MinW.F_prod_min(C2.cert_tr_ack) = true
-test MinW.F_prod_min(cert_reader_case) = true
+// ---- Candidate D1 Verification Tests (M_sym = FlatStore core/kernel.disp) ----
+test FlatK.check_cert(C2.cert_nat_add) = true
+test FlatK.check_cert(D_d1(C2.cert_nat_add)) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_d1(C2.cert_add_rhs)) = false
+test FlatK.check_cert(D_d1(C2.cert_add_rhs)) = true
+test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_d1(C2.cert_ack)) = false
+test FlatK.check_cert(D_d1(C2.cert_ack)) = true
+test C2.cert_has_op(C2.TAG_STEP_GOAL, D_d1(C2.cert_reuse_left)) = false
+test FlatK.check_cert(D_d1(C2.cert_reuse_left)) = true
+test FlatK.check_cert(D_d1(C2.cert_tr_add)) = true
+test FlatK.check_cert(D_d1(C2.cert_tr_ack)) = true
+test FlatK.check_cert(D_d1(cert_reader_case)) = true
+test Prod.F_prod_verified(C2.cert_nat_add) = true
+test Prod.F_prod_verified(C2.cert_add_rhs) = true
+test Prod.F_prod_verified(C2.cert_ack) = true
+test Prod.F_prod_verified(C2.cert_reuse_left) = true
+test Prod.F_prod_verified(C2.cert_tr_add) = true
+test Prod.F_prod_verified(C2.cert_tr_ack) = true
+test Prod.F_prod_verified(cert_reader_case) = true
 test check_cert(D_d1(C2.cert_skip_case)) = true
 
 // Anti-cheat & capability-row rejection checks on M_sym
-test Min.check_cert(Cert.new(ROW_FULL, [], Empty, t, C2.p_check(64))) = false
-test Min.check_cert(Cert.new(ROW_FULL, [], Fn(Unit, Empty), {_} => t, C2.pi_check(64, C2.p_check(64)))) = false
-test Min.check_cert(Cert.new(ROW_FULL, [], Eq(0, 1), t, C2.p_check(64))) = false
-test Min.check_cert(Cert.new(ROW_FULL, [], Type_0, Type_0, C2.u_check(64))) = false
-test Min.check_cert(Cert.new(ROW_FULL, [], Nat, t, eff_pure(true))) = false
-test Min.check_cert(Cert.new(ROW_BASE, [], Fn(Nat, Fn(Nat, Nat)), C2.nat_add, C2.pf_nat_add)) = false
-test Min.check_cert(Cert.new(ROW_ELIM, [], Fn(Nat, Fn(Nat, Nat)), C2.nat_add, C2.pf_nat_add)) = false
+test FlatK.check_cert(Cert.new(ROW_FULL, [], Empty, t, C2.p_check(64))) = false
+test FlatK.check_cert(Cert.new(ROW_FULL, [], Fn(Unit, Empty), {_} => t, C2.pi_check(64, C2.p_check(64)))) = false
+test FlatK.check_cert(Cert.new(ROW_FULL, [], Eq(0, 1), t, C2.p_check(64))) = false
+test FlatK.check_cert(Cert.new(ROW_FULL, [], Type_0, Type_0, C2.u_check(64))) = false
+test FlatK.check_cert(Cert.new(ROW_FULL, [], Nat, t, eff_pure(true))) = false
+test FlatK.check_cert(Cert.new(ROW_BASE, [], Fn(Nat, Fn(Nat, Nat)), C2.nat_add, C2.pf_nat_add)) = false
+test FlatK.check_cert(Cert.new(ROW_ELIM, [], Fn(Nat, Fn(Nat, Nat)), C2.nat_add, C2.pf_nat_add)) = false
 
 // ---- Candidate D2 Verification Tests (M_gat) ----
 test gat_unit_res.fst = Gat.ELeaf

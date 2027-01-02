@@ -7,7 +7,7 @@ Enforces:
 - Tier 1a hard block, Tier 1b human-merge-only flag + incumbent `main` cross-check with matching
   checked-declaration counts, and worker `lib/**/*.disp`-only restriction (`--from-worker`).
 - Networkless (`unshare -Urn` when available), scrubbed-`$HOME`, fresh-`DISP_MOD_CACHE_DIR` execution.
-- Full CI Stage 2 parity (`core/export.py --check`, `--min`, `--ext`,
+- Full CI Stage 2 parity (`core/export.py --check`, `--ext`,
   both strict `disp lint` rulesets, `repo-hygiene.py`, `sync-examples.py --check`,
   `test-compiler-key.sh`, `web-compiler.py --ensure --no-download`).
 - Stage progress heartbeats (`gate-status.json`) for per-stage watchdog deadline enforcement.
@@ -328,7 +328,6 @@ def run_gate(
                 ("sync_examples", [sys.executable, "scripts/sync-examples.py", "--check"], 120),
                 ("compiler_key", ["./scripts/test-compiler-key.sh"], 120),
                 ("export_core", [sys.executable, "core/export.py", "--compiler", str(incumbent), "--check"], 180),
-                ("export_min", [sys.executable, "core/export.py", "--compiler", str(incumbent), "--check", "--min"], 180),
                 ("export_ext", [sys.executable, "core/export.py", "--compiler", str(incumbent), "--check", "--ext"], 180),
                 ("web_snap", [sys.executable, "scripts/web-compiler.py", "--ensure", "--no-download", "--compiler", str(incumbent)], 120),
                 ("lint_docs", [str(incumbent), "lint", "--strict", "--docs", "core", "lib"], 240),

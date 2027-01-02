@@ -1,4 +1,4 @@
-// Layer 2 `TrieEnv` refinement fragment & experimental runnable checker over Layer 1 `core/min_kernel.disp`.
+// Layer 2 `TrieEnv` refinement fragment & experimental runnable checker over flat-store `core/kernel.disp`.
 // Part 1 (kernel-verified under `--verify`):
 //   - Lifts `trie_fast_ops.disp`'s `trie_has_typed_cell` and `trie_resolve_head_cell` through
 //     `engine_refinement.disp` into `trie_typed_handler_cell`, `trie_cert_walk_eq`,
@@ -24,7 +24,10 @@ open use "engine_refinement.disp"
 open use "../theory/checker.disp"
 open use "checker_refinement.disp"
 
-raw let Min := use raw "../../core/min_kernel.disp"
+raw let Flat := use raw "../../core/store_flat.disp"
+raw let Eff := use raw "../../core/eff.disp"
+raw let FlatSM := use raw "../../core/sym_machine.disp" { Store := Flat.FlatStore }
+raw let FlatK := use raw "../../core/kernel.disp" { Store := Flat.FlatStore }
 raw let Prim := use raw "../../core/primitives.disp"
 
 let elab_settings := { ...elab_settings, seed_depth := 8 }
@@ -240,7 +243,7 @@ raw let te_prune_s := {s} => {
 	let (inner, ml, pl) := s
 	(trie_env_prune(inner), ml, pl)
 }
-raw let te_v_seal := {fn, p} => Min.v_fork(Min.v_stem(t(fn)), Min.v_fork(t(t), p))
+raw let te_v_seal := {fn, p} => FlatSM.v_fork(FlatSM.v_stem(t(fn)), FlatSM.v_fork(t(t), p))
 raw let te_push_s := {cfg, u, val, s} => {
 	let (inner, ml, pl) := s
 	(trie_env_push_subst(cfg.fst, cfg.snd, u, val, inner), ml, pl)
@@ -271,19 +274,19 @@ raw let te_m_step := {cfg, te, inv, m} =>
 		let f := te_res_h(cfg, te, fn)
 		let x := te_res_h(cfg, te, arg)
 		let fe := te_flat(te)
-		if let Stem(u) = Min.env_lookup_memo(te_memos(te), fe, f, x) { Min.m_deliver_go(st, inv, Min.v_sym(u)) }
-		else if (Min.env_has_pair(te_preds(te), 3, x, f)) { Min.m_deliver_go(st, inv, t(t)) }
-		else if (f == t(Prim.id_comb)) { Min.m_deliver_go(st, inv, x) }
-		else if (f == t(Min.Tree) && is_stem(x)) { Min.m_deliver_go(st, inv, t(t)) }
-		else if (f == t(Prim.tree_eq)) { Min.m_deliver_go(st, inv, (3, x)) }
-		else if (Min.v_is_eq1(f) || f == t(Prim.tree_eq(true))) {
-			let lhs := if (Min.v_is_eq1(f)) { f.snd } else { t(t) }
-			let eq := Min.check_eq_go(fe, lhs, x)
-			if (is_leaf(eq)) { Min.m_deliver_go(st, inv, t(t)) }
-			else if (eq == 1) { Min.m_deliver_go(st, inv, t(false)) }
+		if let Stem(u) = FlatSM.env_lookup_memo(te_memos(te), fe, f, x) { FlatSM.m_deliver_go(st, inv, FlatSM.v_sym(u)) }
+		else if (FlatSM.env_has_pair(te_preds(te), 3, x, f)) { FlatSM.m_deliver_go(st, inv, t(t)) }
+		else if (f == t(Prim.id_comb)) { FlatSM.m_deliver_go(st, inv, x) }
+		else if (f == t(FlatK.Tree) && is_stem(x)) { FlatSM.m_deliver_go(st, inv, t(t)) }
+		else if (f == t(Prim.tree_eq)) { FlatSM.m_deliver_go(st, inv, (3, x)) }
+		else if (FlatSM.v_is_eq1(f) || f == t(Prim.tree_eq(true))) {
+			let lhs := if (FlatSM.v_is_eq1(f)) { f.snd } else { t(t) }
+			let eq := FlatSM.check_eq_go(fe, lhs, x)
+			if (is_leaf(eq)) { FlatSM.m_deliver_go(st, inv, t(t)) }
+			else if (eq == 1) { FlatSM.m_deliver_go(st, inv, t(false)) }
 			else { (2, ((3, lhs), x, st)) }
-		} else if (inv && Min.is_fix_val(f) && Min.v_is_sym(x)) { (2, (f, x, st)) }
-		else { Min.m_step_core_go(inv, f, x, st) }
+		} else if (inv && FlatSM.is_fix_val(f) && FlatSM.v_is_sym(x)) { (2, (f, x, st)) }
+		else { FlatSM.m_step_core_go(inv, f, x, st) }
 	} else { m }
 
 raw let rec te_m_steps := {cfg, n, te, inv, m} =>
@@ -303,10 +306,10 @@ raw let rec te_to_call := {cfg, steps, te, m} =>
 	} else if (is_fork(m) && m.fst == 2) { (1, m.snd) } else { m }
 
 raw let te_seq_thunk := {cfg, ctx, st, steps} => {
-	let r := Min.v_sym(ctx.snd)
-	if (is_fork(st) && st.fst == (1, t(Min.and_then)) && is_fork(st.snd)) {
+	let r := FlatSM.v_sym(ctx.snd)
+	if (is_fork(st) && st.fst == (1, t(Eff.and_then)) && is_fork(st.snd)) {
 		let (h, st_rest) := st.snd
-		if (is_nil(st_rest) || te_eval_m(cfg, ctx.fst, steps, Min.m_deliver_go(st_rest, false, r)) == t(r)) {
+		if (is_nil(st_rest) || te_eval_m(cfg, ctx.fst, steps, FlatSM.m_deliver_go(st_rest, false, r)) == t(r)) {
 			if (is_leaf(h.fst)) { t(h.snd) }
 			else if (h.fst == 2) {
 				let (hb, hx) := h.snd
@@ -326,19 +329,19 @@ raw let rec te_sequence_at := {cfg, steps, ctx, inv, m} =>
 
 raw let te_assume_eq := {cfg, te, a0, b0} => {
 	let fe := te_flat(te)
-	let a := Min.deep_resolve(fe.snd, a0)
-	let b := Min.deep_resolve(fe.snd, b0)
-	if (Min.check_eq_go(fe, a, b) == 1) { te_prune_s(te) }
+	let a := FlatSM.deep_resolve(fe.snd, a0)
+	let b := FlatSM.deep_resolve(fe.snd, b0)
+	if (FlatSM.check_eq_go(fe, a, b) == 1) { te_prune_s(te) }
 	else if (a == b) { te }
 	else {
 		let te1 := te_push_o(2, (a, b), te)
-		let (k, val) := if (Min.v_is_sym(a)) { (a, b) } else { (b, a) }
-		if (Min.v_is_sym(k) && not(Min.subterm(val, false, k))) { te_push_s(cfg, k.snd, val, te1) } else { te1 }
+		let (k, val) := if (FlatSM.v_is_sym(a)) { (a, b) } else { (b, a) }
+		if (FlatSM.v_is_sym(k) && not(FlatSM.subterm(val, false, k))) { te_push_s(cfg, k.snd, val, te1) } else { te1 }
 	}
 }
 
 raw let te_assume_eq_pair := {cfg, te, a, b} =>
-	if (Min.v_is_fork(a) && Min.v_is_fork(b)) { te_assume_eq(cfg, te_assume_eq(cfg, te, Min.v_left(a), Min.v_left(b)), Min.v_right(a), Min.v_right(b)) }
+	if (FlatSM.v_is_fork(a) && FlatSM.v_is_fork(b)) { te_assume_eq(cfg, te_assume_eq(cfg, te, FlatSM.v_left(a), FlatSM.v_left(b)), FlatSM.v_right(a), FlatSM.v_right(b)) }
 	else { te_assume_eq(cfg, te, a, b) }
 
 raw let rec te_valid_ancestors := {facts, te, x, u} =>
@@ -346,28 +349,28 @@ raw let rec te_valid_ancestors := {facts, te, x, u} =>
 		let rest := te_valid_ancestors(tail, te, x, u)
 		let log := te_log(te)
 		let (ekey, eorig) := entry.snd
-		if (entry.fst == 4 && Min.v_strict_subterm(Min.deep_resolve(log, x), Min.deep_resolve(log, eorig))) {
-			te_push_o(4, (ekey, Min.v_sym(u)), rest)
+		if (entry.fst == 4 && FlatSM.v_strict_subterm(FlatSM.deep_resolve(log, x), FlatSM.deep_resolve(log, eorig))) {
+			te_push_o(4, (ekey, FlatSM.v_sym(u)), rest)
 		} else { rest }
 	} else { te }
 
 raw let te_decides := {cfg, ctx, ty, steps} =>
-	ty == t(Nat) || ty == t(Min.Bool) || ty == t(Min.Unit) || ty == t(Min.Any) || ty == t(Min.Tree) || {
-		let m := te_m_steps(cfg, steps, ctx.fst, true, (1, (ty, Min.v_sym(ctx.snd), nil)))
+	ty == t(Nat) || ty == t(FlatK.Bool) || ty == t(FlatK.Unit) || ty == t(FlatK.Any) || ty == t(FlatK.Tree) || {
+		let m := te_m_steps(cfg, steps, ctx.fst, true, (1, (ty, FlatSM.v_sym(ctx.snd), nil)))
 		if (is_fork(m) && is_leaf(m.fst)) { m.snd == t(t) || m.snd == t(false) }
 		else if (is_fork(m)) {
 			let (mf, _mx, mst) := m.snd
-			Min.returns_bool(mst, mf)
+			FlatK.returns_bool(mst, mf)
 		} else { false }
 	}
 
 raw let te_inspect_ty := {cfg, ctx, tv} => {
-	let x := Min.v_sym(ctx.snd)
+	let x := FlatSM.v_sym(ctx.snd)
 	if let Stem(r) = te_eval_m(cfg, ctx.fst, 128, (1, (tv, x, nil))) {
-		if let Stem((tag, a, rest, k)) = Min.request(r) {
-			if (k == t(Min.eff_pure) && Min.v_wf(ctx.snd, tag) && Min.v_wf(ctx.snd, a)) {
-				if ((tag == t(1) || Min.v_is_stem(tag)) && rest == x) { t((tag, a)) }
-				else if (Min.v_is_fork(rest) && Min.v_right(rest) == x && Min.v_wf(ctx.snd, Min.v_left(rest))) { t((tag, (a, Min.v_left(rest)))) }
+		if let Stem((tag, a, rest, k)) = FlatK.request(r) {
+			if (k == t(Eff.eff_pure) && FlatSM.v_wf(ctx.snd, tag) && FlatSM.v_wf(ctx.snd, a)) {
+				if ((tag == t(1) || FlatSM.v_is_stem(tag)) && rest == x) { t((tag, a)) }
+				else if (FlatSM.v_is_fork(rest) && FlatSM.v_right(rest) == x && FlatSM.v_wf(ctx.snd, FlatSM.v_left(rest))) { t((tag, (a, FlatSM.v_left(rest)))) }
 				else { t }
 			} else { t }
 		} else { t }
@@ -376,30 +379,30 @@ raw let te_inspect_ty := {cfg, ctx, tv} => {
 
 raw let te_ty_fact := {te, tag, A, rest} =>
 	if (tag == t(1) && is_stem(A) && Nat(stem_child(A))) { te_push_o(7, (rest, stem_child(A)), te) }
-	else if (Min.v_is_fork(rest)) {
-		let (F, x) := (Min.v_left(rest), Min.v_right(rest))
+	else if (FlatSM.v_is_fork(rest)) {
+		let (F, x) := (FlatSM.v_left(rest), FlatSM.v_right(rest))
 		if (tag == t(0)) { te_push_o(5, (x, (A, F)), te) }
 		else if (tag == t(2)) { te_push_o(11, (x, (A, F)), te) }
 		else { te }
 	} else { te }
 
 raw let te_ty_result := {cfg, te, r} =>
-	if let Stem((tag, A, rest, k)) = Min.request(r) {
+	if let Stem((tag, A, rest, k)) = FlatK.request(r) {
 		let next := te_ty_fact(te, tag, A, rest)
-		if (k == t(Min.eff_pure)) { next } else { te_push_t(cfg, t(t), k, next) }
-	} else if (is_stem(r) && Min.ordinary(r) && r != t(t) && r != t(Min.eff_pure(true))) { te_prune_s(te) }
+		if (k == t(Eff.eff_pure)) { next } else { te_push_t(cfg, t(t), k, next) }
+	} else if (is_stem(r) && FlatSM.ordinary(r) && r != t(t) && r != t(Eff.eff_pure(true))) { te_prune_s(te) }
 	else { te }
 
 raw let te_ty_assume_base := {cfg, ctx, tv0, vv} => {
 	let tv := te_res_h(cfg, ctx.fst, tv0)
 	let te := te_push_t(cfg, vv, tv, ctx.fst)
-	if (Min.v_is_sym(tv)) { te }
+	if (FlatSM.v_is_sym(tv)) { te }
 	else {
 		let m := te_m_steps(cfg, 64, ctx.fst, true, (1, (tv, vv, nil)))
 		if (is_fork(m) && is_leaf(m.fst)) { te_ty_result(cfg, te, te_res_h(cfg, ctx.fst, m.snd)) }
 		else if (is_fork(m) && m.fst == 2) {
 			let (mq, mw, mst) := m.snd
-			if (is_nil(mst) && Min.v_is_eq1(mq)) { te_assume_eq_pair(cfg, te, mq.snd, mw) }
+			if (is_nil(mst) && FlatSM.v_is_eq1(mq)) { te_assume_eq_pair(cfg, te, mq.snd, mw) }
 			else if (te_decides(cfg, ctx, tv, 64)) { te_push_o(3, (vv, tv), te) }
 			else { te }
 		} else if (te_decides(cfg, ctx, tv, 64)) { te_push_o(3, (vv, tv), te) }
@@ -410,20 +413,20 @@ raw let te_ty_assume_base := {cfg, ctx, tv0, vv} => {
 raw let rec te_invert_base := {cfg, steps, ctx, m, tail} =>
 	if (is_fork(m) && m.fst == 1) {
 		let (f, x, st) := m.snd
-		let learn := tail && is_nil(st) && Min.v_is_sym(x)
+		let learn := tail && is_nil(st) && FlatSM.v_is_sym(x)
 		let te := if (learn) { te_ty_assume_base(cfg, ctx, f, x) } else { ctx.fst }
 		if (is_zero(steps)) { te }
 		else { te_invert_base(cfg, nat_pred(steps), (te, ctx.snd), te_m_step(cfg, te, true, m), tail && not(learn)) }
 	} else if (is_fork(m) && is_leaf(m.fst)) { te_ty_result(cfg, ctx.fst, te_res_h(cfg, ctx.fst, m.snd)) }
 	else if (is_fork(m) && m.fst == 2) {
 		let (q, w, st) := m.snd
-		if (is_nil(st)) { if (Min.v_is_eq1(q)) { te_assume_eq_pair(cfg, ctx.fst, q.snd, w) } else { te_ty_assume_base(cfg, ctx, q, w) } }
-		else if (Min.v_is_eq1(q) && is_nil(st.snd) && is_fork(st.fst)) {
+		if (is_nil(st)) { if (FlatSM.v_is_eq1(q)) { te_assume_eq_pair(cfg, ctx.fst, q.snd, w) } else { te_ty_assume_base(cfg, ctx, q, w) } }
+		else if (FlatSM.v_is_eq1(q) && is_nil(st.snd) && is_fork(st.fst)) {
 			let st_hd := st.fst
 			if (st_hd.fst == 1) {
-				if let Stem((yes, no)) = Min.decode_branch_fn(st_hd.snd) {
+				if let Stem((yes, no)) = FlatSM.decode_branch_fn(st_hd.snd) {
 					if (yes == t(false) && no == t(t)) {
-						if (is_leaf(Min.check_eq_go(te_flat(ctx.fst), q.snd, w))) { te_prune_s(ctx.fst) } else { te_push_o(10, (q.snd, w), ctx.fst) }
+						if (is_leaf(FlatSM.check_eq_go(te_flat(ctx.fst), q.snd, w))) { te_prune_s(ctx.fst) } else { te_push_o(10, (q.snd, w), ctx.fst) }
 					} else if (yes == t(t) && no == t(false)) { te_assume_eq_pair(cfg, ctx.fst, q.snd, w) }
 					else { ctx.fst }
 				} else { ctx.fst }
@@ -432,7 +435,7 @@ raw let rec te_invert_base := {cfg, steps, ctx, m, tail} =>
 	} else { ctx.fst }
 
 raw let te_decompose := {cfg, go, ctx, steps, P, v} => {
-	let m := Min.m_step_core_go(true, te_res_h(cfg, ctx.fst, P), te_res_h(cfg, ctx.fst, v), nil)
+	let m := FlatSM.m_step_core_go(true, te_res_h(cfg, ctx.fst, P), te_res_h(cfg, ctx.fst, v), nil)
 	if let Stem(parts) = te_sequence_at(cfg, steps, ctx, true, m) { go(parts) }
 	else if (te_decides(cfg, ctx, P, 64)) { ctx.fst }
 	else { te_invert_base(cfg, steps, ctx, m, true) }
@@ -441,7 +444,7 @@ raw let te_decompose := {cfg, go, ctx, steps, P, v} => {
 raw let rec te_learn_sequence_base := {cfg, fuel, ctx, steps, parts} => {
 	let (A, v, thunk) := parts
 	let head := (te_ty_assume_base(cfg, ctx, A, v), ctx.snd)
-	let next := (if (not(is_zero(fuel)) && not(is_stem(v)) && (Min.v_is_stem(v) || Min.v_is_fork(v))) {
+	let next := (if (not(is_zero(fuel)) && not(is_stem(v)) && (FlatSM.v_is_stem(v) || FlatSM.v_is_fork(v))) {
 		te_decompose(cfg, te_learn_sequence_base(cfg, nat_pred(fuel), head, steps), head, steps, A, v)
 	} else { head.fst }, head.snd)
 	let m := (1, (thunk, t(t), nil))
@@ -450,68 +453,74 @@ raw let rec te_learn_sequence_base := {cfg, fuel, ctx, steps, parts} => {
 	else { te_invert_base(cfg, steps, next, m, true) }
 }
 
+raw let rec te_has_change_since := {cur, old, subst} =>
+	if (cur == old) { false }
+	else if let Fork(hd, tl) = cur {
+		(if (subst) { hd.fst == 1 } else { hd.fst == 2 || hd.fst == 10 }) || te_has_change_since(tl, old, subst)
+	} else { false }
+
 raw let rec te_split_facts := {cfg, facts, ctx, before} =>
 	if let Fork(entry, rest) = facts {
 		let (x, P) := entry.snd
-		let comp := {v} => not(is_stem(v)) && (Min.v_is_stem(v) || Min.v_is_fork(v))
+		let comp := {v} => not(is_stem(v)) && (FlatSM.v_is_stem(v) || FlatSM.v_is_fork(v))
 		let cur_te := ctx.fst
 		let cur_log := te_log(cur_te)
 		let bef_log := te_log(before)
-		let next := if (entry.fst == 8 && not(te_pruned(cur_te)) && (Min.v_is_sym(x) || comp(x)) &&
-			(Min.deep_resolve(bef_log, x) != Min.deep_resolve(cur_log, x) ||
-				(Min.has_change_since(cur_log, bef_log, false) && comp(te_res_h(cfg, cur_te, x)))) &&
-			not(Min.env_has_pair(rest, 8, x, P))) {
+		let next := if (entry.fst == 8 && not(te_pruned(cur_te)) && (FlatSM.v_is_sym(x) || comp(x)) &&
+			(FlatSM.deep_resolve(bef_log, x) != FlatSM.deep_resolve(cur_log, x) ||
+				(te_has_change_since(cur_log, bef_log, false) && comp(te_res_h(cfg, cur_te, x)))) &&
+			not(FlatSM.env_has_pair(rest, 8, x, P))) {
 			te_decompose(cfg, te_learn_sequence_base(cfg, 8, ctx, 512), ctx, 512, P, x)
 		} else { cur_te }
 		te_split_facts(cfg, rest, (next, ctx.snd), before)
 	} else { ctx.fst }
 
 raw let te_after_subst := {cfg, ctx, te} =>
-	if (Min.has_change_since(te_log(te), te_log(ctx.fst), true)) { te_split_facts(cfg, te_log(ctx.fst), (te, ctx.snd), ctx.fst) }
+	if (te_has_change_since(te_log(te), te_log(ctx.fst), true)) { te_split_facts(cfg, te_log(ctx.fst), (te, ctx.snd), ctx.fst) }
 	else { te }
 
-raw let te_ty_assume := {cfg, te, tv, u} => te_after_subst(cfg, (te, succ(u)), te_ty_assume_base(cfg, (te, succ(u)), tv, Min.v_sym(u)))
+raw let te_ty_assume := {cfg, te, tv, u} => te_after_subst(cfg, (te, succ(u)), te_ty_assume_base(cfg, (te, succ(u)), tv, FlatSM.v_sym(u)))
 
 raw let rec te_ty_import_product := {cfg, v, te, T} =>
 	if let Fork(x, rest) = v {
-		if let Stem((A, B)) = Min.product_parts(T) { te_ty_import_product(cfg, rest, te_ty_assume_base(cfg, (te, 0), t(A), t(x)), B) }
+		if let Stem((A, B)) = FlatK.product_parts(T) { te_ty_import_product(cfg, rest, te_ty_assume_base(cfg, (te, 0), t(A), t(x)), B) }
 		else { te_ty_assume_base(cfg, (te, 0), t(T), t(v)) }
 	} else { te_ty_assume_base(cfg, (te, 0), t(T), t(v)) }
 
 raw let te_form_ty := {cfg, go, ctx, lvl, A, fam, k} => {
-	let U := t(Min.Universe(lvl))
+	let U := t(FlatK.Universe(lvl))
 	let u := ctx.snd
-	is_fork(k) && go((ctx, Min.goal_call(U, A), k.fst)) && go(((te_ty_assume(cfg, ctx.fst, A, u), succ(u)), (0, (1, (fam, Min.v_sym(u), [(1, U)]))), k.snd))
+	is_fork(k) && go((ctx, FlatSM.goal_call(U, A), k.fst)) && go(((te_ty_assume(cfg, ctx.fst, A, u), succ(u)), (0, (1, (fam, FlatSM.v_sym(u), [(1, U)]))), k.snd))
 }
 
 raw let te_read_op := {cfg, te, goal, steps} => {
-	let eff := if (Min.valid_goal(goal)) {
+	let eff := if (FlatSM.valid_goal(goal)) {
 		let (_lvl, _root, gm) := goal.snd
 		te_m_steps(cfg, steps, te, true, gm)
 	} else { te_m_steps(cfg, steps, te, false, te_to_call(cfg, steps, te, goal.snd)) }
-	if (is_fork(eff) && is_leaf(eff.fst)) { Min.request(te_res_h(cfg, te, eff.snd)) } else { t }
+	if (is_fork(eff) && is_leaf(eff.fst)) { FlatK.request(te_res_h(cfg, te, eff.snd)) } else { t }
 }
 
 raw let te_finish_k := {go, ctx, goal, tag, A, rest, resume, k} =>
-	resume == t(Min.eff_pure) || go(((te_ty_fact(ctx.fst, tag, A, rest), ctx.snd),
-		if (Min.valid_goal(goal)) {
+	resume == t(Eff.eff_pure) || go(((te_ty_fact(ctx.fst, tag, A, rest), ctx.snd),
+		if (FlatSM.valid_goal(goal)) {
 			let (lvl, root, _gm) := goal.snd
 			(1, (lvl, root, (1, (resume, t(t), nil))))
 		} else { (0, (1, (resume, t(t), nil))) }, k.snd))
 
 raw let te_on_op := {cfg, go, ctx, goal, steps, k, code, check} =>
 	if let Stem((tag, A, rest, resume)) = te_read_op(cfg, ctx.fst, goal, steps) {
-		let pf := if (resume == t(Min.eff_pure)) { k } else { k.fst }
+		let pf := if (resume == t(Eff.eff_pure)) { k } else { k.fst }
 		tag == t(code) && check(A, rest, pf) && te_finish_k(go, ctx, goal, tag, A, rest, resume, k)
 	} else { false }
 
 raw let te_fn_call := {cfg, go, ctx, goal, f, A, fam, x, steps, pf_x, k} =>
-	Min.v_wf(ctx.snd, x) && go((ctx, Min.goal_call(A, x), pf_x)) &&
+	FlatSM.v_wf(ctx.snd, x) && go((ctx, FlatSM.goal_call(A, x), pf_x)) &&
 	if let Stem(rty) = te_eval_m(cfg, ctx.fst, steps, (1, (fam, x, nil))) {
 		let u := ctx.snd
 		let next := (ctx.fst, succ(u))
-		let te0 := if (Min.v_k_shaped(f)) { te_ty_assume_base(cfg, next, rty, Min.v_right(f)) } else { ctx.fst }
-		let te1 := te_ty_assume_base(cfg, (te0, succ(u)), rty, Min.v_sym(u))
+		let te0 := if (FlatSM.v_k_shaped(f)) { te_ty_assume_base(cfg, next, rty, FlatSM.v_right(f)) } else { ctx.fst }
+		let te1 := te_ty_assume_base(cfg, (te0, succ(u)), rty, FlatSM.v_sym(u))
 		let te2 := te_after_subst(cfg, next, te1)
 		go(((te_push_o(9, ((f, x), u), te2), succ(u)), goal, k))
 	} else { false }
@@ -521,7 +530,7 @@ raw let te_split3 := {cfg, go, te, u, n, goal, k} => {
 	let br := {val, nx, p} => go(((te_split_facts(cfg, log, (te_push_s(cfg, u, val, te), nx), te), nx), goal, p))
 	if (is_fork(k) && is_fork(k.snd)) {
 		let (k0, k1, k2) := k
-		br(t(t), n, k0) && br(Min.v_stem(Min.v_sym(n)), succ(n), k1) && br(Min.v_fork(Min.v_sym(n), Min.v_sym(succ(n))), succ(succ(n)), k2)
+		br(t(t), n, k0) && br(FlatSM.v_stem(FlatSM.v_sym(n)), succ(n), k1) && br(FlatSM.v_fork(FlatSM.v_sym(n), FlatSM.v_sym(succ(n))), succ(succ(n)), k2)
 	} else { false }
 }
 
@@ -531,36 +540,36 @@ raw let te_inv_step := {cfg, steps, c, m} => {
 }
 
 raw let te_step_hyp := {cfg, go, ctx, goal, u, P, steps, k} => {
-	let x := Min.v_sym(u)
+	let x := FlatSM.v_sym(u)
 	let te := ctx.fst
 	let fe := te_flat(te)
 	let log := fe.snd
-	(te_has_t(cfg, te, x, P) || te_has_t(cfg, te, te_res_h(cfg, te, x), P) || Min.env_has_pair(te_preds(te), 3, x, P)) && {
-		let scan := te_sequence_at(cfg, steps, ctx, true, Min.m_step_core_go(true, te_res_h(cfg, te, P), te_res_h(cfg, te, x), nil))
+	(te_has_t(cfg, te, x, P) || te_has_t(cfg, te, te_res_h(cfg, te, x), P) || FlatSM.env_has_pair(te_preds(te), 3, x, P)) && {
+		let scan := te_sequence_at(cfg, steps, ctx, true, FlatSM.m_step_core_go(true, te_res_h(cfg, te, P), te_res_h(cfg, te, x), nil))
 		if let Stem(parts) = scan { go(((te_after_subst(cfg, ctx, te_learn_sequence_base(cfg, 8, ctx, steps, parts)), ctx.snd), goal, k)) }
 		else {
 			let m := scan.snd
 			let (q, w, st) := m.snd
-			if (is_fork(m) && m.fst == 2 && Min.v_is_fork(q) && Min.v_is_fork(Min.v_left(q)) && not(Min.is_fix_val(q)) && Min.descendant_of(fe, u, w)) {
+			if (is_fork(m) && m.fst == 2 && FlatSM.v_is_fork(q) && FlatSM.v_is_fork(FlatSM.v_left(q)) && not(FlatSM.is_fix_val(q)) && FlatSM.descendant_of(fe, u, w)) {
 				let n := ctx.snd
 				let arm := {val, nx} => {
-					let e1 := te_inv_step(cfg, steps, (te_push_s(cfg, w.snd, val, te), nx), Min.m_step_core_go(true, q, val, st))
+					let e1 := te_inv_step(cfg, steps, (te_push_s(cfg, w.snd, val, te), nx), FlatSM.m_step_core_go(true, q, val, st))
 					(te_split_facts(cfg, log, (e1, nx), te), nx)
 				}
 				if (is_fork(k) && is_fork(k.snd)) {
 					let (k0, k1, k2) := k
 					go((arm(t(t), n), goal, k0)) &&
-					go((arm(Min.v_stem(Min.v_sym(n)), succ(n)), goal, k1)) && go((arm(Min.v_fork(Min.v_sym(n), Min.v_sym(succ(n))), succ(succ(n))), goal, k2))
+					go((arm(FlatSM.v_stem(FlatSM.v_sym(n)), succ(n)), goal, k1)) && go((arm(FlatSM.v_fork(FlatSM.v_sym(n), FlatSM.v_sym(succ(n))), succ(succ(n))), goal, k2))
 				} else { false }
 			} else if (not(is_fork(m) && m.fst == 2) || is_nil(st)) { go(((te_after_subst(cfg, ctx, te_invert_base(cfg, 0, ctx, m, false)), ctx.snd), goal, k)) }
 			else if (is_fork(st.fst)) {
 				let st_hd := st.fst
 				if (st_hd.fst == 1) {
-					Min.only_descendants(Min.deep_resolve(log, q), fe, u) && Min.only_descendants(Min.deep_resolve(log, w), fe, u) &&
-					if let Stem((yes, no)) = Min.decode_branch_fn(st_hd.snd) {
-						let br := {e, v} => te_after_subst(cfg, ctx, te_inv_step(cfg, steps, (e, ctx.snd), Min.m_deliver_go(st.snd, true, v)))
-						let e_pos := if (Min.v_is_eq1(q)) { te_assume_eq_pair(cfg, te, q.snd, w) } else if (Min.v_is_sym(w)) { te_push_o(3, (w, q), te) } else { te }
-						let e_neg := if (Min.v_is_eq1(q)) { te_push_o(10, (q.snd, w), te) } else { te }
+					FlatSM.only_descendants(FlatSM.deep_resolve(log, q), fe, u) && FlatSM.only_descendants(FlatSM.deep_resolve(log, w), fe, u) &&
+					if let Stem((yes, no)) = FlatSM.decode_branch_fn(st_hd.snd) {
+						let br := {e, v} => te_after_subst(cfg, ctx, te_inv_step(cfg, steps, (e, ctx.snd), FlatSM.m_deliver_go(st.snd, true, v)))
+						let e_pos := if (FlatSM.v_is_eq1(q)) { te_assume_eq_pair(cfg, te, q.snd, w) } else if (FlatSM.v_is_sym(w)) { te_push_o(3, (w, q), te) } else { te }
+						let e_neg := if (FlatSM.v_is_eq1(q)) { te_push_o(10, (q.snd, w), te) } else { te }
 						is_fork(k) && go(((br(e_pos, yes), ctx.snd), goal, k.fst)) && go(((br(e_neg, no), ctx.snd), goal, k.snd))
 					} else { false }
 				} else { false }
@@ -570,7 +579,7 @@ raw let te_step_hyp := {cfg, go, ctx, goal, u, P, steps, k} => {
 }
 
 raw let te_split_valid := {cfg, go, ctx, goal, steps, k} =>
-	if (Min.valid_goal(goal)) {
+	if (FlatSM.valid_goal(goal)) {
 		let (_, root, m) := goal.snd
 		let te := ctx.fst
 		let fe := te_flat(te)
@@ -578,34 +587,34 @@ raw let te_split_valid := {cfg, go, ctx, goal, steps, k} =>
 		let cur := te_m_steps(cfg, steps, te, true, m)
 		if (is_fork(cur) && cur.fst == 2) {
 			let (q, w, _) := cur.snd
-			if (Min.v_is_fork(q) && Min.v_is_fork(Min.v_left(q)) && not(Min.is_fix_val(q)) && Min.descendant_of(fe, root, w)) { te_split3(cfg, go, te, w.snd, ctx.snd, goal, k) }
-			else if (Min.v_is_eq1(q) && Min.only_descendants(Min.deep_resolve(log, q.snd), fe, root) &&
-				Min.only_descendants(Min.deep_resolve(log, w), fe, root)) {
+			if (FlatSM.v_is_fork(q) && FlatSM.v_is_fork(FlatSM.v_left(q)) && not(FlatSM.is_fix_val(q)) && FlatSM.descendant_of(fe, root, w)) { te_split3(cfg, go, te, w.snd, ctx.snd, goal, k) }
+			else if (FlatSM.v_is_eq1(q) && FlatSM.only_descendants(FlatSM.deep_resolve(log, q.snd), fe, root) &&
+				FlatSM.only_descendants(FlatSM.deep_resolve(log, w), fe, root)) {
 				let (a, b) := (te_res_h(cfg, te, q.snd), te_res_h(cfg, te, w))
 				is_fork(k) && go(((te_split_facts(cfg, log, (te_assume_eq_pair(cfg, te, a, b), ctx.snd), te), ctx.snd), goal, k.fst)) &&
 				go(((te_split_facts(cfg, log, (te_push_o(10, (a, b), te), ctx.snd), te), ctx.snd), goal, k.snd))
 			} else { false }
 		} else if (is_fork(cur) && is_leaf(cur.fst)) {
 			let w := te_res_h(cfg, te, cur.snd)
-			Min.descendant_of(fe, root, w) && te_split3(cfg, go, te, w.snd, ctx.snd, goal, k)
+			FlatSM.descendant_of(fe, root, w) && te_split3(cfg, go, te, w.snd, ctx.snd, goal, k)
 		} else { false }
 	} else { false }
 
 raw let te_close_goal := {cfg, ctx, goal, steps} => {
 	let te := ctx.fst
 	let log := te_log(te)
-	let m := if (Min.valid_goal(goal)) {
+	let m := if (FlatSM.valid_goal(goal)) {
 		let (_lvl, _root, gm) := goal.snd
 		te_m_steps(cfg, steps, te, true, gm)
 	} else { te_m_steps(cfg, steps, te, false, te_to_call(cfg, steps, te, goal.snd)) }
 	if (is_fork(m) && is_leaf(m.fst)) {
 		let v := te_res_h(cfg, te, m.snd)
-		if (Min.valid_goal(goal)) { Min.ordinary(v) } else { v == t(t) || v == t(Min.eff_pure(true)) }
-	} else if (Min.valid_goal(goal)) {
+		if (FlatSM.valid_goal(goal)) { FlatSM.ordinary(v) } else { v == t(t) || v == t(Eff.eff_pure(true)) }
+	} else if (FlatSM.valid_goal(goal)) {
 		let (f, x, st) := m.snd
 		let (lvl, _root, _gm) := goal.snd
-		Min.returns_bool(st, f) || (is_nil(st) && (te_decides(cfg, ctx, f, 64) || Min.env_has_univ_le(log, f, lvl) ||
-			if let Stem(orig) = Min.env_lookup_tagged(log, 4, (f, lvl)) { Min.v_strict_subterm(Min.deep_resolve(log, x), Min.deep_resolve(log, orig)) }
+		FlatK.returns_bool(st, f) || (is_nil(st) && (te_decides(cfg, ctx, f, 64) || FlatK.env_has_univ_le(log, f, lvl) ||
+			if let Stem(orig) = FlatSM.env_lookup_tagged(log, 4, (f, lvl)) { FlatSM.v_strict_subterm(FlatSM.deep_resolve(log, x), FlatSM.deep_resolve(log, orig)) }
 			else { false }))
 	} else { false }
 }
@@ -620,16 +629,16 @@ raw let rec te_transfer_scan := {cfg, steps, te, m} =>
 	} else { t }
 
 raw let te_intro_fn := {cfg, go, ctx, goal, steps, k, ind} =>
-	te_on_op(cfg, go, ctx, goal, steps, k, 0, {A, rest, pf} => Min.v_is_fork(rest) && {
-		let (fam, fn) := (Min.v_left(rest), Min.v_right(rest))
-		if (Min.valid_goal(goal)) {
+	te_on_op(cfg, go, ctx, goal, steps, k, 0, {A, rest, pf} => FlatSM.v_is_fork(rest) && {
+		let (fam, fn) := (FlatSM.v_left(rest), FlatSM.v_right(rest))
+		if (FlatSM.valid_goal(goal)) {
 			let (lvl, _root, _gm) := goal.snd
 			not(ind) && te_form_ty(cfg, go, ctx, lvl, A, fam, pf)
 		} else {
 			let u := ctx.snd
 			let e := te_ty_assume(cfg, ctx.fst, A, u)
-			let te := if (ind) { te_push_o(6, (fn, ((A, fam), Min.v_sym(u))), e) } else { e }
-			go(((te, succ(u)), Min.goal_body(fam, fn, Min.v_sym(u)), pf))
+			let te := if (ind) { te_push_o(6, (fn, ((A, fam), FlatSM.v_sym(u))), e) } else { e }
+			go(((te, succ(u)), FlatSM.goal_body(fam, fn, FlatSM.v_sym(u)), pf))
 		}
 	})
 
@@ -641,15 +650,15 @@ raw let te_ind_valid := {cfg, go, ctx, lvl, m, steps, k} => {
 		if (is_nil(rst)) {
 			let u := ctx.snd
 			let va := te_valid_ancestors(te_log(ctx.fst), ctx.fst, rx, u)
-			let e := te_push_o(4, ((rf, lvl), Min.v_sym(u)), va)
-			go(((te_ty_assume(cfg, e, t(Min.Tree), u), succ(u)), (1, (lvl, u, Min.m_step_core_go(true, rf, Min.v_sym(u), nil))), k))
+			let e := te_push_o(4, ((rf, lvl), FlatSM.v_sym(u)), va)
+			go(((te_ty_assume(cfg, e, t(FlatK.Tree), u), succ(u)), (1, (lvl, u, FlatSM.m_step_core_go(true, rf, FlatSM.v_sym(u), nil))), k))
 		} else { false }
 	} else { false }
 }
 
 raw let te_tree_ih := {te, A, fam, fn, x} =>
-	if let Stem(dom) = Min.eval_mach(Min.empty_env, 512, (1, (t(Min.Sigma), A, [(0, te_v_seal(Min.eq_with, x))]))) {
-		let thunk := {f} => Min.v_fork(Min.v_stem(Min.v_fork(t(t), f)), Min.v_fork(t(t), x))
+	if let Stem(dom) = FlatSM.eval_mach(FlatSM.empty_env, 512, (1, (t(FlatK.Sigma), A, [(0, te_v_seal(FlatK.eq_with, x))]))) {
+		let thunk := {f} => FlatSM.v_fork(FlatSM.v_stem(FlatSM.v_fork(t(t), f)), FlatSM.v_fork(t(t), x))
 		te_push_o(5, (thunk(fn), (dom, thunk(fam))), te)
 	} else { te }
 
@@ -657,11 +666,11 @@ raw let te_tree_cases := {cfg, ctx, A, fam, fn} => {
 	let u := ctx.snd
 	let te := te_ty_assume(cfg, ctx.fst, A, u)
 	let n := succ(u)
-	let (l, r) := (Min.v_sym(n), Min.v_sym(succ(n)))
+	let (l, r) := (FlatSM.v_sym(n), FlatSM.v_sym(succ(n)))
 	let left := te_tree_ih(te, A, fam, fn, l)
 	let both := te_tree_ih(left, A, fam, fn, r)
-	let br := {e, fresh, x} => ((te_split_facts(cfg, [(8, (Min.v_sym(u), A))], (te_push_s(cfg, u, x, e), fresh), e), fresh), Min.goal_body(fam, fn, x))
-	(br(te, n, t(t)), br(left, succ(n), Min.v_stem(l)), br(both, succ(succ(n)), Min.v_fork(l, r)))
+	let br := {e, fresh, x} => ((te_split_facts(cfg, [(8, (FlatSM.v_sym(u), A))], (te_push_s(cfg, u, x, e), fresh), e), fresh), FlatSM.goal_body(fam, fn, x))
+	(br(te, n, t(t)), br(left, succ(n), FlatSM.v_stem(l)), br(both, succ(succ(n)), FlatSM.v_fork(l, r)))
 }
 
 raw let te_pure_step := {cfg, go, frame} => {
@@ -679,9 +688,9 @@ raw let te_pure_step := {cfg, go, frame} => {
 			} else { false }
 		})
 	} else if (tag == 1) {
-		let gm := if (Min.valid_goal(goal)) { let (_l, _r, m0) := goal.snd; m0 } else { goal.snd }
-		let wm := {m} => if (Min.valid_goal(goal)) { let (lvl, root, _m0) := goal.snd; (1, (lvl, root, m)) } else { (0, m) }
-		is_fork(k) && if let Stem((A, v, thunk)) = te_sequence_at(cfg, arg, ctx, Min.valid_goal(goal), gm) {
+		let gm := if (FlatSM.valid_goal(goal)) { let (_l, _r, m0) := goal.snd; m0 } else { goal.snd }
+		let wm := {m} => if (FlatSM.valid_goal(goal)) { let (lvl, root, _m0) := goal.snd; (1, (lvl, root, m)) } else { (0, m) }
+		is_fork(k) && if let Stem((A, v, thunk)) = te_sequence_at(cfg, arg, ctx, FlatSM.valid_goal(goal), gm) {
 			go((ctx, wm((1, (A, v, nil))), k.fst)) &&
 			go(((te_after_subst(cfg, ctx, te_ty_assume_base(cfg, ctx, A, v)), ctx.snd), wm((1, (thunk, t(t), nil))), k.snd))
 		} else { false }
@@ -692,7 +701,7 @@ raw let te_pure_step := {cfg, go, frame} => {
 		} else { false }
 	} else if (tag == 3) { te_split_valid(cfg, go, ctx, goal, arg, k) }
 	else if (tag == 4) {
-		is_fork(arg) && is_fork(k) && go((ctx, Min.goal_call(t(arg.fst), t(arg.snd)), k.fst)) &&
+		is_fork(arg) && is_fork(k) && go((ctx, FlatSM.goal_call(t(arg.fst), t(arg.snd)), k.fst)) &&
 		go(((te_after_subst(cfg, ctx, te_ty_assume_base(cfg, ctx, t(arg.fst), t(arg.snd))), ctx.snd), goal, k.snd))
 	} else { false }
 }
@@ -706,7 +715,7 @@ raw let te_pi_step := {cfg, go, frame} => {
 		if (is_fork(r1) && is_fork(r1.snd)) {
 			let (sig, x0, steps) := r1
 			let f := te_res_h(cfg, ctx.fst, f0)
-			is_fork(sig) && Min.env_has_pair(te_log(ctx.fst), 5, f, sig) &&
+			is_fork(sig) && FlatSM.env_has_pair(te_log(ctx.fst), 5, f, sig) &&
 			te_fn_call(cfg, go, ctx, goal, f, sig.fst, sig.snd, te_res_h(cfg, ctx.fst, x0), steps, k.fst, k.snd)
 		} else { false }
 	} else { false }
@@ -721,16 +730,16 @@ raw let te_univ_step := {cfg, go, frame} => {
 		te_on_op(cfg, go, ctx, goal, fuel, k, 1, {j, X, pf} =>
 			is_stem(j) && Nat(stem_child(j)) && {
 				let lvl := stem_child(j)
-				if (Min.valid_goal(goal)) { let (glvl, _r, _m) := goal.snd; nat_lt(lvl, glvl) }
-				else { Min.env_has_univ_le(log, X, lvl) || te_decides(cfg, ctx, X, fuel) || {
+				if (FlatSM.valid_goal(goal)) { let (glvl, _r, _m) := goal.snd; nat_lt(lvl, glvl) }
+				else { FlatK.env_has_univ_le(log, X, lvl) || te_decides(cfg, ctx, X, fuel) || {
 					let u := ctx.snd
-					go(((te_ty_assume(cfg, ctx.fst, t(Min.Tree), u), succ(u)), (1, (lvl, u, (1, (X, Min.v_sym(u), nil)))), pf))
+					go(((te_ty_assume(cfg, ctx.fst, t(FlatK.Tree), u), succ(u)), (1, (lvl, u, (1, (X, FlatSM.v_sym(u), nil)))), pf))
 				} }
 			})
 	} else if (tag == 9 && is_fork(arg) && is_fork(goal) && is_leaf(goal.fst)) {
 		let (st_n, lvl) := arg
 		if let Stem((tv, _vv)) = te_transfer_scan(cfg, st_n, ctx.fst, goal.snd) {
-			Nat(lvl) && (Min.env_has_univ_le(log, tv, lvl) || go((ctx, Min.goal_call(t(Min.Universe(lvl)), tv), k)))
+			Nat(lvl) && (FlatK.env_has_univ_le(log, tv, lvl) || go((ctx, FlatSM.goal_call(t(FlatK.Universe(lvl)), tv), k)))
 		} else { false }
 	} else { false }
 }
@@ -740,15 +749,15 @@ raw let te_ind_step := {cfg, go, frame} => {
 	let (tag, arg) := op
 	let log := te_log(ctx.fst)
 	if (tag == 10) {
-		if (Min.valid_goal(goal)) {
+		if (FlatSM.valid_goal(goal)) {
 			let (lvl, _root, gm) := goal.snd
 			te_ind_valid(cfg, go, ctx, lvl, gm, arg, k)
 		} else { te_intro_fn(cfg, go, ctx, goal, arg, k, true) }
 	} else if (tag == 11 && is_fork(arg) && is_fork(arg.snd) && is_fork(k)) {
 		let (f0, x0, steps) := arg
 		let (f, x) := (te_res_h(cfg, ctx.fst, f0), te_res_h(cfg, ctx.fst, x0))
-		if let Stem(((A, fam), orig)) = Min.env_lookup_tagged(log, 6, f) {
-			Min.v_strict_subterm(Min.deep_resolve(log, x), Min.deep_resolve(log, orig)) &&
+		if let Stem(((A, fam), orig)) = FlatSM.env_lookup_tagged(log, 6, f) {
+			FlatSM.v_strict_subterm(FlatSM.deep_resolve(log, x), FlatSM.deep_resolve(log, orig)) &&
 			te_fn_call(cfg, go, ctx, goal, f, A, fam, x, steps, k.fst, k.snd)
 		} else { false }
 	} else { false }
@@ -759,25 +768,25 @@ raw let te_w_step := {cfg, go, frame} => {
 	let (tag, arg) := op
 	let log := te_log(ctx.fst)
 	if (tag == 13) {
-		te_on_op(cfg, go, ctx, goal, arg, k, 2, {A, rest, pf} => Min.v_is_fork(rest) && {
-			let (B, w) := (Min.v_left(rest), Min.v_right(rest))
-			if (Min.valid_goal(goal)) { let (lvl, _r, _m) := goal.snd; te_form_ty(cfg, go, ctx, lvl, A, B, pf) }
+		te_on_op(cfg, go, ctx, goal, arg, k, 2, {A, rest, pf} => FlatSM.v_is_fork(rest) && {
+			let (B, w) := (FlatSM.v_left(rest), FlatSM.v_right(rest))
+			if (FlatSM.valid_goal(goal)) { let (lvl, _r, _m) := goal.snd; te_form_ty(cfg, go, ctx, lvl, A, B, pf) }
 			else {
-				Min.v_is_fork(w) && is_fork(pf) && go((ctx, Min.goal_call(A, Min.v_left(w)), pf.fst)) &&
-				if let Stem(pos) = te_eval_m(cfg, ctx.fst, arg, (1, (B, Min.v_left(w), nil))) {
-					go((ctx, Min.goal_call(Min.construct_ty(Min.Fn, pos, Min.construct_ty(Min.W, A, B)), Min.v_right(w)), pf.snd))
+				FlatSM.v_is_fork(w) && is_fork(pf) && go((ctx, FlatSM.goal_call(A, FlatSM.v_left(w)), pf.fst)) &&
+				if let Stem(pos) = te_eval_m(cfg, ctx.fst, arg, (1, (B, FlatSM.v_left(w), nil))) {
+					go((ctx, FlatSM.goal_call(FlatK.construct_ty(FlatK.Fn, pos, FlatK.construct_ty(FlatK.W, A, B)), FlatSM.v_right(w)), pf.snd))
 				} else { false }
 			}
 		})
 	} else if (tag == 14 && is_fork(arg)) {
 		let (u, st_n) := arg
-		if let Stem((A, B)) = Min.env_lookup_tagged(log, 11, Min.v_sym(u)) {
+		if let Stem((A, B)) = FlatSM.env_lookup_tagged(log, 11, FlatSM.v_sym(u)) {
 			let n := ctx.snd
 			let e := te_ty_assume(cfg, ctx.fst, A, n)
-			let (a, f) := (Min.v_sym(n), Min.v_sym(succ(n)))
-			let next := te_split_facts(cfg, log, (te_push_s(cfg, u, Min.v_fork(a, f), e), succ(succ(n))), ctx.fst)
+			let (a, f) := (FlatSM.v_sym(n), FlatSM.v_sym(succ(n)))
+			let next := te_split_facts(cfg, log, (te_push_s(cfg, u, FlatSM.v_fork(a, f), e), succ(succ(n))), ctx.fst)
 			let te := if let Stem(pos) = te_eval_m(cfg, e, st_n, (1, (B, a, nil))) {
-				te_ty_assume_base(cfg, (next, succ(succ(n))), Min.construct_ty(Min.Fn, pos, Min.construct_ty(Min.W, A, B)), f)
+				te_ty_assume_base(cfg, (next, succ(succ(n))), FlatK.construct_ty(FlatK.Fn, pos, FlatK.construct_ty(FlatK.W, A, B)), f)
 			} else { next }
 			go(((te, succ(succ(n))), goal, k))
 		} else { false }
@@ -788,16 +797,16 @@ raw let te_tree_rec_step := {cfg, go, frame} => {
 	let (ctx, goal, op, k) := frame
 	let (tag, arg) := op
 	if (tag == 15) {
-		if (Min.valid_goal(goal)) {
+		if (FlatSM.valid_goal(goal)) {
 			let (lvl, _root, gm) := goal.snd
 			te_ind_valid(cfg, go, ctx, lvl, gm, arg, k)
 		} else {
-			te_on_op(cfg, go, ctx, goal, arg, k, 0, {A, rest, pf} => Min.v_is_fork(rest) && {
-				let (fam, fn) := (Min.v_left(rest), Min.v_right(rest))
-				let m := te_m_steps(cfg, arg, ctx.fst, true, Min.m_step_core_go(true, te_res_h(cfg, ctx.fst, A), te_res_h(cfg, ctx.fst, Min.v_sym(ctx.snd)), nil))
-				if (Min.is_wait_of(Min.tree_rec_h, fn) && is_fork(pf) && is_fork(pf.snd) && is_fork(m) && m.fst == 2) {
+			te_on_op(cfg, go, ctx, goal, arg, k, 0, {A, rest, pf} => FlatSM.v_is_fork(rest) && {
+				let (fam, fn) := (FlatSM.v_left(rest), FlatSM.v_right(rest))
+				let m := te_m_steps(cfg, arg, ctx.fst, true, FlatSM.m_step_core_go(true, te_res_h(cfg, ctx.fst, A), te_res_h(cfg, ctx.fst, FlatSM.v_sym(ctx.snd)), nil))
+				if (FlatSM.is_wait_of(FlatK.tree_rec_h, fn) && is_fork(pf) && is_fork(pf.snd) && is_fork(m) && m.fst == 2) {
 					let (mf, mx, _mst) := m.snd
-					Min.v_is_fork(mf) && Min.v_is_fork(Min.v_left(mf)) && not(Min.is_fix_val(mf)) && mx == Min.v_sym(ctx.snd) && {
+					FlatSM.v_is_fork(mf) && FlatSM.v_is_fork(FlatSM.v_left(mf)) && not(FlatSM.is_fix_val(mf)) && mx == FlatSM.v_sym(ctx.snd) && {
 						let (leaf, stem, fork) := te_tree_cases(cfg, ctx, A, fam, fn)
 						let (p_l, p_s, p_f) := pf
 						go((leaf.fst, leaf.snd, p_l)) && go((stem.fst, stem.snd, p_s)) && go((fork.fst, fork.snd, p_f))
@@ -810,15 +819,15 @@ raw let te_tree_rec_step := {cfg, go, frame} => {
 
 raw let te_w_rec_step := {cfg, go, frame} => {
 	let (ctx, goal, op, k) := frame
-	not(Min.valid_goal(goal)) && op.fst == 16 &&
-	te_on_op(cfg, go, ctx, goal, op.snd, k, 0, {dom, rest, pf} => Min.v_is_fork(rest) && {
-		let (fam, fn) := (Min.v_left(rest), Min.v_right(rest))
+	not(FlatSM.valid_goal(goal)) && op.fst == 16 &&
+	te_on_op(cfg, go, ctx, goal, op.snd, k, 0, {dom, rest, pf} => FlatSM.v_is_fork(rest) && {
+		let (fam, fn) := (FlatSM.v_left(rest), FlatSM.v_right(rest))
 		if let Stem((code, data)) = te_inspect_ty(cfg, ctx, dom) {
 			if (code == t(2) && is_fork(data)) {
 				let (A, B) := data
-				let step := te_res_h(cfg, ctx.fst, Min.v_right(Min.v_right(fn)))
-				let wg := Min.goal_call(Min.construct_ty(Min.Pi, A, Min.v_fork(Min.v_stem(te_v_seal(Min.w_at_shape, Min.v_fork(Min.construct_ty(Min.W, A, B), fam))), B)), step)
-				Min.is_wait_of(Min.w_rec_h, fn) && dom == Min.construct_ty(Min.W, A, B) && go((ctx, wg, pf))
+				let step := te_res_h(cfg, ctx.fst, FlatSM.v_right(FlatSM.v_right(fn)))
+				let wg := FlatSM.goal_call(FlatK.construct_ty(FlatK.Pi, A, FlatSM.v_fork(FlatSM.v_stem(te_v_seal(FlatK.w_at_shape, FlatSM.v_fork(FlatK.construct_ty(FlatK.W, A, B), fam))), B)), step)
+				FlatSM.is_wait_of(FlatK.w_rec_h, fn) && dom == FlatK.construct_ty(FlatK.W, A, B) && go((ctx, wg, pf))
 			} else { false }
 		} else { false }
 	})
@@ -832,7 +841,7 @@ raw let te_intensional_step := {cfg, go, frame} => {
 	if (tag == 17) { Nat(arg) && nat_lt(arg, ctx.snd) && te_split3(cfg, go, te, arg, ctx.snd, goal, k) }
 	else if (tag == 18 && is_fork(arg) && is_fork(k)) {
 		let (a, b) := (te_res_h(cfg, te, arg.fst), te_res_h(cfg, te, arg.snd))
-		Min.v_wf(ctx.snd, a) && Min.v_wf(ctx.snd, b) &&
+		FlatSM.v_wf(ctx.snd, a) && FlatSM.v_wf(ctx.snd, b) &&
 		go(((te_split_facts(cfg, log, (te_assume_eq_pair(cfg, te, a, b), ctx.snd), te), ctx.snd), goal, k.fst)) &&
 		go(((te_split_facts(cfg, log, (te_push_o(10, (a, b), te), ctx.snd), te), ctx.snd), goal, k.snd))
 	} else { false }
@@ -842,13 +851,13 @@ raw let te_dispatch_row := {cfg, row, go, frame} => {
 	let (_ctx, _goal, op, _k) := frame
 	if (not(is_fork(op))) { false }
 	else if (nat_lt(op.fst, 5)) { te_pure_step(cfg, go, frame) }
-	else if (op.fst == 6 || op.fst == 7) { Min.row_has(row, (0, t)) && te_pi_step(cfg, go, frame) }
-	else if (op.fst == 8 || op.fst == 9) { Min.row_has(row, (1, t)) && te_univ_step(cfg, go, frame) }
-	else if (op.fst == 10 || op.fst == 11) { Min.row_has(row, (2, t)) && te_ind_step(cfg, go, frame) }
-	else if (op.fst == 13 || op.fst == 14) { Min.row_has(row, (3, t)) && te_w_step(cfg, go, frame) }
-	else if (op.fst == 15) { Min.row_has(row, (4, t)) && te_tree_rec_step(cfg, go, frame) }
-	else if (op.fst == 16) { Min.row_has(row, (5, t)) && te_w_rec_step(cfg, go, frame) }
-	else if (op.fst == 17 || op.fst == 18) { Min.row_has(row, (6, t)) && te_intensional_step(cfg, go, frame) }
+	else if (op.fst == 6 || op.fst == 7) { FlatK.row_has(row, (0, t)) && te_pi_step(cfg, go, frame) }
+	else if (op.fst == 8 || op.fst == 9) { FlatK.row_has(row, (1, t)) && te_univ_step(cfg, go, frame) }
+	else if (op.fst == 10 || op.fst == 11) { FlatK.row_has(row, (2, t)) && te_ind_step(cfg, go, frame) }
+	else if (op.fst == 13 || op.fst == 14) { FlatK.row_has(row, (3, t)) && te_w_step(cfg, go, frame) }
+	else if (op.fst == 15) { FlatK.row_has(row, (4, t)) && te_tree_rec_step(cfg, go, frame) }
+	else if (op.fst == 16) { FlatK.row_has(row, (5, t)) && te_w_rec_step(cfg, go, frame) }
+	else if (op.fst == 17 || op.fst == 18) { FlatK.row_has(row, (6, t)) && te_intensional_step(cfg, go, frame) }
 	else { false }
 }
 
@@ -858,7 +867,7 @@ raw let rec te_eff_engine := {h, branch, req} => {
 	if (te_pruned(te)) { true }
 	else if let Fork(l, r) = branch {
 		if (branch == pf) {
-			if (Min.is_eff_op(pf)) {
+			if (Eff.is_eff_op(pf)) {
 				let (pf_hd, _pf_k) := pf
 				h(te_eff_engine(h, r), (ctx, goal, pf_hd.snd, r))
 			} else { false }
@@ -871,9 +880,9 @@ raw let rec te_cert_walk := {cfg, empty_te, state, node} =>
 	if (is_leaf(state)) {
 		if (is_cert_node(node)) {
 			let (row, deps, ty, val, pf) := node
-			Min.row_subset(row, Min.ROW_INTENSIONAL) &&
+			FlatK.row_subset(row, FlatK.ROW_INTENSIONAL) &&
 			if let Stem(te) = te_cert_walk(cfg, empty_te, t((row, empty_te)), deps) {
-				te_eff_engine(te_dispatch_row(cfg, row), pf, ((te, 0), Min.goal_call(t(ty), t(val)), pf))
+				te_eff_engine(te_dispatch_row(cfg, row), pf, ((te, 0), FlatSM.goal_call(t(ty), t(val)), pf))
 			} else { false }
 		} else { false }
 	} else {
@@ -881,7 +890,7 @@ raw let rec te_cert_walk := {cfg, empty_te, state, node} =>
 		match node {
 			Leaf => t(te),
 			Fork(dep, rest) =>
-				if (Min.row_subset(dep.fst, row) && te_cert_walk(cfg, empty_te, t, dep)) {
+				if (FlatK.row_subset(dep.fst, row) && te_cert_walk(cfg, empty_te, t, dep)) {
 					let (_dr, _dd, d_ty, d_val, _dpf) := dep
 					te_cert_walk(cfg, empty_te, t((row, te_ty_import_product(cfg, d_val, te, d_ty))), rest)
 				} else { t },
@@ -889,14 +898,14 @@ raw let rec te_cert_walk := {cfg, empty_te, state, node} =>
 		}
 	}
 
-/// Construct an experimental runnable 17-op Layer 2 `TrieEnv` checker over `core/min_kernel.disp` for depth `d` and hash `hash`.
+/// Construct an experimental runnable 17-op Layer 2 `TrieEnv` checker over flat-store `core/kernel.disp` for depth `d` and hash `hash`.
 raw make_trie_checker := {d, hash} => {
 	let cfg := (d, hash)
 	let empty_te := (trie_env_empty(d), [], [])
 	{c} => te_cert_walk(cfg, empty_te, t, c)
 }
 
-/// Depth-5 (`32` buckets, `env_key_hash5`) Layer 2 `TrieEnv` checker for `core/min_kernel.disp` certs.
+/// Depth-5 (`32` buckets, `env_key_hash5`) Layer 2 `TrieEnv` checker for flat-store `core/kernel.disp` certs.
 raw F_trie_min := make_trie_checker(5, env_key_hash5)
 /// Depth-3 (`8` buckets, `env_key_hash5`) Layer 2 `TrieEnv` checker for depth sensitivity benchmarking.
 raw F_trie_min_d3 := make_trie_checker(3, env_key_hash5)

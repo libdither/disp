@@ -1,5 +1,5 @@
 // Verified Layer 2 `TrieFull` store (`TrieEnv` + filtered `Memo` and `Pred` buckets) over Layer 1
-// `core/min_kernel.disp`, covering all 11 store primitives used by `F_trie_min` with `RelCell`s.
+// flat-store `core/kernel.disp`, covering all 11 store primitives used by `F_trie_min` with `RelCell`s.
 // lint-allow-file(no-tree-type, max-params)
 raw open use raw "../prelude.disp"
 raw open use raw "../list.disp"

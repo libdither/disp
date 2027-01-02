@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Bracketed AB/BA benchmark for Layer 2 checkers (`lib/checkers/trie_checker_e2e.disp` or custom proposals).
 
-Compares Layer 1 `core/min_kernel.disp` (`Min.check_cert`) or legacy `core/kernel.disp` (`K.check_cert`)
+Compares Layer 1 `core/kernel.disp` (`K.check_cert` or flat-store `FlatK.check_cert`)
 against a Layer 2 candidate checker under strictly alternating AB/BA process pairs:
   - Each invocation runs in a fresh memory-capped process (via `scripts/capped.sh` or `RLIMIT_AS`
     fallback when `DISP_NO_CAP=1` inside an already-capped slice/namespace) with process-group
@@ -15,9 +15,9 @@ against a Layer 2 candidate checker under strictly alternating AB/BA process pai
 
 Workloads:
   - `small_real`:      6 real production certs (`nat_add`, `add_rhs`, `ack`, `reuse_left`, `tr_add`, `tr_ack`)
-                       translated via `Prod.D_prod` onto Layer 1 `core/min_kernel.disp`.
+                       translated via `Prod.D_prod` onto flat-store `core/kernel.disp`.
   - `small_real_prod`: Same 6 real production certs checked directly by `K.check_cert` vs `Trie.F_trie_prod`.
-  - `scale_<N>`:       `N` flat dependency certs exporting `LTyped` facts (`1..N : Min.Any`) queried
+  - `scale_<N>`:       `N` flat dependency certs exporting `LTyped` facts (`1..N : K.Any`) queried
                        oldest-first via `N` `PureOp.Cut` + `PureOp.Check(0)` lookups.
   - `unseen_shift`:    128 flat dependency certs with compound pair keys `(k, (k, t))` (disjoint key shape
                        from sequential unary Nats for Phase E strict <= 0% shift gating).
@@ -122,7 +122,9 @@ def _make_harness_source(
         'open use "lib/surface.disp"',
         'open use raw "lib/raw_util.disp"',
         'open use raw "lib/io.disp"',
-        'let Min := use raw "core/min_kernel.disp"',
+        'let Flat := use raw "core/store_flat.disp"',
+        'let Eff := use raw "core/eff.disp"',
+        'let FlatK := use raw "core/kernel.disp" { Store := Flat.FlatStore }',
         'let K := use raw "core/kernel.disp"',
     ]
     # Load benchmark workload fixtures from `baseline_root` by absolute path so candidate diffs can never alter them.
@@ -143,8 +145,8 @@ def _make_harness_source(
     imports.append("\telse { f(xs.head) && check_all(f, xs.tail) }")
     imports.append("")
     # Negative sanity checks run outside the timer so trivially accepting checkers fail closed.
-    imports.append("let neg_bad_val := (K.ROW_BASE, [], Min.Unit, 1, Min.eff_op((0, 16), t))")
-    imports.append("let neg_bad_row := ([(99, t)], [], Min.Unit, t, Min.eff_op((0, 16), t))")
+    imports.append("let neg_bad_val := (K.ROW_BASE, [], K.Unit, 1, Eff.eff_op((0, 16), t))")
+    imports.append("let neg_bad_row := ([(99, t)], [], K.Unit, t, Eff.eff_op((0, 16), t))")
     imports.append("let neg_checks_pass := {f} => not(f(t)) && not(f(neg_bad_val)) && not(f(neg_bad_row))")
     header = "\n".join(imports) + "\n"
 
@@ -216,21 +218,21 @@ main := {{
 let rec mk_nat_deps := {{n, cur}} =>
 \tif (is_zero(n)) {{ [] }}
 \telse {{
-\t\tlet c := (K.ROW_BASE, [], Min.Any, cur, Min.eff_op((0, 16), t))
+\t\tlet c := (K.ROW_BASE, [], K.Any, cur, Eff.eff_op((0, 16), t))
 \t\tcons(c, mk_nat_deps(nat_pred(n), succ(cur)))
 \t}}
 
-let p_check0 := Min.eff_op((0, 0), t)
-let p_done := Min.eff_op((0, 16), t)
+let p_check0 := Eff.eff_op((0, 0), t)
+let p_done := Eff.eff_op((0, 16), t)
 
 let rec mk_nat_cut_pf := {{q, cur}} =>
 \tif (is_zero(q)) {{ p_done }}
-\telse {{ Min.eff_op((4, (Min.Any, cur)), (p_check0, mk_nat_cut_pf(nat_pred(q), succ(cur)))) }}
+\telse {{ Eff.eff_op((4, (K.Any, cur)), (p_check0, mk_nat_cut_pf(nat_pred(q), succ(cur)))) }}
 
 let query_cert := (
 \tK.ROW_BASE,
 \tmk_nat_deps({n_deps}, 1),
-\tMin.Unit,
+\tK.Unit,
 \tt,
 \tmk_nat_cut_pf({q_queries}, 1)
 )
@@ -259,21 +261,21 @@ main := {{
 let rec mk_compound_deps := {{n, cur}} =>
 \tif (is_zero(n)) {{ [] }}
 \telse {{
-\t\tlet c := (K.ROW_BASE, [], Min.Any, (cur, (cur, t)), Min.eff_op((0, 16), t))
+\t\tlet c := (K.ROW_BASE, [], K.Any, (cur, (cur, t)), Eff.eff_op((0, 16), t))
 \t\tcons(c, mk_compound_deps(nat_pred(n), succ(cur)))
 \t}}
 
-let p_check0 := Min.eff_op((0, 0), t)
-let p_done := Min.eff_op((0, 16), t)
+let p_check0 := Eff.eff_op((0, 0), t)
+let p_done := Eff.eff_op((0, 16), t)
 
 let rec mk_compound_cut_pf := {{q, cur}} =>
 \tif (is_zero(q)) {{ p_done }}
-\telse {{ Min.eff_op((4, (Min.Any, (cur, (cur, t)))), (p_check0, mk_compound_cut_pf(nat_pred(q), succ(cur)))) }}
+\telse {{ Eff.eff_op((4, (K.Any, (cur, (cur, t)))), (p_check0, mk_compound_cut_pf(nat_pred(q), succ(cur)))) }}
 
 let shift_cert := (
 \tK.ROW_BASE,
 \tmk_compound_deps(128, 1),
-\tMin.Unit,
+\tK.Unit,
 \tt,
 \tmk_compound_cut_pf(128, 1)
 )
@@ -539,7 +541,7 @@ def main() -> int:
     ap.add_argument("--root", type=Path, default=None, help="Shared repository/worktree root (default for baseline & candidate)")
     ap.add_argument("--baseline-root", type=Path, default=None, help="Pinned baseline repository/worktree root")
     ap.add_argument("--candidate-root", type=Path, default=None, help="Candidate repository/worktree root")
-    ap.add_argument("--target", choices=("min", "kernel"), default="min", help="Layer 1 baseline target")
+    ap.add_argument("--target", choices=("flat", "kernel"), default="kernel", help="Layer 1 baseline target")
     ap.add_argument("--candidate-module", default=None, help="Candidate module path under lib/**/*.disp")
     ap.add_argument("--candidate-symbol", default=None, help="Candidate checker export identifier")
     ap.add_argument("--binding-mode", choices=("parametric", "concrete"), default="concrete")
@@ -566,7 +568,7 @@ def main() -> int:
     baseline_root = args.baseline_root.resolve() if args.baseline_root is not None else default_root
     candidate_root = args.candidate_root.resolve() if args.candidate_root is not None else default_root
 
-    target_base_expr = "Min.check_cert" if args.target == "min" else "K.check_cert"
+    target_base_expr = "FlatK.check_cert" if args.target == "flat" else "K.check_cert"
     cand_module: str | None = None
     cand_expr: str | None = None
     if args.candidate_module is not None or args.candidate_symbol is not None:
@@ -600,12 +602,12 @@ def main() -> int:
             base_cache.mkdir()
             base_env["DISP_MOD_CACHE_DIR"] = str(base_cache)
 
-        default_cand_sym = "F_trie_min" if args.target == "min" else "F_trie_prod"
+        default_cand_sym = "F_trie_min" if args.target == "flat" else "F_trie_prod"
         eff_cand_expr = cand_expr if cand_expr is not None else f"Trie.{default_cand_sym}"
         eff_base_expr = target_base_expr
 
         if args.preset == "layer2_trie_small":
-            wl_main = "small_real" if args.target == "min" else "small_real_prod"
+            wl_main = "small_real" if args.target == "flat" else "small_real_prod"
             heldout = run_ab_ba_suite(
                 compiler,
                 workload=wl_main,
@@ -682,7 +684,7 @@ def main() -> int:
         else:
             suites: list[dict[str, Any]] = []
             if cand_expr is not None or args.target == "kernel":
-                wl_small = "small_real" if args.target == "min" else "small_real_prod"
+                wl_small = "small_real" if args.target == "flat" else "small_real_prod"
                 specs = [
                     (wl_small, eff_base_expr, eff_cand_expr),
                     ("scale_4", eff_base_expr, eff_cand_expr),
@@ -695,18 +697,18 @@ def main() -> int:
                 ]
             else:
                 specs = [
-                    ("small_real", "Min.check_cert", "Trie.F_trie_min"),
+                    ("small_real", "FlatK.check_cert", "Trie.F_trie_min"),
                     ("small_real_prod", "K.check_cert", "Trie.F_trie_prod"),
-                    ("scale_4", "Min.check_cert", "Trie.F_trie_min"),
-                    ("scale_8", "Min.check_cert", "Trie.F_trie_min"),
-                    ("scale_16", "Min.check_cert", "Trie.F_trie_min"),
-                    ("scale_64", "Min.check_cert", "Trie.F_trie_min"),
-                    ("scale_128", "Min.check_cert", "Trie.F_trie_min"),
-                    ("scale_256", "Min.check_cert", "Trie.F_trie_min"),
+                    ("scale_4", "FlatK.check_cert", "Trie.F_trie_min"),
+                    ("scale_8", "FlatK.check_cert", "Trie.F_trie_min"),
+                    ("scale_16", "FlatK.check_cert", "Trie.F_trie_min"),
+                    ("scale_64", "FlatK.check_cert", "Trie.F_trie_min"),
+                    ("scale_128", "FlatK.check_cert", "Trie.F_trie_min"),
+                    ("scale_256", "FlatK.check_cert", "Trie.F_trie_min"),
                     ("scale_256", "K.check_cert", "Trie.F_trie_min"),
-                    ("scale_256", "Min.check_cert", "Trie.F_trie_min_d3"),
-                    ("scale_256", "Min.check_cert", "Trie.F_trie_min_h5"),
-                    ("unseen_shift", "Min.check_cert", "Trie.F_trie_min"),
+                    ("scale_256", "FlatK.check_cert", "Trie.F_trie_min_d3"),
+                    ("scale_256", "FlatK.check_cert", "Trie.F_trie_min_h5"),
+                    ("unseen_shift", "FlatK.check_cert", "Trie.F_trie_min"),
                 ]
             for wl, base_e, cand_e in specs:
                 suites.append(

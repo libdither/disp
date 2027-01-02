@@ -2,8 +2,8 @@
   Disp Layer 0 Semantic Specification: Stratified Effect Realizability (Lean 4)
   =============================================================================
   THIS FILE CONTAINS ZERO TACTICS, ZERO PROOFS, AND ZERO `sorry`.
-  Pure Tree Calculus realizability semantics shared by every Layer 1 checker
-  (`core/kernel.disp` and `core/min_kernel.disp`), independent of any checker code.
+  Pure Tree Calculus realizability semantics for Layer 1 checkers
+  (`core/kernel.disp`), independent of any checker code.
 -/
 import Tree
 

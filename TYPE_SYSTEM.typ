@@ -39,10 +39,9 @@
 #note[
   *Entry points.* The production lock in `core/kernel.lock.json` pins `check_cert`
   from `core/kernel.disp`. Start there to follow a checked import.
-  `check_eff` checks one claim with a supplied handler. A standalone minimal
-  flat-store reference kernel (`M_sym`) lives in `core/min_kernel.disp` (pinned
-  by `core/min_kernel.lock.json`), backed by two standalone C11 checkers in
-  `core/chk/`. The ten optional extension tiers in `core/power_kernels.disp`
+  `check_eff` checks one claim with a supplied handler, and two standalone C11
+  checkers in `core/chk/` re-check `core/kernel.disp` certificates directly.
+  The ten optional extension tiers in `core/power_kernels.disp`
   have a separate root, `check_power_cert`, pinned by `core/power_kernels.lock.json`.
 ]
 
@@ -131,8 +130,8 @@ sharing that invariant.
 For the same history of correctly routed writes, `store_observations` in
 Proofs establishes agreement on the flag, tagged lookup, exact membership,
 head and deep substitution, and memo lookup with a common equality context.
-Cross-checker soundness transfer now goes through `TransferCore` / `Transfer` /
-`MinTransfer` (`CertifiedTransfer`) and the in-Disp VDC refinement witnesses.
+Cross-checker soundness transfer now goes through `TransferCore` / `Transfer`
+(`CertifiedTransfer`) and the in-Disp VDC refinement witnesses.
 
 === When a hypothesis permits inspection
 
@@ -485,9 +484,9 @@ passes along every import path if each single import preserves it.
 certificates use the same two theorems (`power_cert_sound_uncond`,
 `power_cert_sound_rel`, `power_import_policy`). `check_cert_entries_sound`
 then gives semantic membership for each claim of a correctly packed product.
-`TransferCore` / `Transfer` / `MinTransfer` prove `CertifiedChecker`,
-`certified_transfer`, and transitive `certified_chain`, while `Witness` /
-`MinWitness` independently verify 2-hop `EvalsTo` acceptance witness chains
+`TransferCore` / `Transfer` prove `CertifiedChecker`,
+`certified_transfer`, and transitive `certified_chain`, while `Witness`
+independently verifies 2-hop `EvalsTo` acceptance witness chains
 so untrusted faster Layer 2 checkers can be certified inside Disp without
 expanding the Lean 4 or Rocq 9 proof base (see `CATEGORICAL_SOUNDNESS_PLAN.md`).
 
@@ -511,14 +510,9 @@ Native lowering and binary-extraction proofs live separately in `lib/x86/`,
    - Both builds also audit `check_cert_entries_sound`, `reject_rogue_univ`,
      `reject_curry_type` and `reject_curry_inhabitant`. The strict scripts
      inspect Lean's axiom reports and Rocq's global assumptions.
-2. *Minimal reference kernel & standalone C checkers (`./core/verify_min.sh --strict`, `python core/chk/test.py`):*
-   - *Minimal Layer 1 kernel:* `core/min_kernel.disp` (768 LOC + 70 LOC `core/primitives.disp`,
-     pinned in `core/min_kernel.lock.json` via `core/export.py --min`) drops bucket specialization
-     and eliminable ops (`PureOp.StepGoal`, `IndOp.MemoEval`) to shrink the audited Layer 1 TCB
-     by 39%. `core/lean/Min*.lean` and `core/rocq/Min*.v` prove `BSpec`, `RealizabilitySpec`,
-     `MinTransfer`, and a 2-hop `MinWitness` chain with zero `sorry`/`Admitted`.
-   - *Standalone C11 checkers:* `core/chk/ref_eval.c` (~70 LOC, runs the locked `min_kernel`
-     `check_cert` tree) and `core/chk/disp_chk.c` (~950 LOC, directly implements the 17 rules in C)
+2. *Standalone C11 checkers (`python core/chk/test.py`):*
+   - `core/chk/ref_eval.c` (~70 LOC, runs the locked `core/kernel.disp` `check_cert` tree)
+     and `core/chk/disp_chk.c` (~1,000 LOC, directly implements all 19 rules in C)
      re-check `.dcert` certificates with zero Disp tools (`core/chk/README.md`; verified by
      `python core/chk/test.py`).
 3. *Extension soundness (`./core/verify_ext.sh --strict`):*
@@ -531,10 +525,9 @@ Native lowering and binary-extraction proofs live separately in `lib/x86/`,
      (`extRelProofs`, Tiers 5–10) — zero `sorry`/`Admitted`, `[propext, Quot.sound]` only in
      Lean 4 and 23/23 `Closed under the global context` in Rocq 9.
 4. *Compiled trees.* `lib/tools/core_trees.disp` exports shared definitions.
-   `core/export.py` reconstructs and hashes the trees (core, `--min`, `--ext`), checks the
+   `core/export.py` reconstructs and hashes the trees (core and `--ext`), checks the
    committed locks and generates the proof inputs. `scripts/verify-proofs.sh` runs core and
-   extension strict checks; run `./core/verify_min.sh --strict` and `python core/chk/test.py`
-   for minimal-kernel and C-checker verification.
+   extension strict checks; run `python core/chk/test.py` for C-checker verification.
 
 == Regression coverage and cost
 

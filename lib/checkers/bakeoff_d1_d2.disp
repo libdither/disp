@@ -1,4 +1,4 @@
-// Phase D Bake-Off: Candidate D1 (M_sym = core/min_kernel.disp) vs Candidate D2 (M_gat = ref_gat.disp)
+// Phase D Bake-Off: Candidate D1 (M_sym = core/kernel.disp with FlatStore) vs Candidate D2 (M_gat = ref_gat.disp)
 // Benchmarks both candidates with constructive translators on `nat_add`, `add_rhs`, `ack`, `reuse_left`, `skip_case`.
 // lint-allow-file(no-tree-type, max-params, no-pair-chain, prefer-tuple)
 open use raw "../../core/primitives.disp"
@@ -8,11 +8,9 @@ open use raw "../../core/kernel.disp"
 open use raw "../prover/auto.disp"
 
 let C2 := use "rule_elim_bench.disp"
-let Min := use raw "../../core/min_kernel.disp"
-let MinW := use raw "min_witness_bundle.disp"
 let Gat := use raw "../logics/ref_gat.disp"
 
-// Combined D1 translator from `core/kernel.disp` -> `core/min_kernel.disp` reusing Phase C2 translators.
+// Combined D1 translator stripping StepGoal + MemoEval (reusing Phase C2 translators).
 D_d1 := {c} => C2.D_no_stepgoal(C2.D_no_memo(c))
 
 // ---- Candidate D2 Constructive GAT Equational Trace Compiler ----

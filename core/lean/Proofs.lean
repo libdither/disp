@@ -253,7 +253,7 @@ theorem import_product_sound {N env T v} (he : EnvSat [] N env)
 /-! ### One walker for every theory
 
 `cert_walk_th` asks a theory four questions. The generic soundness and import-policy proofs live
-in `WalkTh.lean`, shared by `core/kernel.disp`, `core/power_kernels.disp`, and `core/min_kernel.disp`. -/
+in `WalkTh.lean`, shared by `core/kernel.disp` and `core/power_kernels.disp`. -/
 
 abbrev askAllowed : Tree := WalkTh.askAllowed
 abbrev askLe : Tree := WalkTh.askLe

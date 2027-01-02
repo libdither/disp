@@ -2,7 +2,7 @@
 // Kernel-verifies `trie_has_typed_cell`, `trie_resolve_head_cell`, `trie_typed_handler_cell`,
 // `trie_cert_walk_view`, and `trie_cert_walk_refines` (Part 1 simplified fragment) under `--verify`,
 // and differentially tests the experimental runnable 17-op `F_trie_min` / 19-op `F_trie_prod` checkers
-// against `core/min_kernel.disp` and `core/kernel.disp`.
+// against flat-store and bucket-store `core/kernel.disp`.
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
 open use "../virtual_double/hash_map.disp"
@@ -10,7 +10,9 @@ open use "trie_memo_checker.disp"
 open use "trie_fast_ops.disp"
 open use "trie_checker_e2e.disp"
 
-let Min := use raw "../../core/min_kernel.disp"
+let Flat := use raw "../../core/store_flat.disp"
+let Eff := use raw "../../core/eff.disp"
+let FlatK := use raw "../../core/kernel.disp" { Store := Flat.FlatStore }
 let K := use raw "../../core/kernel.disp"
 let Bench := use "rule_elim_bench.disp"
 let Prod := use "prod_translator.disp"
@@ -76,11 +78,11 @@ let walk_view_coll := trie_cert_walk_view(5, const_hash5)
 
 let mk_cert := {r, ds, ty, v, pf} => (r, ds, ty, v, pf)
 
-let w_dep1 := mk_cert(K.ROW_BASE, [], K.Unit, 10, Min.eff_op((0, t), t))
-let w_dep2 := mk_cert(K.ROW_BASE, [w_dep1], K.Unit, 11, Min.eff_op((1, t), Min.eff_op((0, (t(10), t(K.Unit))), t)))
-let w_parent := mk_cert(K.ROW_BASE, [w_dep1, w_dep2], K.Unit, 12, Min.eff_op((0, (t(11), t(K.Unit))), t))
-let w_miss := mk_cert(K.ROW_BASE, [w_dep1], K.Unit, 12, Min.eff_op((0, (t(99), t(K.Unit))), t))
-let w_bad_row := mk_cert(K.ROW_BASE, [mk_cert(K.ROW_INTENSIONAL, [], K.Unit, 10, Min.eff_op((0, t), t))], K.Unit, 12, Min.eff_op((0, (t(10), t(K.Unit))), t))
+let w_dep1 := mk_cert(K.ROW_BASE, [], K.Unit, 10, Eff.eff_op((0, t), t))
+let w_dep2 := mk_cert(K.ROW_BASE, [w_dep1], K.Unit, 11, Eff.eff_op((1, t), Eff.eff_op((0, (t(10), t(K.Unit))), t)))
+let w_parent := mk_cert(K.ROW_BASE, [w_dep1, w_dep2], K.Unit, 12, Eff.eff_op((0, (t(11), t(K.Unit))), t))
+let w_miss := mk_cert(K.ROW_BASE, [w_dep1], K.Unit, 12, Eff.eff_op((0, (t(99), t(K.Unit))), t))
+let w_bad_row := mk_cert(K.ROW_BASE, [mk_cert(K.ROW_INTENSIONAL, [], K.Unit, 10, Eff.eff_op((0, t), t))], K.Unit, 12, Eff.eff_op((0, (t(10), t(K.Unit))), t))
 
 test walk_view.spec(w_dep1) = true
 test walk_view.value(w_dep1) = true
@@ -95,7 +97,7 @@ test walk_view.value(w_bad_row) = false
 test walk_view_coll.value(w_parent) = true
 test walk_view_coll.value(w_miss) = false
 
-// ---- 4. Experimental 17-op `F_trie_min` / 19-op `F_trie_prod` vs `Min.check_cert` & `core/kernel.disp` ----
+// ---- 4. Experimental 17-op `F_trie_min` / 19-op `F_trie_prod` vs `FlatK.check_cert` & `core/kernel.disp` ----
 
 let F_trie_const := make_trie_checker(5, const_hash5)
 
@@ -127,31 +129,31 @@ test F_trie_prod(Bench.cert_tr_ack) = true
 // ---- 5. Multi-dep certificate stress & negative / anti-cheat rejections ----
 
 let mk_nat_dep := {n} =>
-	mk_cert(K.ROW_BASE, [], Nat, n, Min.eff_op((0, 1024), t))
+	mk_cert(K.ROW_BASE, [], Nat, n, Eff.eff_op((0, 1024), t))
 
 let rec mk_nat_deps := {n} =>
 	if (is_zero(n)) { [] }
 	else { cons(mk_nat_dep(n), mk_nat_deps(nat_pred(n))) }
 
 let deps16 := mk_nat_deps(16)
-let c_multi_ok_first := mk_cert(K.ROW_BASE, deps16, Nat, 16, Min.eff_op((0, 0), t))
-let c_multi_ok_last := mk_cert(K.ROW_BASE, deps16, Nat, 1, Min.eff_op((0, 0), t))
-let c_multi_bad_val := mk_cert(K.ROW_BASE, deps16, Nat, t(t), Min.eff_op((0, 0), t))
-let c_bad_row := mk_cert(K.ROW_BASE, [Bench.cert_nat_add], Nat, 1, Min.eff_op((0, 16), t))
+let c_multi_ok_first := mk_cert(K.ROW_BASE, deps16, Nat, 16, Eff.eff_op((0, 0), t))
+let c_multi_ok_last := mk_cert(K.ROW_BASE, deps16, Nat, 1, Eff.eff_op((0, 0), t))
+let c_multi_bad_val := mk_cert(K.ROW_BASE, deps16, Nat, t(t), Eff.eff_op((0, 0), t))
+let c_bad_row := mk_cert(K.ROW_BASE, [Bench.cert_nat_add], Nat, 1, Eff.eff_op((0, 16), t))
 let cert_pf := {c} => {
 	let (_r, _d, _ty, _v, pf) := c
 	pf
 }
-let c_tampered_add := mk_cert(K.ROW_IND, [], Min.Fn(Nat, Min.Fn(Nat, Nat)), t, cert_pf(c_nat_add_m))
+let c_tampered_add := mk_cert(K.ROW_IND, [], FlatK.Fn(Nat, FlatK.Fn(Nat, Nat)), t, cert_pf(c_nat_add_m))
 
-test Min.check_cert(c_multi_ok_first) = true
+test FlatK.check_cert(c_multi_ok_first) = true
 test F_trie_min(c_multi_ok_first) = true
-test Min.check_cert(c_multi_ok_last) = true
+test FlatK.check_cert(c_multi_ok_last) = true
 test F_trie_min(c_multi_ok_last) = true
 test F_trie_min_d3(c_multi_ok_last) = true
 test F_trie_const(c_multi_ok_last) = true
 
-test Min.check_cert(c_multi_bad_val) = false
+test FlatK.check_cert(c_multi_bad_val) = false
 test F_trie_min(c_multi_bad_val) = false
 test F_trie_min(c_bad_row) = false
 test F_trie_prod(c_bad_row) = false
@@ -162,59 +164,59 @@ test F_trie_prod(t) = false
 // ---- 6. Differential coverage: W (13/14), WRec (16), Intensional (17/18), Memo/Pred & malformed continuations ----
 
 let EmptyTy := {_v} => false
-let w_empty_ty := Min.W(Min.Bool, {_b} => EmptyTy)
-let pf_w_intro := Min.eff_op((13, 64), (Min.eff_op((0, 32), t), Min.eff_op((6, 64), Min.eff_op((0, 32), t))))
+let w_empty_ty := FlatK.W(FlatK.Bool, {_b} => EmptyTy)
+let pf_w_intro := Eff.eff_op((13, 64), (Eff.eff_op((0, 32), t), Eff.eff_op((6, 64), Eff.eff_op((0, 32), t))))
 let c_w_intro := mk_cert(K.ROW_INTENSIONAL, [], w_empty_ty, (true, {_x} => t), pf_w_intro)
 
-let pf_w_unpack := Min.eff_op((6, 64), Min.eff_op((14, (0, 64)), Min.eff_op((0, 64), t)))
-let c_w_unpack := mk_cert(K.ROW_INTENSIONAL, [], Min.Fn(w_empty_ty, Min.Unit), {_w} => t, pf_w_unpack)
+let pf_w_unpack := Eff.eff_op((6, 64), Eff.eff_op((14, (0, 64)), Eff.eff_op((0, 64), t)))
+let c_w_unpack := mk_cert(K.ROW_INTENSIONAL, [], FlatK.Fn(w_empty_ty, FlatK.Unit), {_w} => t, pf_w_unpack)
 
-let w_bool_ty := Min.Fn(Min.W(Min.Bool, {_b} => Min.Unit), Min.Unit)
-let w_const_unit := seal(Min.w_rec_h, {_a, _f, _ih} => t)
-let pf_wrec := Min.eff_op((16, 256),
-	Min.eff_op((6, 256), Min.eff_op((6, 256), Min.eff_op((6, 256), Min.eff_op((0, 256), t)))))
+let w_bool_ty := FlatK.Fn(FlatK.W(FlatK.Bool, {_b} => FlatK.Unit), FlatK.Unit)
+let w_const_unit := seal(FlatK.w_rec_h, {_a, _f, _ih} => t)
+let pf_wrec := Eff.eff_op((16, 1024),
+	Eff.eff_op((6, 1024), Eff.eff_op((6, 1024), Eff.eff_op((6, 1024), Eff.eff_op((0, 1024), t)))))
 let c_wrec := mk_cert(K.ROW_INTENSIONAL, [], w_bool_ty, w_const_unit, pf_wrec)
 
-let pf_int_split := Min.eff_op((6, 64),
-	Min.eff_op((17, 0), (Min.eff_op((0, 32), t), (Min.eff_op((0, 32), t), Min.eff_op((0, 32), t)))))
-let c_int_split := mk_cert(K.ROW_INTENSIONAL, [], Min.Fn(Min.Tree, Min.Unit), {_x} => t, pf_int_split)
+let pf_int_split := Eff.eff_op((6, 64),
+	Eff.eff_op((17, 0), (Eff.eff_op((0, 32), t), (Eff.eff_op((0, 32), t), Eff.eff_op((0, 32), t)))))
+let c_int_split := mk_cert(K.ROW_INTENSIONAL, [], FlatK.Fn(FlatK.Tree, FlatK.Unit), {_x} => t, pf_int_split)
 
-let pf_int_eq_neq := Min.eff_op((18, (t(0), t(1))), (Min.eff_op((0, 16), t), Min.eff_op((0, 16), t)))
-let c_int_eq_neq := mk_cert(K.ROW_INTENSIONAL, [], Min.Unit, t, pf_int_eq_neq)
-let pf_int_eq_same := Min.eff_op((18, (t(0), t(0))), (Min.eff_op((0, 16), t), Min.eff_op((0, 16), t)))
-let c_int_eq_same := mk_cert(K.ROW_INTENSIONAL, [], Min.Unit, t, pf_int_eq_same)
+let pf_int_eq_neq := Eff.eff_op((18, (t(0), t(1))), (Eff.eff_op((0, 16), t), Eff.eff_op((0, 16), t)))
+let c_int_eq_neq := mk_cert(K.ROW_INTENSIONAL, [], FlatK.Unit, t, pf_int_eq_neq)
+let pf_int_eq_same := Eff.eff_op((18, (t(0), t(0))), (Eff.eff_op((0, 16), t), Eff.eff_op((0, 16), t)))
+let c_int_eq_same := mk_cert(K.ROW_INTENSIONAL, [], FlatK.Unit, t, pf_int_eq_same)
 
 // Memo (`tag=9` from `PiOp.App`) + Pred (`tag=3` from `ty_assume_base` on `Nat`) interaction inside `te_m_step`.
-let pf_memo_pred := Min.eff_op((6, 64), Min.eff_op((6, 64),
-	Min.eff_op((7, ((2, 0), (t(Nat), t((t, Nat))), (2, 1), 64)),
-		(Min.eff_op((0, 32), t), Min.eff_op((0, 64), t)))))
-let c_memo_pred := mk_cert(K.ROW_BASE, [], Min.Fn(Min.Fn(Nat, Nat), Min.Fn(Nat, Nat)), {f, x} => f(x), pf_memo_pred)
+let pf_memo_pred := Eff.eff_op((6, 64), Eff.eff_op((6, 64),
+	Eff.eff_op((7, ((2, 0), (t(Nat), t((t, Nat))), (2, 1), 64)),
+		(Eff.eff_op((0, 32), t), Eff.eff_op((0, 64), t)))))
+let c_memo_pred := mk_cert(K.ROW_BASE, [], FlatK.Fn(FlatK.Fn(Nat, Nat), FlatK.Fn(Nat, Nat)), {f, x} => f(x), pf_memo_pred)
 
 // Malformed continuations must be rejected identically by both checkers.
-let c_malformed_split := mk_cert(K.ROW_INTENSIONAL, [], Min.Fn(Min.Tree, Min.Unit), {_x} => t, Min.eff_op((6, 64), Min.eff_op((17, 0), t)))
-let c_malformed_caseeq := mk_cert(K.ROW_INTENSIONAL, [], Min.Unit, t, Min.eff_op((18, (t(0), t(1))), t))
-let c_malformed_w := mk_cert(K.ROW_INTENSIONAL, [], w_empty_ty, (true, {_x} => t), Min.eff_op((13, 64), t))
-let c_malformed_piapp := mk_cert(K.ROW_BASE, [], Min.Unit, t, Min.eff_op((7, t), t))
+let c_malformed_split := mk_cert(K.ROW_INTENSIONAL, [], FlatK.Fn(FlatK.Tree, FlatK.Unit), {_x} => t, Eff.eff_op((6, 64), Eff.eff_op((17, 0), t)))
+let c_malformed_caseeq := mk_cert(K.ROW_INTENSIONAL, [], FlatK.Unit, t, Eff.eff_op((18, (t(0), t(1))), t))
+let c_malformed_w := mk_cert(K.ROW_INTENSIONAL, [], w_empty_ty, (true, {_x} => t), Eff.eff_op((13, 64), t))
+let c_malformed_piapp := mk_cert(K.ROW_BASE, [], FlatK.Unit, t, Eff.eff_op((7, t), t))
 
-test Min.check_cert(c_w_intro) = true
+test FlatK.check_cert(c_w_intro) = true
 test F_trie_min(c_w_intro) = true
-test Min.check_cert(c_w_unpack) = true
+test FlatK.check_cert(c_w_unpack) = true
 test F_trie_min(c_w_unpack) = true
-test Min.check_cert(c_wrec) = true
+test FlatK.check_cert(c_wrec) = true
 test F_trie_min(c_wrec) = true
-test Min.check_cert(c_int_split) = true
+test FlatK.check_cert(c_int_split) = true
 test F_trie_min(c_int_split) = true
-test Min.check_cert(c_int_eq_neq) = true
+test FlatK.check_cert(c_int_eq_neq) = true
 test F_trie_min(c_int_eq_neq) = true
-test Min.check_cert(c_int_eq_same) = true
+test FlatK.check_cert(c_int_eq_same) = true
 test F_trie_min(c_int_eq_same) = true
-test Min.check_cert(c_memo_pred) = true
+test FlatK.check_cert(c_memo_pred) = true
 test F_trie_min(c_memo_pred) = true
-test Min.check_cert(c_malformed_split) = false
+test FlatK.check_cert(c_malformed_split) = false
 test F_trie_min(c_malformed_split) = false
-test Min.check_cert(c_malformed_caseeq) = false
+test FlatK.check_cert(c_malformed_caseeq) = false
 test F_trie_min(c_malformed_caseeq) = false
-test Min.check_cert(c_malformed_w) = false
+test FlatK.check_cert(c_malformed_w) = false
 test F_trie_min(c_malformed_w) = false
-test Min.check_cert(c_malformed_piapp) = false
+test FlatK.check_cert(c_malformed_piapp) = false
 test F_trie_min(c_malformed_piapp) = false

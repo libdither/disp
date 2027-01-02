@@ -4,11 +4,12 @@ open use "../surface.disp"
 open use "../virtual_double/hash_map.disp"
 open use "trie_memo_checker.disp"
 
-let Min := use raw "../../core/min_kernel.disp"
-let MinW := use raw "min_witness_bundle.disp"
+let Flat := use raw "../../core/store_flat.disp"
+let FlatK := use raw "../../core/kernel.disp" { Store := Flat.FlatStore }
+let W := use raw "witness_bundle.disp"
 let C2 := use "rule_elim_bench.disp"
 
-// ---- 1. Verified depth-5 `TrieMap` store (32 buckets) vs Layer 1 `Min.env_lookup_tagged` ----
+// ---- 1. Verified depth-5 `TrieMap` store (32 buckets) vs `SM.env_lookup_tagged` ----
 
 let f0 := min_flat_empty
 let te0 := trie_env_encode(5, tree_hash5, f0)
@@ -44,24 +45,25 @@ test v_pipe.value(f1) = t(777)
 
 // ---- 2. Verified `MemoCell` + `BucketCache` batch checker on real Layer 1 & Layer 2 checkers ----
 
-// Layer 1 `Min.check_cert` on repeated `cert_nat_add` + rejected `cert_add_rhs` (uses `MemoEval`).
-let min_batch := [C2.cert_nat_add, C2.cert_nat_add, C2.cert_add_rhs, C2.cert_nat_add, C2.cert_add_rhs]
-test memo_batch_check(Min.check_cert, cert_slot, min_batch) = [true, true, false, true, false]
-test memo_batch_check(Min.check_cert, cert_slot, min_batch) = batch_check_spec(min_batch, Min.check_cert)
-test memo_check_all(Min.check_cert, cert_slot, [C2.cert_nat_add, C2.cert_nat_add, C2.cert_nat_add]) = true
-test memo_check_all(Min.check_cert, cert_slot, min_batch) = false
+// Flat-store `FlatK.check_cert` on repeated `cert_nat_add` + rejected `bad_cert`.
+let bad_cert := (FlatK.ROW_FULL, [], Empty, t, C2.p_check(16))
+let min_batch := [C2.cert_nat_add, C2.cert_nat_add, bad_cert, C2.cert_nat_add, bad_cert]
+test memo_batch_check(FlatK.check_cert, cert_slot, min_batch) = [true, true, false, true, false]
+test memo_batch_check(FlatK.check_cert, cert_slot, min_batch) = batch_check_spec(min_batch, FlatK.check_cert)
+test memo_check_all(FlatK.check_cert, cert_slot, [C2.cert_nat_add, C2.cert_nat_add, C2.cert_nat_add]) = true
+test memo_check_all(FlatK.check_cert, cert_slot, min_batch) = false
 
-// Certified Layer 2 `MinW.F_prod_min` (grounded at `MinTree.t_check_cert` via `MinWitness`)
+// Certified Layer 2 `W.F_fast` (grounded at `KernelTree.t_check_cert` via `Witness`)
 // on repeated production certs (`nat_add`, `add_rhs`, `ack`, `reuse_left`)!
 let prod_batch := [C2.cert_nat_add, C2.cert_add_rhs, C2.cert_ack, C2.cert_reuse_left, C2.cert_ack, C2.cert_add_rhs, C2.cert_nat_add]
-test memo_check_all(MinW.F_prod_min, cert_slot, prod_batch) = true
-test memo_batch_check(MinW.F_prod_min, cert_slot, prod_batch) = batch_check_spec(prod_batch, MinW.F_prod_min)
+test memo_check_all(W.F_fast, cert_slot, prod_batch) = true
+test memo_batch_check(W.F_fast, cert_slot, prod_batch) = batch_check_spec(prod_batch, W.F_fast)
 
 // Constant-slot collision test: all certs share slot `t`, exact verdicts still preserved!
 let const_slot := {_c} => t
-test memo_batch_check(Min.check_cert, const_slot, min_batch) = [true, true, false, true, false]
-test memo_check_all(MinW.F_prod_min, const_slot, prod_batch) = true
+test memo_batch_check(FlatK.check_cert, const_slot, min_batch) = [true, true, false, true, false]
+test memo_check_all(W.F_fast, const_slot, prod_batch) = true
 
 // ReprView batch checker matches spec on real certs.
-let v_memo := memo_batch_check_view(MinW.F_prod_min, cert_slot)
+let v_memo := memo_batch_check_view(W.F_fast, cert_slot)
 test v_memo.value(prod_batch) = v_memo.spec(prod_batch)

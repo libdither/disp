@@ -9,7 +9,7 @@ open use "prod_translator.disp"
 
 let C2 := use "rule_elim_bench.disp"
 
-// Real production certificates (including StepGoal + MemoEval + TreeRec) accepted via Layer 1 `Min.check_cert`.
+// Real production certificates (including StepGoal + MemoEval + TreeRec) accepted via flat-store `core/kernel.disp`.
 test F_prod_verified(C2.cert_nat_add) = true
 test F_prod_verified(C2.cert_add_rhs) = true
 test F_prod_verified(C2.cert_ack) = true
@@ -96,16 +96,17 @@ test check_cert(cert_split_sym) = true
 test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_split_sym)) = false
 test F_prod_verified(cert_split_sym) = true
 
-// Regression 4: MemoEval inside WRecOp.Check (tag 16) — guards against unexported `Min.v_seal`.
-let MinK := use raw "../../core/min_kernel.disp"
-let w_bool_ty := MinK.Fn(MinK.W(MinK.Bool, {_b} => MinK.Unit), MinK.Unit)
-let w_const_unit := seal(MinK.w_rec_h, {_a, _f, _ih} => t)
-let pf_wrec_memo := eff_op((16, 256),
-	eff_op((6, 256), eff_op((6, 256),
-		eff_op((12, (t(id_comb), t(t), 16)), eff_op((6, 256), C2.p_check(256))))))
+// Regression 4: MemoEval inside WRecOp.Check (tag 16).
+let Flat := use raw "../../core/store_flat.disp"
+let FlatK := use raw "../../core/kernel.disp" { Store := Flat.FlatStore }
+let w_bool_ty := FlatK.Fn(FlatK.W(FlatK.Bool, {_b} => FlatK.Unit), FlatK.Unit)
+let w_const_unit := seal(FlatK.w_rec_h, {_a, _f, _ih} => t)
+let pf_wrec_memo := eff_op((16, 1024),
+	eff_op((6, 1024), eff_op((6, 1024),
+		eff_op((12, (t(id_comb), t(t), 16)), eff_op((6, 1024), C2.p_check(1024))))))
 let cert_wrec_memo := Cert.new(ROW_INTENSIONAL, [], w_bool_ty, w_const_unit, pf_wrec_memo)
 test C2.cert_has_op(C2.TAG_MEMO_EVAL, D_prod(cert_wrec_memo)) = false
-test MinK.check_cert(D_prod(cert_wrec_memo)) = true
+test FlatK.check_cert(D_prod(cert_wrec_memo)) = true
 test F_prod_verified(cert_wrec_memo) = true
 
 // Regression 5: MemoEval inside pruned branch (CaseEq contradiction branch) is also stripped.

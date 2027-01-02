@@ -1,5 +1,5 @@
 // Kernel-verified `TrieEnv` fast-path lookup cells (`trie_has_typed_cell`, `trie_resolve_head_cell`)
-// and 5-bit heuristic key hash (`env_key_hash5`) over Layer 1 `core/min_kernel.disp`.
+// and 5-bit heuristic key hash (`env_key_hash5`) over flat-store `core/sym_machine.disp`.
 // Separated from `trie_checker_e2e.disp` so store-level fast paths verify independently of `engine_refinement.disp`.
 // lint-allow-file(no-tree-type, max-params)
 raw open use raw "../prelude.disp"
@@ -12,7 +12,8 @@ open use "../virtual_double/hash_map.disp"
 open use "../../core/primitives.disp"
 open use "trie_memo_checker.disp"
 
-raw let Min := use raw "../../core/min_kernel.disp"
+raw let Flat := use raw "../../core/store_flat.disp"
+raw let SM := use raw "../../core/sym_machine.disp" { Store := Flat.FlatStore }
 
 let elab_settings := { ...elab_settings, seed_depth := 8 }
 
@@ -74,11 +75,11 @@ env_key_hash5 : Tree -> List(Bool) := {x} =>
 
 // ---- Fast-path lookup `RelCell`s and `ReprView`s ----
 
-/// Layer 1 `core/min_kernel.disp` tagged pair membership, typed for verified refinement.
-min_has_pair : Log -> Tree -> Tree -> Tree -> Bool := Min.env_has_pair
+/// Flat-store `core/sym_machine.disp` tagged pair membership, typed for verified refinement.
+min_has_pair : Log -> Tree -> Tree -> Tree -> Bool := SM.env_has_pair
 
-/// Layer 1 `core/min_kernel.disp` symbolic head resolution, typed for verified refinement.
-min_resolve_head : Log -> Tree -> Tree := Min.resolve_head
+/// Flat-store `core/sym_machine.disp` symbolic head resolution, typed for verified refinement.
+min_resolve_head : Log -> Tree -> Tree := SM.resolve_head
 
 /// If newest-entry tagged lookup hits `t(T)`, then tagged pair membership for `(k, T)` is `true`.
 rec lookup_hit_has_pair : {xs : Log, tag : Tree, k : Tree, T : Tree} ->

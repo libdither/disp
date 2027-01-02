@@ -1,9 +1,8 @@
 /-
   Disp Verified Core: Shared Parameterized Certified Transfer Core (Lean 4)
   =========================================================================
-  Pure Layer 0+1 transfer logic shared by both `Transfer.lean` (`core/kernel.disp`)
-  and `MinTransfer.lean` (`core/min_kernel.disp`), with ZERO dependency on `KernelTree`
-  or `MinTree`. Proves all 20 generic relative-soundness, policy-preservation,
+  Pure Layer 0+1 transfer logic instantiated by `Transfer.lean` (`core/kernel.disp`),
+  with ZERO dependency on `KernelTree`. Proves all 20 generic relative-soundness, policy-preservation,
   pointwise-equality, parametric, universal, and transitive-chaining theorems once.
 -/
 import Tree
@@ -17,7 +16,7 @@ namespace TransferCore
 set_option maxRecDepth 100000
 set_option maxHeartbeats 4000000
 
-/-- Pure Tree Calculus interface satisfied by any Layer 1 verified kernel (`KernelLift` or `MinLift`). -/
+/-- Pure Tree Calculus interface satisfied by any Layer 1 verified kernel (`KernelLift`). -/
 structure TransferEnv where
   t_id_comb : Tree
   t_tree_eq : Tree

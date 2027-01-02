@@ -2,9 +2,8 @@
   Disp Verified Core: Shared Parameterized Certificate Walker Proofs (Rocq 9)
   ===========================================================================
   1:1 constructive mirror of `core/lean/WalkTh.lean` (zero axioms).
-  Shared by `Proofs.v` (`core/kernel.disp`), `ExtProofs.v`
-  (`core/power_kernels.disp`), and `MinProofs.v` (`core/min_kernel.disp`),
-  with zero dependency on `KernelTree`, `MinTree`, or `Store`.
+  Shared by `Proofs.v` (`core/kernel.disp`) and `ExtProofs.v`
+  (`core/power_kernels.disp`), with zero dependency on `KernelTree` or `Store`.
 *)
 From Corelib Require Import Init.Prelude.
 From DispCore Require Import Tree Lift.
