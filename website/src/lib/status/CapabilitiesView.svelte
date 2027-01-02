@@ -30,10 +30,14 @@
   } from '$lib/status/curved-labels'
   import {
     UNIT_ZOOM,
+    acceptsPointerPreview,
     clampZoomWindow,
     computeSheetTransform,
+    createPointerPreviewState,
     isUnitZoom,
     panZoomWindow,
+    recordPointerMove,
+    suppressPointerPreview,
     toCommittedZoom,
     zoomFactorOf,
     zoomWindowAt,
@@ -192,6 +196,8 @@
   let rankingsDialogEl = $state<HTMLDialogElement | null>(null)
   function closeRankingsDrawer() {
     if (drawer === 'rankings') drawer = null
+    rankingsSearch = ''
+    pointerPreview = suppressPointerPreview(pointerPreview)
     hoveredLangId = null
     hoveredDot = null
   }
@@ -281,7 +287,31 @@
   let pinnedLangId = $state<string>(defaultLanguage)
   let hoveredLangId = $state<string | null>(null)
   let selectedDotIdx = $state<number | null>(null)
+  let pointerPreview = createPointerPreviewState()
   let liveNotice = $state('')
+
+  function lockSelectionToKeyboard() {
+    pointerPreview = suppressPointerPreview(pointerPreview)
+    hoveredLangId = null
+    hoveredDot = null
+  }
+
+  function onStagePointerMove(ev: PointerEvent) {
+    pointerPreview = recordPointerMove(pointerPreview, ev.clientX, ev.clientY)
+  }
+
+  function previewCurveHover(langId: string, ev?: MouseEvent) {
+    if (ev) pointerPreview = recordPointerMove(pointerPreview, ev.clientX, ev.clientY)
+    if (!acceptsPointerPreview(pointerPreview)) return
+    hoveredLangId = langId
+  }
+
+  function previewDotHover(langId: string, dotIdx: number, ev?: MouseEvent) {
+    if (ev) pointerPreview = recordPointerMove(pointerPreview, ev.clientX, ev.clientY)
+    if (!acceptsPointerPreview(pointerPreview)) return
+    hoveredLangId = langId
+    hoveredDot = { langId, dotIdx }
+  }
 
   // Per-domain lazy-loaded benchmark variants (splits ~2 MiB monolithic JSON into 6 chunks)
   const domainVariantCache = new Map<DomainId, Promise<BenchmarkVariantsPayload>>()
@@ -1459,13 +1489,6 @@
       if (!ev.ctrlKey && !ev.metaKey && atFullFit) {
         if (ev.deltaY >= 0 || window.scrollY > 24) return
       }
-      const wantsZoom =
-        ev.ctrlKey ||
-        ev.metaKey ||
-        !atFullFit ||
-        chartFocused ||
-        (ev.deltaY < 0 && window.scrollY <= 24)
-      if (!wantsZoom) return
       const pt = clientToSvg2d(ev.clientX, ev.clientY)
       if (!pt || pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
       ev.preventDefault()
@@ -1618,6 +1641,7 @@
   }
 
   function openDotInspector(lang: HvLangRow, dotIdx: number) {
+    lockSelectionToKeyboard()
     pinLanguage(lang.id, dotIdx)
     inspectedDot = { langId: lang.id, dotIdx }
     const needsFrontier =
@@ -2433,7 +2457,7 @@
     if (!list.length) return
     const curIdx = list.findIndex(l => l.id === pinnedLang?.id)
     const next = list[((curIdx < 0 ? 0 : curIdx) + delta + list.length) % list.length]!
-    hoveredDot = null
+    lockSelectionToKeyboard()
     pinLanguage(next.id)
     liveNotice = `${next.label} selected`
   }
@@ -2442,7 +2466,7 @@
     const curve = activeFocusCurve
     if (!curve || curve.pts.length <= 1) return
     const next = Math.max(0, Math.min(curve.pts.length - 1, activeDotIdx + delta))
-    hoveredDot = null
+    lockSelectionToKeyboard()
     selectedDotIdx = next
     const rawPt = curve.rawPts[next]
     if (focusLang && rawPt) {
@@ -2940,6 +2964,7 @@
           aria-describedby="plot-keys-hint"
           onfocus={() => (chartFocused = true)}
           onblur={() => (chartFocused = false)}
+          onpointermove={onStagePointerMove}
           onkeydown={onStageKeyDown}
         >
           <span id="plot-keys-hint" class="sr-only">
@@ -3038,7 +3063,7 @@
                   tabindex={-1}
                   aria-label={`Select ${c.lang.label} curve`}
                   {opacity}
-                  onmouseenter={() => { if (!c.exiting) hoveredLangId = c.lang.id }}
+                  onmouseenter={ev => { if (!c.exiting) previewCurveHover(c.lang.id, ev) }}
                   onmouseleave={() => { if (hoveredLangId === c.lang.id) hoveredLangId = null }}
                   onclick={() => { if (!c.exiting && !justDragged2d) pinLanguage(c.lang.id) }}
                   onkeydown={ev => { if (!c.exiting && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); pinLanguage(c.lang.id) } }}
@@ -3110,7 +3135,7 @@
                       style:fill={lblFill}
                       style:stroke-width={`${haloW}px`}
                       opacity={lblOpacity}
-                      onmouseenter={() => (hoveredLangId = lb.lang.id)}
+                      onmouseenter={ev => previewCurveHover(lb.lang.id, ev)}
                       onmouseleave={() => { if (hoveredLangId === lb.lang.id) hoveredLangId = null }}
                       onclick={ev => { ev.stopPropagation(); if (!justDragged2d) pinLanguage(lb.lang.id) }}
                     >
@@ -3135,7 +3160,7 @@
                       style:fill={lblFill}
                       style:stroke-width={`${haloW}px`}
                       opacity={lblOpacity}
-                      onmouseenter={() => (hoveredLangId = lb.lang.id)}
+                      onmouseenter={ev => previewCurveHover(lb.lang.id, ev)}
                       onmouseleave={() => { if (hoveredLangId === lb.lang.id) hoveredLangId = null }}
                       onclick={ev => { ev.stopPropagation(); if (!justDragged2d) pinLanguage(lb.lang.id) }}
                     >{lb.text}</text>
@@ -3183,11 +3208,8 @@
                           fill={c.lang.isIdeal ? 'var(--bg-elev)' : inkCol}
                           stroke={c.lang.isIdeal ? inkCol : dotHot || isPin ? 'var(--fg)' : 'var(--bg-elev)'}
                           stroke-width={c.lang.isIdeal ? 1.8 : dotHot ? 1.8 : isPin ? 1.4 : 1}
-                          onmouseenter={() => {
-                            if (!c.exiting) {
-                              hoveredLangId = c.lang.id
-                              hoveredDot = { langId: c.lang.id, dotIdx: pi }
-                            }
+                          onmouseenter={ev => {
+                            if (!c.exiting) previewDotHover(c.lang.id, pi, ev)
                           }}
                           onmouseleave={() => {
                             if (hoveredDot?.langId === c.lang.id && hoveredDot?.dotIdx === pi) hoveredDot = null
@@ -3221,11 +3243,8 @@
                           fill={inkCol}
                           stroke={dotHot ? 'var(--fg)' : isPin ? 'var(--fg)' : 'var(--bg-elev)'}
                           stroke-width={dotHot ? 1.8 : isPin ? 1.3 : 0.9}
-                          onmouseenter={() => {
-                            if (!c.exiting) {
-                              hoveredLangId = c.lang.id
-                              hoveredDot = { langId: c.lang.id, dotIdx: pi }
-                            }
+                          onmouseenter={ev => {
+                            if (!c.exiting) previewDotHover(c.lang.id, pi, ev)
                           }}
                           onmouseleave={() => {
                             if (hoveredDot?.langId === c.lang.id && hoveredDot?.dotIdx === pi) hoveredDot = null
@@ -3925,11 +3944,15 @@
     <DotInspectorModal
       state={dotInspectorState}
       onSelectDotIdx={idx => {
+        lockSelectionToKeyboard()
         selectedDotIdx = idx
         if (inspectedDot) inspectedDot = { ...inspectedDot, dotIdx: idx }
       }}
       onRetryLoad={ensureFrontierDetailsLoaded}
-      onClose={() => (inspectedDot = null)}
+      onClose={() => {
+        lockSelectionToKeyboard()
+        inspectedDot = null
+      }}
     />
   {/if}
 </section>

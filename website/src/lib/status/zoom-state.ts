@@ -96,3 +96,37 @@ export function computeSheetTransform(
     : `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${sx.toFixed(5)}, ${sy.toFixed(5)})`
   return { sx, sy, tx, ty, css }
 }
+
+export interface PointerPreviewState {
+  /// 'pointer' accepts hover previews; 'keyboard' ignores stationary hover until real pointer motion.
+  source: 'pointer' | 'keyboard'
+  lastPos: { x: number; y: number } | null
+  suppressedAt: { x: number; y: number } | null
+}
+
+export function createPointerPreviewState(): PointerPreviewState {
+  return { source: 'pointer', lastPos: null, suppressedAt: null }
+}
+
+/// Suppress pointer hover preview after keyboard navigation or modal dismissal so a browser's
+/// synthetic mouseenter over a stationary cursor cannot overwrite explicit keyboard/modal selection.
+export function suppressPointerPreview(state: PointerPreviewState): PointerPreviewState {
+  return { source: 'keyboard', lastPos: state.lastPos, suppressedAt: state.lastPos }
+}
+
+/// Record real pointer motion; restores pointer preview once the pointer moves >= 2 px away.
+export function recordPointerMove(state: PointerPreviewState, x: number, y: number): PointerPreviewState {
+  const pos = { x, y }
+  if (state.source === 'pointer') {
+    return { source: 'pointer', lastPos: pos, suppressedAt: null }
+  }
+  const anchor = state.suppressedAt
+  if (!anchor || Math.hypot(x - anchor.x, y - anchor.y) >= 2) {
+    return { source: 'pointer', lastPos: pos, suppressedAt: null }
+  }
+  return { source: 'keyboard', lastPos: pos, suppressedAt: anchor }
+}
+
+export function acceptsPointerPreview(state: PointerPreviewState): boolean {
+  return state.source === 'pointer'
+}

@@ -24,9 +24,13 @@ import {
 } from "../src/lib/status/axis-composer.ts"
 import {
   UNIT_ZOOM,
+  acceptsPointerPreview,
   computeSheetTransform,
+  createPointerPreviewState,
   isUnitZoom,
   panZoomWindow,
+  recordPointerMove,
+  suppressPointerPreview,
   toCommittedZoom,
   zoomFactorOf,
   zoomWindowAt,
@@ -1159,5 +1163,27 @@ describe("zoom-state live window math and sheet transform", () => {
     assert.ok(Math.abs((panned.y1 - panned.y0) - (start.y1 - start.y0)) < 1e-9)
     assert.ok(panned.x0 >= 0 && panned.x1 <= 1 && panned.y0 >= 0 && panned.y1 <= 1)
     assert.equal(computeSheetTransform(start, start, 1200, 560, true).css, "")
+  })
+
+  it("ignores stationary pointer hover after keyboard/modal selection until actual pointer motion", () => {
+    let ps = createPointerPreviewState()
+    assert.equal(acceptsPointerPreview(ps), true)
+
+    // 1. User hovers dot 1 at (500, 300)
+    ps = recordPointerMove(ps, 500, 300)
+    assert.equal(acceptsPointerPreview(ps), true)
+
+    // 2. User presses ArrowRight, Enter, then Escape with pointer stationary at (500, 300)
+    ps = suppressPointerPreview(ps)
+    assert.equal(acceptsPointerPreview(ps), false)
+    // Synthetic mouseenter / 0-px jitter under the stationary cursor must remain suppressed
+    ps = recordPointerMove(ps, 500, 300)
+    assert.equal(acceptsPointerPreview(ps), false)
+    ps = recordPointerMove(ps, 500.5, 300.5)
+    assert.equal(acceptsPointerPreview(ps), false)
+
+    // 3. Real pointer motion (>= 2 px) restores hover preview
+    ps = recordPointerMove(ps, 506, 302)
+    assert.equal(acceptsPointerPreview(ps), true)
   })
 })
