@@ -1325,6 +1325,15 @@ describe("zoom-state live window math and sheet transform", () => {
     const revEnd = evalCurveAnimTracks(revTracks, 1).find(c => c.id === "java")!
     assert.ok(Math.abs(revEnd.pts[0]!.y - 420) < 1e-6, "reversal frame 1 must settle at Cold")
 
+    // Removing a 7->5 merging curve mid-flight via filters must fade out the exact same
+    // interactive dots AND merging dots with 0.0 px jump.
+    const midJava = midFrame.find(c => c.id === "java")!
+    const exitTracks = buildCurveAnimTracks(midFrame, warm.filter(c => c.id !== "java"))
+    const exitJava0 = evalCurveAnimTracks(exitTracks, 0).find(c => c.id === "java")!
+    assert.equal(exitJava0.exiting, true)
+    assert.deepEqual(exitJava0.dotPts, midJava.dotPts, "exiting mid-merge curve must keep exact interactive dot positions")
+    assert.deepEqual(exitJava0.mergingPts, midJava.mergingPts, "exiting mid-merge curve must keep exact merging dot positions")
+
     // Zero displacement settles immediately
     const noopTracks = buildCurveAnimTracks(cold, cold)
     const noopDisp = maxTrackDisplacement(noopTracks)

@@ -2,11 +2,11 @@ name: Record donation ledger
 
 # Persists the donation stats/ledger (website/src/lib/dono-stats.json) back to
 # the repo, daily. The deploy workflow refreshes the same file at build time
-# for the LIVE site; this one makes the refresh durable: the committed file is
-# the incremental-scan baseline (without commits the scan window grows ~720
-# blocks/day until the sync deadline kills it) and gives the ledger an
-# auditable git history. Commits carry [skip ci] — the numbers are already
-# live via the build-time refresh, so no deploy loop.
+# for the LIVE site; this one makes the refresh durable so the committed file
+# stays within ~1,000 blocks (~1.4 days) of tip (and persists advancing partial
+# checkpoints if a long outage ever creates a backlog) with an auditable git
+# history. Commits carry [skip ci] — the numbers are already live via the
+# build-time refresh, so no deploy loop.
 
 on:
   schedule:
@@ -41,16 +41,22 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.SPONSORS_TOKEN || secrets.GITHUB_TOKEN }}
         # no fail-soft here: if the refresh fails, fail the job visibly and
         # commit nothing (the script itself already degrades per-source)
-        run: timeout 360 npm run dono-stats
+        run: timeout 300 npm run dono-stats
       - name: Commit the ledger when it changed meaningfully
         run: |
           F=website/src/lib/dono-stats.json
-          # meaningful = new donations, sponsor changes, or the scan baseline
-          # drifting a bucket (~a week of blocks); price/timestamp wiggle alone
-          # must not produce a daily commit
-          norm() { jq '{txs: .xmr.txs, gh: [.github.sponsorCount, .github.monthlyUsd], hbucket: ((.xmr.scannedToHeight // 0) / 5000 | floor)}' "$1"; }
+          # meaningful = advancing partial checkpoint (even within one bucket),
+          # new donations, sponsor changes, or the scan baseline crossing a
+          # 1,000-block (~1.4-day) bucket so Pages deploys stay near tip;
+          # price/timestamp wiggle alone must not produce a daily commit.
+          norm() { jq '{txs: .xmr.txs, gh: [.github.sponsorCount, .github.monthlyUsd], hbucket: ((.xmr.scannedToHeight // 0) / 1000 | floor)}' "$1"; }
           git show HEAD:$F > /tmp/ledger-old.json
-          if [ "$(norm /tmp/ledger-old.json)" = "$(norm $F)" ]; then
+          old_h=$(jq -r '.xmr.scannedToHeight // 0' /tmp/ledger-old.json)
+          new_h=$(jq -r '.xmr.scannedToHeight // 0' "$F")
+          new_partial=$(jq -r '.xmr.partial // false' "$F")
+          if [ "$new_partial" = "true" ] && [ "$new_h" -gt "$old_h" ]; then
+            echo "committing advancing partial checkpoint ($old_h -> $new_h)"
+          elif [ "$(norm /tmp/ledger-old.json)" = "$(norm "$F")" ]; then
             echo "ledger unchanged (ignoring price/timestamp wiggle)"
             exit 0
           fi

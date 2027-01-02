@@ -1,8 +1,8 @@
 {
-  "updatedAt": "2026-11-27T15:35:39.879Z",
+  "updatedAt": "2027-01-02T09:34:51.119Z",
   "xmr": {
     "ok": true,
-    "scannedToHeight": 3815641,
+    "scannedToHeight": 3841338,
     "txs": [
       {
         "hash": "da6e8b71d41345b8c476a7c98e024e6ea685adef76294d8b2010634626c9a136",
@@ -11,25 +11,25 @@
         "height": 3715387
       }
     ],
-    "note": "scanned to 3815641 via xmr-node.cakewallet.com:18081"
+    "note": "scanned to 3841338 via node.sethforprivacy.com"
   },
   "github": {
     "ok": true,
     "sponsorCount": 0,
     "monthlyUsd": 0,
     "lifetimeUsdEstimate": 0,
-    "lastAccrualAt": "2026-11-27T15:35:39.879Z",
+    "lastAccrualAt": "2027-01-02T09:34:51.119Z",
     "note": "recurring pledges; lifetime is an accrued estimate"
   },
-  "xmrUsd": 416.06,
+  "xmrUsd": 384.69,
   "repo": {
-    "commits": 1563,
+    "commits": 2391,
     "firstCommitAt": "2021-11-25T11:46:18-05:00"
   },
   "totals": {
     "last30Usd": 0,
-    "lifetimeUsd": 5.14,
+    "lifetimeUsd": 4.75,
     "perCommitUsd": 0,
-    "avgMonthlyUsd": 0.09
+    "avgMonthlyUsd": 0.08
   }
 }

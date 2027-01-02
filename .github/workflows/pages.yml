@@ -74,9 +74,11 @@ jobs:
         working-directory: website
         env:
           GITHUB_TOKEN: ${{ secrets.SPONSORS_TOKEN || secrets.GITHUB_TOKEN }}
-        # bounded: a hung chain sync must never wedge a deploy (the script also
-        # deadlines each node internally; this is the outer belt)
-        run: timeout 360 npm run dono-stats || echo "stats refresh failed/timed out; committed snapshot stands"
+          XMR_SYNC_TIMEOUT_MS: 25000
+        # bounded: a hung chain sync must never stall a website deploy for minutes, while
+        # still leaving room for one hung node (15s create + 10s height + 25s sync + 25s
+        # grace + 5s shutdown = 80s) plus a healthy fallback node (~5-25s) inside 120s.
+        run: timeout 120 npm run dono-stats || echo "stats refresh failed/timed out; committed snapshot stands"
       # Cross-compiler benchmark suite snapshot from the orphan bench-data branch.
       # Fails SOFT: delegates validation + non-downgrade coverage checks to tested aggregate.py --check-upgrade.
       - name: Refresh cross-compiler benchmark suite snapshot
