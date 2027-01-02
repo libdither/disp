@@ -936,3 +936,17 @@ let bc_open_bad_wait := front_run_local(fs_set(front_start_source(cfg,
 	append("guard(g_forged) f := bad
 open ", import_dep)).snd, 0, bc_env))
 test finish(supply_dep(bc_open_bad_wait, bc_overlay.snd)).fst = "Err"
+
+// Dotted `impl` lookup on a module alias (`M.Ops.f`) resolves inside `M`, not ambient `Ops.f`, and forwards its Cert.
+let impl_dep_env := append([("F", unit_fn), ("pi_pf", pi_pf)], local_env(ROW_BASE))
+let impl_dep := finish(front_run_local(fs_set(front_start_source(cfg, "impl Ops {
+	f : F := {x} => x by pi_pf
+}").snd, 0, impl_dep_env)))
+test impl_dep.fst = "Done"
+let impl_use_wait := front_run_local(fs_set(front_start_source(cfg,
+	append("impl Ops { f := {_} => t }
+let M := ", append(import_dep, "
+answer : F := M.Ops.f"))).snd, 0, append([("F", unit_fn)], local_env(ROW_BASE))))
+let impl_use_ok := finish(supply_dep(impl_use_wait, impl_dep.snd))
+test impl_use_ok.fst = "Done"
+test st_lookup(art_exports(impl_use_ok.snd), "answer") = t(x_id)

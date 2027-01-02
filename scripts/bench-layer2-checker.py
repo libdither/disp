@@ -602,7 +602,7 @@ def main() -> int:
             base_cache.mkdir()
             base_env["DISP_MOD_CACHE_DIR"] = str(base_cache)
 
-        default_cand_sym = "F_trie_min" if args.target == "flat" else "F_trie_prod"
+        default_cand_sym = "F_trie_flat" if args.target == "flat" else "F_trie_prod"
         eff_cand_expr = cand_expr if cand_expr is not None else f"Trie.{default_cand_sym}"
         eff_base_expr = target_base_expr
 
@@ -697,18 +697,18 @@ def main() -> int:
                 ]
             else:
                 specs = [
-                    ("small_real", "FlatK.check_cert", "Trie.F_trie_min"),
+                    ("small_real", "FlatK.check_cert", "Trie.F_trie_flat"),
                     ("small_real_prod", "K.check_cert", "Trie.F_trie_prod"),
-                    ("scale_4", "FlatK.check_cert", "Trie.F_trie_min"),
-                    ("scale_8", "FlatK.check_cert", "Trie.F_trie_min"),
-                    ("scale_16", "FlatK.check_cert", "Trie.F_trie_min"),
-                    ("scale_64", "FlatK.check_cert", "Trie.F_trie_min"),
-                    ("scale_128", "FlatK.check_cert", "Trie.F_trie_min"),
-                    ("scale_256", "FlatK.check_cert", "Trie.F_trie_min"),
-                    ("scale_256", "K.check_cert", "Trie.F_trie_min"),
-                    ("scale_256", "FlatK.check_cert", "Trie.F_trie_min_d3"),
-                    ("scale_256", "FlatK.check_cert", "Trie.F_trie_min_h5"),
-                    ("unseen_shift", "FlatK.check_cert", "Trie.F_trie_min"),
+                    ("scale_4", "FlatK.check_cert", "Trie.F_trie_flat"),
+                    ("scale_8", "FlatK.check_cert", "Trie.F_trie_flat"),
+                    ("scale_16", "FlatK.check_cert", "Trie.F_trie_flat"),
+                    ("scale_64", "FlatK.check_cert", "Trie.F_trie_flat"),
+                    ("scale_128", "FlatK.check_cert", "Trie.F_trie_flat"),
+                    ("scale_256", "FlatK.check_cert", "Trie.F_trie_flat"),
+                    ("scale_256", "K.check_cert", "Trie.F_trie_flat"),
+                    ("scale_256", "FlatK.check_cert", "Trie.F_trie_flat_d3"),
+                    ("scale_256", "FlatK.check_cert", "Trie.F_trie_flat_h5"),
+                    ("unseen_shift", "FlatK.check_cert", "Trie.F_trie_flat"),
                 ]
             for wl, base_e, cand_e in specs:
                 suites.append(

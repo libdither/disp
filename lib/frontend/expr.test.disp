@@ -26,7 +26,10 @@ let base_env := mk_elab_env(
 		("cons", cons),
 		("nil", nil)
 	],
-	[("M", [("val", 42)])],
+	[
+		("M", [("val", 42), ("Ops.read", 77), ("Rec", 10), ("Rec.new", 88)]),
+		("Outer", [("Inner", 99)])
+	],
 	true
 )
 
@@ -72,6 +75,32 @@ test r_mod_deps.head.fst = "ReadField"
 
 let ok_val := {r} => { let (_tag, val, _deps) := r; val }
 let ok_deps := {r} => { let (_tag, _val, deps) := r; deps }
+
+// Dotted `impl` method lookup on a module alias (`M.Ops.read`, `M.Rec.new`, and nested `Outer.Inner.Ops.read`)
+let r_impl := elab_expr_to_tree(base_env, ("Field", ("Field", ("Var", "M"), "Ops"), "read"))
+test r_impl.fst = "Ok"
+test ok_val(r_impl) = 77
+test ok_deps(r_impl).head = dep_read_field("M", "Ops.read", 77)
+let r_impl_rec := elab_expr_to_tree(base_env, ("Field", ("Field", ("Var", "M"), "Rec"), "new"))
+test r_impl_rec.fst = "Ok"
+test ok_val(r_impl_rec) = 88
+test ok_deps(r_impl_rec).head = dep_read_field("M", "Rec.new", 88)
+let nested_records := [
+	(("Outer", 100), ([("Inner", 99)], t(([], [(("Inner", 99), ([("Ops.read", 55)], []))]))))
+]
+let nested_env := env_with_records(
+	mk_elab_env([("Outer", 100), ("Ops.read", 999)], [("Outer", [("Inner", 99)])], true),
+	nested_records
+)
+let r_nested_impl := elab_expr_to_tree(nested_env, ("Field", ("Field", ("Field", ("Var", "Outer"), "Inner"), "Ops"), "read"))
+test r_nested_impl.fst = "Ok"
+test ok_val(r_nested_impl) = 55
+let r_impl_amb := elab_expr_to_tree(
+	mk_elab_env([("Ops.read", 999)], [("M", [("Ops.read", 77)])], true),
+	("Field", ("Field", ("Var", "M"), "Ops"), "read")
+)
+test r_impl_amb.fst = "Ok"
+test ok_val(r_impl_amb) = 77
 
 let records := use raw "../surface_core.disp"
 let record_env := mk_elab_env([("field", records.field)], [], false)

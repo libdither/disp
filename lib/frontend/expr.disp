@@ -126,9 +126,13 @@ raw let rec static_field := {env, bound, recv, fld} => {
 	} else if (recv.fst == "Field") {
 		let (r_base, r_fld) := recv.snd
 		let parent := static_field(env, bound, ty_strip(r_base), r_fld)
-		if (parent.fst == "ReadField") { project_read(scope, t(parent), fld) }
-		else if (parent.fst == "ReadBind") { let (pnm, _pv) := parent.snd; project_read(scope, pnm, fld) }
-		else { t }
+		let hit :=
+			if (parent.fst == "ReadField") { project_read(scope, t(parent), fld) }
+			else if (parent.fst == "ReadBind") { let (pnm, _pv) := parent.snd; project_read(scope, pnm, fld) }
+			else { t }
+		if (is_fork(hit)) { hit }
+		else if (r_fld == "fst" || r_fld == "snd") { t }
+		else { static_field(env, bound, ty_strip(r_base), fld_qualified(r_fld, fld)) }
 	} else { t }
 }
 
