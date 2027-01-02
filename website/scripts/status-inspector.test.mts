@@ -14,6 +14,7 @@ import rawD4 from "../src/lib/status/variants/d4.json" with { type: "json" }
 import rawD6 from "../src/lib/status/variants/d6.json" with { type: "json" }
 import {
   AXIS_PRESETS,
+  applyZoomWindow,
   evalAxisSet,
   PERF_Y_SET,
   readLangMetric,
@@ -21,6 +22,21 @@ import {
   selectMemoryKey,
   selectSpeedKey,
 } from "../src/lib/status/axis-composer.ts"
+import {
+  UNIT_ZOOM,
+  acceptsPointerPreview,
+  computeSheetTransform,
+  createPointerPreviewState,
+  isUnitZoom,
+  panZoomWindow,
+  recordPointerMove,
+  resolveActiveDotIdx,
+  stepPlotSelectionDot,
+  suppressPointerPreview,
+  toCommittedZoom,
+  zoomFactorOf,
+  zoomWindowAt,
+} from "../src/lib/status/zoom-state.ts"
 import { resolveSafeRepoFile } from "../src/lib/status/bench-sources.server.ts"
 import { highlightCode, tokenizeCode } from "../src/lib/status/code-highlight.ts"
 import { checkStatusOutputs } from "./build-lang-benchmarks.mts"
@@ -32,7 +48,12 @@ import type {
   HvLangRow,
   StatusSummaryPayload,
 } from "../src/lib/status/benchmarks.ts"
-import { computeCurvedPlotLayout } from "../src/lib/status/curved-labels.ts"
+import {
+  LANG_YEAR,
+  computeCurvedPlotLayout,
+  computeLanguageDeemphasis,
+  computeLocalClutter,
+} from "../src/lib/status/curved-labels.ts"
 import {
   buildFrontierInspectorState,
   buildSingleBenchmarkInspectorState,
@@ -1012,5 +1033,173 @@ describe("build-lang-benchmarks --check output comparator", () => {
     } finally {
       rmSync(tmp, { recursive: true, force: true })
     }
+  })
+})
+
+describe("variable language de-emphasis and fullscreen curved layout", () => {
+  const fullBounds = { xMin: 58, xMax: 1320, yMin: 22, yMax: 600 }
+  const fullCurves = summary.languages
+    .filter((l: HvLangRow) => !l.isIdeal && l.d1?.frontierPS?.length)
+    .map((l: HvLangRow) => {
+      const rawPts = l.d1!.frontierPS!
+      const pts = rawPts.map(([x, y]) => ({
+        x: fullBounds.xMin + ((Math.log10(x) - Math.log10(450)) / (Math.log10(3000) - Math.log10(450))) * (fullBounds.xMax - fullBounds.xMin),
+        y: fullBounds.yMax - ((y - 20) / 70) * (fullBounds.yMax - fullBounds.yMin),
+      }))
+      return { lang: l, pts, rawPts, score: l.execHv ?? 50 }
+    })
+
+  it("places all measured labels with zero collisions on a fullscreen 1360x640 canvas and honors includeScore", () => {
+    const withScores = computeCurvedPlotLayout({
+      curves: fullCurves,
+      bounds: fullBounds,
+      phone: false,
+      xBetterHigh: false,
+      yBetterHigh: true,
+      zoomFactor: 1,
+      showIdeal: false,
+      includeScore: true,
+    })
+    assert.equal(withScores.labels.length, fullCurves.length)
+    assert.equal(withScores.labels.filter(l => /\(\d+\)$/.test(l.text)).length, fullCurves.length)
+    assert.equal(withScores.labels.filter(l => l.collided).length, 0)
+    const sizes = withScores.labels.map(l => l.fontSize).sort((a, b) => a - b)
+    const medianFs = sizes[Math.floor(sizes.length / 2)]!
+    assert.ok(sizes[0]! >= 6.5, `min fullscreen label font too small: ${sizes[0]}`)
+    assert.ok(medianFs >= 8.5, `median fullscreen label font too small: ${medianFs}`)
+
+    const namesOnly = computeCurvedPlotLayout({
+      curves: fullCurves,
+      bounds: fullBounds,
+      phone: false,
+      xBetterHigh: false,
+      yBetterHigh: true,
+      zoomFactor: 1,
+      showIdeal: false,
+      includeScore: false,
+    })
+    assert.equal(namesOnly.labels.length, fullCurves.length)
+    assert.equal(namesOnly.labels.filter(l => /\(\d+\)$/.test(l.text)).length, 0)
+    assert.equal(namesOnly.labels.filter(l => l.collided).length, 0)
+  })
+
+  it("greys out languages variably by unimportance, local clutter, and age, and lifts greying on zoom", () => {
+    const disp = langById.get("disp-today")!
+    const rust = langById.get("rust")!
+    const zig = langById.get("zig")!
+    const fortran = langById.get("fortran")!
+    const ada = langById.get("ada")!
+    assert.ok(disp && rust && zig && fortran && ada)
+    assert.ok(LANG_YEAR[fortran.id]! < 1970 && LANG_YEAR[zig.id]! >= 2015)
+
+    // Disp is never greyed out
+    const dispFade = computeLanguageDeemphasis({ lang: disp, frontLayer: 3, clutter: 1, zoomFactor: 1 })
+    assert.equal(dispFade.greyMix, 0)
+
+    // Older, less mainstream languages grey out more than modern mainstream ones at equal layer & clutter
+    const rustFade = computeLanguageDeemphasis({ lang: rust, frontLayer: 1, clutter: 0.5, zoomFactor: 1 })
+    const zigFade = computeLanguageDeemphasis({ lang: zig, frontLayer: 1, clutter: 0.5, zoomFactor: 1 })
+    const fortranFade = computeLanguageDeemphasis({ lang: fortran, frontLayer: 1, clutter: 0.5, zoomFactor: 1 })
+    const adaFade = computeLanguageDeemphasis({ lang: ada, frontLayer: 1, clutter: 0.5, zoomFactor: 1 })
+    assert.ok(fortranFade.greyMix > zigFade.greyMix, `Fortran (${fortranFade.greyMix}) should grey out more than Zig (${zigFade.greyMix})`)
+    assert.ok(adaFade.greyMix > rustFade.greyMix, `Ada (${adaFade.greyMix}) should grey out more than Rust (${rustFade.greyMix})`)
+    assert.ok(fortranFade.ageFactor > zigFade.ageFactor)
+
+    // Higher local clutter increases greying; Pareto front 0 reduces greying; zooming in lifts greying
+    const sparse = computeLanguageDeemphasis({ lang: ada, frontLayer: 2, clutter: 0.05, zoomFactor: 1 })
+    const crowded = computeLanguageDeemphasis({ lang: ada, frontLayer: 2, clutter: 0.95, zoomFactor: 1 })
+    const front = computeLanguageDeemphasis({ lang: ada, frontLayer: 0, clutter: 0.95, zoomFactor: 1 })
+    const zoomed = computeLanguageDeemphasis({ lang: ada, frontLayer: 2, clutter: 0.95, zoomFactor: 4 })
+    assert.ok(crowded.greyMix > sparse.greyMix, "crowded regions should grey out more than sparse regions")
+    assert.ok(front.greyMix < crowded.greyMix, "Pareto front languages should stay brighter than dominated layers")
+    assert.ok(zoomed.greyMix < crowded.greyMix, "zooming in should lift greying to reveal crowded detail")
+
+    // Local clutter detects the dense cluster vs isolated points
+    const clutter = computeLocalClutter(fullCurves, fullBounds)
+    assert.equal(clutter.size, fullCurves.length)
+    const vals = [...clutter.values()]
+    assert.ok(Math.max(...vals) > 0.7 && Math.min(...vals) < 0.35, "clutter should span from isolated to crowded regions")
+  })
+})
+
+describe("zoom-state live window math and sheet transform", () => {
+  it("zooms out continuously past 1x without looping back to the committed window", () => {
+    // Simulate a committed zoomed window (e.g. 2.6x) followed by 14 continuous zoom-out wheel steps
+    let committed = zoomWindowAt(UNIT_ZOOM, 1 / 2.6, 0.45, 0.72)
+    assert.ok(!isUnitZoom(committed))
+    let live = committed
+    let prevFactor = zoomFactorOf(live)
+    for (let i = 0; i < 14; i++) {
+      live = zoomWindowAt(live, 1.25, 0.45, 0.72)
+      const f = zoomFactorOf(live)
+      assert.ok(f <= prevFactor + 1e-9, `zoom-out step ${i} jumped back up: ${prevFactor} -> ${f}`)
+      prevFactor = f
+    }
+    assert.ok(isUnitZoom(live), "continuous zoom-out must settle cleanly at UNIT_ZOOM")
+    assert.equal(zoomFactorOf(live), 1)
+    assert.equal(toCommittedZoom(live), null)
+
+    // Live affine transform returning from committed 2.6x back to UNIT_ZOOM must map points to exact 1x coords
+    const innerW = 1267
+    const innerH = 556
+    const xBase: [number, number] = [450, 3100]
+    const yBase: [number, number] = [20, 92]
+    const [bx0, bx1] = applyZoomWindow(xBase[0], xBase[1], "log", committed.x0, committed.x1)
+    const [by0, by1] = applyZoomWindow(yBase[0], yBase[1], "linear", committed.y0, committed.y1)
+    const sampleX = 1167
+    const sampleY = 82.1
+    const basePxX = ((Math.log10(sampleX) - Math.log10(bx0)) / (Math.log10(bx1) - Math.log10(bx0))) * innerW
+    const basePxY = (1 - (sampleY - by0) / (by1 - by0)) * innerH
+    const fitPxX = ((Math.log10(sampleX) - Math.log10(xBase[0])) / (Math.log10(xBase[1]) - Math.log10(xBase[0]))) * innerW
+    const fitPxY = (1 - (sampleY - yBase[0]) / (yBase[1] - yBase[0])) * innerH
+
+    const tf = computeSheetTransform(committed, live, innerW, innerH, true)
+    assert.ok(Math.abs(tf.tx + tf.sx * basePxX - fitPxX) < 0.01, "live return-to-fit X mismatch")
+    assert.ok(Math.abs(tf.ty + tf.sy * basePxY - fitPxY) < 0.01, "live return-to-fit Y mismatch")
+  })
+
+  it("clamps pan windows to [0, 1] without distorting span and produces identity at matching windows", () => {
+    const start = zoomWindowAt(UNIT_ZOOM, 0.25, 0.5, 0.5)
+    const panned = panZoomWindow(start, 10, -10, true)
+    assert.ok(Math.abs((panned.x1 - panned.x0) - (start.x1 - start.x0)) < 1e-9)
+    assert.ok(Math.abs((panned.y1 - panned.y0) - (start.y1 - start.y0)) < 1e-9)
+    assert.ok(panned.x0 >= 0 && panned.x1 <= 1 && panned.y0 >= 0 && panned.y1 <= 1)
+    assert.equal(computeSheetTransform(start, start, 1200, 560, true).css, "")
+  })
+
+  it("ignores stationary pointer hover after keyboard/modal selection until actual pointer motion", () => {
+    let ps = createPointerPreviewState()
+    assert.equal(acceptsPointerPreview(ps), true)
+
+    // 1. User hovers dot 1 at (500, 300)
+    ps = recordPointerMove(ps, 500, 300)
+    assert.equal(acceptsPointerPreview(ps), true)
+
+    // 2. User presses ArrowRight, Enter, then Escape with pointer stationary at (500, 300)
+    ps = suppressPointerPreview(ps)
+    assert.equal(acceptsPointerPreview(ps), false)
+    // Synthetic mouseenter / 0-px jitter under the stationary cursor must remain suppressed
+    ps = recordPointerMove(ps, 500, 300)
+    assert.equal(acceptsPointerPreview(ps), false)
+    ps = recordPointerMove(ps, 500.5, 300.5)
+    assert.equal(acceptsPointerPreview(ps), false)
+
+    // 3. Real pointer motion (>= 2 px) restores hover preview
+    ps = recordPointerMove(ps, 506, 302)
+    assert.equal(acceptsPointerPreview(ps), true)
+  })
+
+  it("commits hovered language and dot index atomically on keyboard step and never bleeds dot index across languages", () => {
+    const pinnedRust = { langId: "rust", dotIdx: 1 }
+    // Hovering Python's curve (without a specific dot) must NOT inherit Rust's dotIdx=1
+    assert.equal(resolveActiveDotIdx("python", 4, pinnedRust, { langId: "python", dotIdx: null }), 3)
+    // Hovering Python dot 0 resolves to 0
+    const curPythonDot = resolveActiveDotIdx("python", 4, pinnedRust, { langId: "python", dotIdx: 0 })
+    assert.equal(curPythonDot, 0)
+    // Pressing ArrowRight while hovering Python dot 0 commits Python dot 1 atomically
+    const stepped = stepPlotSelectionDot("python", 4, curPythonDot, 1)
+    assert.deepEqual(stepped, { langId: "python", dotIdx: 1 })
+    // After transient hover clears, the committed selection stays on Python dot 1 (never reverts to Rust)
+    assert.equal(resolveActiveDotIdx(stepped!.langId, 4, stepped!, null), 1)
   })
 })
