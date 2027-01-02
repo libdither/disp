@@ -4170,6 +4170,149 @@ impl Default for Stage0Compiler {
     }
 }
 
+/// Parse `entry` and every module it transitively references via `use`, returning the file count.
+pub(crate) fn parse_file_graph(entry: &Path) -> Result<usize, String> {
+    fn visit_expr(base: &Path, e: &Expr, out: &mut Vec<PathBuf>) {
+        match e {
+            Expr::Use { path, fills, .. } => {
+                out.push(base.join(path));
+                if let Some(fs) = fills {
+                    for (_, v) in fs {
+                        visit_expr(base, v, out);
+                    }
+                }
+            }
+            Expr::App(a, b) | Expr::Pipe(a, b) | Expr::Ann(a, b) | Expr::Arrow(a, b)
+            | Expr::BinOp(_, a, b) | Expr::TryBind(_, a, b) | Expr::Let(_, a, b)
+            | Expr::LetPair(_, _, a, b) | Expr::LetTup(_, a, b) => {
+                visit_expr(base, a, out);
+                visit_expr(base, b, out);
+            }
+            Expr::Lam(_, b) | Expr::Rec(_, b) | Expr::Field(b, _) | Expr::Try(b)
+            | Expr::IncDec(_, _, b) | Expr::ImplicitBinder(_, b) => {
+                visit_expr(base, b, out);
+            }
+            Expr::ArrowDef { opt_ty, val, .. } => {
+                if let Some(t) = opt_ty {
+                    visit_expr(base, t, out);
+                }
+                visit_expr(base, val, out);
+            }
+            Expr::If(c, t, e) | Expr::TryIf(c, t, e) | Expr::IfLet(_, c, t, e) => {
+                visit_expr(base, c, out);
+                visit_expr(base, t, out);
+                visit_expr(base, e, out);
+            }
+            Expr::Match(s, arms) => {
+                visit_expr(base, s, out);
+                for (_, b) in arms {
+                    visit_expr(base, b, out);
+                }
+            }
+            Expr::List(es) | Expr::Tuple(es) => {
+                for x in es {
+                    visit_expr(base, x, out);
+                }
+            }
+            Expr::ListSpread(es, tl) => {
+                for x in es {
+                    visit_expr(base, x, out);
+                }
+                visit_expr(base, tl, out);
+            }
+            Expr::Record(fs) => {
+                for (_, v) in fs {
+                    visit_expr(base, v, out);
+                }
+            }
+            Expr::RecordUpdate(b, fs) => {
+                visit_expr(base, b, out);
+                for (_, v) in fs {
+                    visit_expr(base, v, out);
+                }
+            }
+            Expr::RecType(fs) => {
+                for f in fs {
+                    if let Some(t) = &f.ty {
+                        visit_expr(base, t, out);
+                    }
+                    if let Some(d) = &f.default {
+                        visit_expr(base, d, out);
+                    }
+                }
+            }
+            Expr::SumType(vs) => {
+                for (_, ts) in vs {
+                    for t in ts {
+                        visit_expr(base, t, out);
+                    }
+                }
+            }
+            Expr::Pi { dom, cod, .. } => {
+                visit_expr(base, dom, out);
+                visit_expr(base, cod, out);
+            }
+            Expr::Lit(_) | Expr::Leaf | Expr::Num(_) | Expr::Str(_) | Expr::TagLit { .. }
+            | Expr::Var(_) | Expr::Sugar(_) => {}
+        }
+    }
+    fn visit_item(base: &Path, it: &Item, out: &mut Vec<PathBuf>) {
+        match it {
+            Item::Open(e) | Item::Export(e) => visit_expr(base, e, out),
+            Item::RawBlock(its) | Item::ItemGroup(its) | Item::MutualBlock(its)
+            | Item::ImplBlock(_, its) => {
+                for x in its {
+                    visit_item(base, x, out);
+                }
+            }
+            Item::Let { opt_ty, val, .. } | Item::Def { opt_ty, val, .. } => {
+                if let Some(t) = opt_ty {
+                    visit_expr(base, t, out);
+                }
+                visit_expr(base, val, out);
+            }
+            Item::GuardDef { guard, opt_ty, val, .. } => {
+                visit_expr(base, guard, out);
+                if let Some(t) = opt_ty {
+                    visit_expr(base, t, out);
+                }
+                visit_expr(base, val, out);
+            }
+            Item::Given { opt_ty, opt_df, .. } => {
+                if let Some(t) = opt_ty {
+                    visit_expr(base, t, out);
+                }
+                if let Some(d) = opt_df {
+                    visit_expr(base, d, out);
+                }
+            }
+            Item::Test(a, b) => {
+                visit_expr(base, a, out);
+                visit_expr(base, b, out);
+            }
+            Item::RecordDecl { .. } | Item::DataDecl { .. } => {}
+        }
+    }
+    let mut seen = FxHashSet::default();
+    let mut queue = vec![entry.to_path_buf()];
+    while let Some(p) = queue.pop() {
+        let canon = std::fs::canonicalize(&p).unwrap_or(p);
+        if !seen.insert(canon.clone()) {
+            continue;
+        }
+        let src = std::fs::read_to_string(&canon)
+            .map_err(|e| format!("stage0: cannot read {}: {e}", canon.display()))?;
+        let toks = tokenize(&src).map_err(|e| format!("{}: {e}", canon.display()))?;
+        let mut parser = Parser::new(&toks);
+        let raw_items = parser.parse_items().map_err(|e| format!("{}: {e}", canon.display()))?;
+        let base = canon.parent().unwrap_or_else(|| Path::new("."));
+        for it in &raw_items {
+            visit_item(base, it, &mut queue);
+        }
+    }
+    Ok(seen.len())
+}
+
 impl Stage0Compiler {
     pub(crate) fn compile_file(
         &mut self,

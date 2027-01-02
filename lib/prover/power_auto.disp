@@ -12,7 +12,7 @@ raw open use raw "../../core/primitives.disp"
 raw open use raw "../../core/eff.disp"
 raw open use raw "../../core/sym_machine.disp"
 raw open use raw "../../core/kernel.disp"
-raw open use "../../core/power_kernels.disp"
+raw open use raw "../../core/power_kernels.disp"
 raw open use raw "auto.disp"
 
 // ---- 1. Monotone Tier Indices (0..10) & Stack Dispatch ----

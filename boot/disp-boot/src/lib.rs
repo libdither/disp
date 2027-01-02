@@ -1222,7 +1222,7 @@ mod tests {
         let lock_txt = std::fs::read_to_string(repo_root().join("core/power_kernels.lock.json")).unwrap();
         let mut a = arena::Arena::new();
         let mut compiler = stage0::Stage0Compiler::default();
-        let m = compiler.compile_file(&mut a, &ext_p, false, Vec::new()).unwrap();
+        let m = compiler.compile_file(&mut a, &ext_p, true, Vec::new()).unwrap();
         let root_h = sha256::merkle_hash_tree(&mut a, m.get_export("check_power_cert").unwrap());
         assert_eq!(
             root_h,
@@ -1241,6 +1241,12 @@ mod tests {
                 "power_kernels.lock.json missing hash for {name}: live={h}"
             );
         }
+    }
+
+    #[test]
+    fn stage0_parses_cli_import_graph() {
+        let count = stage0::parse_file_graph(&repo_root().join("lib/frontend/cli.disp")).unwrap();
+        assert!(count >= 40, "expected >= 40 compiler files parsed, got {count}");
     }
 
     #[test]

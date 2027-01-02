@@ -9,7 +9,7 @@ open use raw "../../core/primitives.disp"
 open use raw "../../core/eff.disp"
 open use raw "../../core/sym_machine.disp"
 open use raw "../../core/kernel.disp"
-open use "../../core/power_kernels.disp"
+open use raw "../../core/power_kernels.disp"
 open use raw "power_auto.disp"
 
 let F := 1024

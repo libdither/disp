@@ -1,4 +1,4 @@
-// Dual raw/checked verification of `core/sym_machine.disp` and `core/kernel.disp`.
+// Dual raw/checked verification of `core/sym_machine.disp`, `core/kernel.disp`, and `core/power_kernels.disp`.
 // Raw bootstrap imports erase `:=>` annotations with zero circularity or hash change;
 // checked imports verify the same definitions under the pinned kernel and confirm
 // both views evaluate to identical combinator trees.
@@ -6,9 +6,11 @@ open use raw "primitives.disp"
 open use raw "store_buckets.disp"
 open use raw "sym_machine.disp"
 open use raw "kernel.disp"
+open use raw "power_kernels.disp"
 
 let CheckedSM := use "sym_machine.disp"
 let CheckedK := use "kernel.disp"
+let CheckedP := use "power_kernels.disp"
 
 test CheckedSM.empty_env = empty_env
 test CheckedSM.resolve_head = resolve_head
@@ -32,3 +34,12 @@ test CheckedK.eff_engine = eff_engine
 test CheckedK.cert_walk_th = cert_walk_th
 test CheckedK.core_theory = core_theory
 test CheckedK.check_cert = check_cert
+
+test CheckedP.ext_ty = ext_ty
+test CheckedP.SuperUniv = SuperUniv
+test CheckedP.ext_rank = ext_rank
+test CheckedP.ext_abs_var = ext_abs_var
+test CheckedP.dispatch_tier = dispatch_tier
+test CheckedP.H_VOPENKA = H_VOPENKA
+test CheckedP.power_theory = power_theory
+test CheckedP.check_power_cert = check_power_cert
