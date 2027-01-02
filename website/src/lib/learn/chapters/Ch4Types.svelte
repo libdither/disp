@@ -70,15 +70,15 @@
       <code>true</code> directly.
     </li>
     <li>
-      <strong>Five sealed type formers:</strong> <code>Eq</code>, <code>Sigma</code>,
-      <code>Pi</code>, <code>Universe</code>, and <code>W</code> are built with <code>seal</code>
-      so they are pairwise disjoint from user predicates. <code>Pi</code>, <code>Universe</code>,
-      and <code>W</code> emit three floor effects (<code>TyOp.Forall</code>, <code>TyOp.InUniv</code>,
-      <code>TyOp.InW</code>). For example, <code>(Nat -&gt; Nat)(succ)</code> produces
-      a <code>TyOp.Forall</code> request to check every natural input.
-      <code>accepts(Nat -&gt; Nat, succ)</code> searches for a proof and returns
-      <code>true</code> when the kernel verifies it. A <code>false</code> result can also
-      mean the search reached its depth or step limit.
+      <strong>Core type formers:</strong> <code>Eq(a, b)</code> checks structural equality with
+      leaf witness <code>qed</code>; <code>Sigma</code> is sealed with <code>seal</code> and
+      sequences pair checks through <code>and_then</code>; and <code>Pi</code>,
+      <code>Universe</code>, and <code>W</code> emit three floor effect requests
+      (<code>TyOp.Forall</code>, <code>TyOp.InUniv</code>, <code>TyOp.InW</code>). For example,
+      <code>(Nat -&gt; Nat)(succ)</code> produces a <code>TyOp.Forall</code> request to check every
+      natural input. <code>accepts(Nat -&gt; Nat, succ)</code> searches for a proof and returns
+      <code>true</code> when the kernel verifies it. A <code>false</code> result can also mean the
+      search reached its depth or step limit.
     </li>
   </ul>
   <Deep title="How the verified core stays sound (and how it is proved)">
@@ -216,16 +216,17 @@
   </p>
   <p>
     <strong>Opacity barriers &amp; erased polymorphism.</strong> When the kernel checks an explicit
-    polymorphic parameter <code>&#123;A : Type&#125; -&gt; ...</code>, it installs
-    <code>LUniv</code> / <code>LAbs</code> barriers that refuse triage, application, and shape
-    inspection on values of type <code>A</code>. Polymorphic code can pass <code>x</code> along, put
-    it in a pair, or hand it to a callback — never crack it open. To omit type arguments at runtime
-    <em>without</em> giving up parametricity, use Curry-style erased polymorphism
+    polymorphic parameter <code>&#123;A : Type&#125; -&gt; ...</code>, it records abstract
+    <code>LUniv</code> / <code>LTyped</code> facts without any shape-splitting rule on values of
+    type <code>A</code>, so triage, application, and shape inspection on <code>x : A</code> get
+    stuck and fail. Polymorphic code can pass <code>x</code> along, put it in a pair, or hand it to
+    a callback — never crack it open. To omit type arguments at runtime <em>without</em> giving up
+    parametricity, use Curry-style erased polymorphism
     <code>ErasedForall(&#123;A&#125; =&gt; A -&gt; A)</code> (or <code>ErasedForall_1</code> for
-    <code>Type_1</code>): the kernel still enforces opacity barriers via <code>LPi</code> while
-    instantiating <code>A</code> bidirectionally from the call spine with zero runtime type-argument
-    passing. The older <code>[A, B] -&gt; ...</code> (<code>Implicit</code>) form stays available for
-    value-indexed GADTs (instantiating to <code>Any</code>):
+    <code>Type_1</code>): the kernel still keeps <code>x : A</code> opaque via <code>LPi</code>
+    while instantiating <code>A</code> bidirectionally from the call spine with zero runtime
+    type-argument passing. The older <code>[A, B] -&gt; ...</code> (<code>Implicit</code>) form
+    stays available for value-indexed GADTs (instantiating to <code>Any</code>):
   </p>
   <Code
     code={samples['types-poly'].code}

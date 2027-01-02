@@ -73,10 +73,11 @@
 
 == Core judgments & type formers at a glance
 
-Disp separates *type formation* (`Formed`, proved in `Realizability.lean` / `Realizability.v`) from
-*membership* (`Realizes`, written $v in T$) so vacuous type interpretations are ruled out.
-Every checked certificate establishes $Gamma tack.r_rho v : T$ under a capability row $rho$ and
-dependency list, backed by an explicit finite `ProofOp` tree.
+Disp separates *type formation* (`Formed k T`, proved in `Realizability.lean` / `Realizability.v`)
+from *membership* (`Realizes` / `ExactIn`, written $v in T$) so vacuous interpretations are ruled
+out. `check_cert_sound` proves unconditional `SemInhabits` for any accepted certificate; combined
+with a formation proof `Formed k T`, `RealizabilitySpec.certified` yields non-vacuous membership
+`ExactIn T v` under the certificate's capability row $rho$ and dependency list.
 
 #figure(
   table(
@@ -85,11 +86,11 @@ dependency list, backed by an explicit finite `ProofOp` tree.
     align: left,
     inset: 5.5pt,
     [*Form*], [*Surface syntax*], [*Kernel request / check*], [*Realizability meaning ($v in T$)*],
-    [Predicate], [`Nat`, `Bool`, `Refine(A, p)`], [Evaluate $T(v)$ via `PureOp.Check`], [$T(v) arrow.b.double t$ (`true`)],
+    [Predicate / refinement], [`Nat`, `Bool`, `Refine(A, p)`], [`PureOp.Check` on $T(v)$ (`Refine` sequences $A(v)$ and $p(v)$ via `and_then` / `PureOp.AndThen`)], [$T(v) arrow.b.double t$ (`true`); for `Refine(A, p)`, $v in A$ and $v in p$],
     [Equality], [`Eq(a, b)`], [`PureOp.Check` on sides + leaf witness], [$v = t$ (`qed`) and $a = b$ under valuation],
-    [Dependent pair], [`Sigma(A, {x} => B)`], [`PureOp.AndThen` (`v.fst : A`, `v.snd : B(v.fst)`)], [$v = t(a, b)$, $a in A$, $b in B(a)$],
-    [Dependent function], [`{x : A} -> B` / `A -> B`], [`TyOp.Forall` → `PiOp.Check` / `IndOp.Check` / `TreeRecOp.Check`], [$forall x in A.\; exists y.\; v(x) arrow.b.double y and y in B(x)$],
-    [Well-founded tree], [`W(A, B)`], [`TyOp.InW` → `WOp.Check` / `WRecOp.Check`], [$v = t(a, f)$, $a in A$, $forall i in B(a).\; f(i) in W(A, B)$],
+    [Dependent pair], [`Sigma(A, {x} => B)`], [Sealed `Sigma`; `PureOp.AndThen` (`v.fst : A`, `v.snd : B(v.fst)`)], [$v = t(a, b)$, $a in A$, $b in B(a)$],
+    [Dependent function], [`{x : A} -> B` / `A -> B`], [`TyOp.Forall` → `PiOp.Check` / `IndOp.Check` / `TreeRecOp.Check` / `WRecOp.Check` (on `W` domain)], [$forall x in A, exists y, v(x) arrow.b.double y and y in B(x)$],
+    [Well-founded tree], [`W(A, B)`], [`TyOp.InW` → `WOp.Check` (`sup` intro / formation); `WOp.Unpack`], [$v = t(a, f)$, $a in A$, $forall i in B(a), f(i) in W(A, B)$],
     [Cumulative universe], [`Type_l` (`Type` = `Type_0`)], [`TyOp.InUniv` → `UnivOp.Check`], [$T$ is a formed type code at level $<= l$],
   ),
   caption: [Core type formers and their realizability semantics over untyped Tree Calculus values.],
@@ -554,7 +555,7 @@ Native lowering and binary-extraction proofs live separately in `lib/x86/`,
      `reject_curry_type` and `reject_curry_inhabitant`. The strict scripts
      inspect Lean's axiom reports and Rocq's global assumptions.
 2. *Minimal reference kernel & standalone C checkers (`./core/verify_min.sh --strict`, `python core/chk/test.py`):*
-   - *Minimal Layer 1 kernel:* `core/min_kernel.disp` (768 LOC + 70 LOC `core/primitives.disp`,
+   - *Minimal Layer 1 kernel:* `core/min_kernel.disp` (~770 LOC + ~70 LOC `core/primitives.disp`,
      pinned in `core/min_kernel.lock.json` via `core/export.py --min`) drops bucket specialization
      and eliminable ops (`PureOp.StepGoal`, `IndOp.MemoEval`) to shrink the audited Layer 1 TCB
      by 39%. `core/lean/Min*.lean` and `core/rocq/Min*.v` prove `BSpec`, `RealizabilitySpec`,

@@ -652,8 +652,9 @@
       <h3>On Linux x86-64</h3>
       <p>
         Install Git, Bash, Cargo, Rust, GNU coreutils, findutils and <code>flock</code>.
-        The first run downloads a matching prebuilt seed binary (falling back to a Rust build
-        if offline) and caches it for later runs.
+        The first run downloads a matching prebuilt seed binary — falling back to a Rust build
+        (which can take several minutes) if offline, if no compatible seed matches, or if the
+        seeded build fails — and caches it for later runs.
       </p>
       <div class="clone-bar">
         <code>{CLONE_CMD}</code>

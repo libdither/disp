@@ -414,7 +414,7 @@
           <strong>{@html formatInlineCode(breakIt.label)}:</strong> {@html formatInlineCode(breakIt.why)}
           <span class="tryfix">
             {#if expectAccepted}
-              Try changing <code>::</code> to <code>:</code> or <code>Tree</code> to <code>Nat</code> above and clicking <strong>Run &amp; check</strong> to close the loophole.
+              Try changing <code>::</code> to <code>:</code> or <code>wide</code>'s return type from <code>Tree</code> to <code>Nat</code> above and clicking <strong>Run &amp; check</strong> to close a loophole.
             {:else}
               Try fixing the code above and clicking <strong>Run &amp; check</strong> to confirm.
             {/if}

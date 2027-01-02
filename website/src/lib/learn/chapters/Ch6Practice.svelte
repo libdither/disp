@@ -105,11 +105,12 @@ scripts/bootstrap.sh --verify-fixpoint`}</pre>
         </td>
       </tr>
       <tr>
-        <td><strong><code>--allow-unverified</code> or provenance bypasses</strong></td>
+        <td><strong><code>--raw</code> or provenance bypasses</strong></td>
         <td>
-          Strict provenance (<code>core/kernel.lock.json</code>) is on by default so every checked
-          module traces back to the Lean/Rocq-verified core (<code>t0-root</code>). Audit any flag
-          like <code>--allow-unverified</code> or uncertified optimization view in a PR.
+          <code>bin/disp run</code> and <code>bin/disp build</code> verify the entry module by
+          default against the locked core (<code>core/kernel.lock.json</code>). Passing
+          <code>--raw</code> skips entry-module checking (<code>lib/frontend/program.disp</code>),
+          and uncertified optimization views bypass kernel guards — audit either in a PR.
         </td>
       </tr>
       <tr>
@@ -150,7 +151,7 @@ scripts/bootstrap.sh --verify-fixpoint`}</pre>
       </tr>
       <tr>
         <td>Opacity wall / abstract <code>A : Type</code> (e.g. <code>is_fork(x)</code> on <code>x : A</code>)</td>
-        <td>Code tried to triage, compare, or call an opaque polymorphic value <code>x : A</code> (protected by <code>LAbs</code> / <code>LUniv</code>).</td>
+        <td>Code tried to triage, compare, or call an opaque polymorphic value <code>x : A</code> (recorded via <code>LUniv</code> / <code>LTyped</code> with no shape-splitting rule).</td>
         <td>Pass the needed operation as a parameter or use the type's exposed eliminator instead of inspecting raw tree structure.</td>
       </tr>
     </tbody>

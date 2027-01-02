@@ -73,7 +73,7 @@ via `vm_compile_grammar` and exposes `disp_lex`.
   inset: (x: 6pt, y: 4pt),
   table.header[*Category*][*Pattern / members*][*Example*],
   [Contextual keywords],
-  [`raw`, `mutual`, `impl`, `data`, `record`, `open`, `export`, `given`, `use`, `guard`, `let`, `rec`, `test`, `by`, `if`, `else`, `match`. All lex as `"id"` and are recognized by position; words like `test`, `raw`, `by`, and `let` can still be declared as identifiers where the lookahead shows a binding (`by := t`).],
+  [`raw`, `mutual`, `impl`, `data`, `record`, `open`, `export`, `given`, `use`, `guard`, `keeps`, `let`, `rec`, `test`, `by`, `if`, `else`, `match`. All lex as `"id"` and are recognized by position; words like `test`, `raw`, `keeps`, `by`, and `let` can still be declared as identifiers where the lookahead shows a binding (`by := t`).],
   [`open use`, `if let`],
   [Identifier (`"id"`)],
   [`[A-Za-z_][A-Za-z0-9_.]*`. Dots inside an identifier lex together and are split by the parser: `a.b` becomes `Field(Var("a"), "b")` in expressions and a single dotted name in declarations. Only bare `t` is the leaf combinator; `_` is an identifier used as a discard binder.],

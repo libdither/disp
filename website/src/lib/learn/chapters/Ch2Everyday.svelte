@@ -52,16 +52,16 @@ test lhs = rhs                // compile-time equality check`}</pre>
   </p>
   <Deep title="Contextual keywords, let, and test">
     <p>
-      Disp's parser (<code>lib/frontend/parse.disp</code>) treats all 17 keywords
+      Disp's parser (<code>lib/frontend/parse.disp</code>) treats its keywords
       (<code>raw</code>, <code>mutual</code>, <code>impl</code>, <code>data</code>,
       <code>record</code>, <code>open</code>, <code>export</code>, <code>given</code>,
-      <code>use</code>, <code>guard</code>, <code>let</code>, <code>rec</code>,
-      <code>test</code>, <code>by</code>, <code>if</code>, <code>else</code>,
+      <code>use</code>, <code>guard</code>, <code>keeps</code>, <code>let</code>,
+      <code>rec</code>, <code>test</code>, <code>by</code>, <code>if</code>, <code>else</code>,
       <code>match</code>) as contextual identifiers recognized by position — words like
-      <code>test</code>, <code>raw</code>, and <code>by</code> can still be bound as ordinary names
-      when lookahead sees a binding. At the top level, <code>let</code> marks a binding private,
-      <code>test</code> asserts tree equality, and <code>guard(...)</code> attaches a rewrite policy
-      (§5.2).
+      <code>test</code>, <code>raw</code>, <code>keeps</code>, and <code>by</code> can still be
+      bound as ordinary names when lookahead sees a binding. At the top level, <code>let</code>
+      marks a binding private, <code>test</code> asserts tree equality, and <code>guard(...)</code>
+      attaches a rewrite policy (§5.2).
     </p>
     <p>
       <code>rec</code> and <code>:=&gt;</code> are parser sugar: <code>rec</code> wraps the body in
@@ -169,10 +169,12 @@ test lhs = rhs                // compile-time equality check`}</pre>
   </Deep>
   <Aside kind="warn" title="One important rule to remember early.">
     <p>
-      <code>:</code> annotations are checked when a file is loaded via <code>use</code>,
-      <em>not</em> when a file is executed directly as a root script — and <code>use raw</code>
-      skips checking completely (it is how the kernel bootstraps itself before it exists). §6.2
-      walks through every trust boundary and how to check snippets cleanly.
+      <code>bin/disp test</code> checks annotations in modules loaded via <code>use</code>,
+      <em>not</em> in the root test file itself unless you pass <code>--verify</code> (while
+      <code>run</code> and <code>build</code> check their entry module by default unless
+      <code>--raw</code> is passed) — and <code>use raw</code> skips checking an imported file
+      completely (it is how the kernel bootstraps itself before it exists). §6.2 walks through
+      every trust boundary and how to check snippets cleanly.
     </p>
   </Aside>
 </section>

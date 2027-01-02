@@ -36,9 +36,9 @@
       In the broken version, <code>sneaky(true) = 0</code> passes its unit test (because
       <code>true</code>, <code>0</code>, and <code>[]</code> all share the same tiny leaf shape
       <code>t</code> — structural types check shape and behavior, while <code>data</code> and
-      <code>Record</code> add tags when distinctness matters), yet the checker rejects
-      <code>sneaky : Bool -&gt; Nat</code> because it symbolically tests <em>both</em> boolean cases
-      and catches <code>false</code>.
+      <code>Enum</code> attach explicit constructor tags so distinct constructors do not collide),
+      yet the checker rejects <code>sneaky : Bool -&gt; Nat</code> because it symbolically tests
+      <em>both</em> boolean cases and catches <code>false</code>.
     </li>
   </ul>
 
