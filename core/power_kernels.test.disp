@@ -11,7 +11,7 @@ open use raw "../lib/enum.disp"
 open use raw "eff.disp"
 open use raw "sym_machine.disp"
 open use raw "kernel.disp"
-open use "power_kernels.disp"
+open use raw "power_kernels.disp"
 
 // ---- Shorthand Checkers Across the 10-Tier Ladder (all run `core/kernel.disp`'s `check_eff`!) ----
 chk_super     := {T, v, pf} => check_eff(H_SUPER, T, v, pf)

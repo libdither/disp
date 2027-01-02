@@ -80,21 +80,8 @@ raw decode_branch_fn : {f : Tree} -> Tree :=>
 		} else { t }
 	} else { t }
 
-raw export Store.snd
-raw empty_env : Env := Store.fst
-
-/// Preserve the shared log's numeric tags when specializing the store.
-raw export Enum.with_tags({_name, i} => if (nat_lt(i, 3)) { succ(i) } else { if (i == 3) { 9 } else { 10 } }, "OpEnv", <
-	LSubst : { var : Nat, val : Val },
-	LEq    : { lhs : Val, rhs : Val },
-	LPred  : { key : Val, pred : Val },
-	LMemo  : { call : Tree, res : Nat },
-	LNeq   : { lhs : Val, rhs : Val },
->)
-raw ENV_EQ : Nat := OpEnv.LEq(v_leaf, v_leaf).fst
-raw ENV_NEQ : Nat := OpEnv.LNeq(v_leaf, v_leaf).fst
-raw ENV_PRED : Nat := OpEnv.LPred(v_leaf, v_leaf).fst
-
+// Pure list lookup and machine-step helpers live before `export Store.snd` so `Env`
+// projections don't trigger extra-dep searches during checked verification.
 raw rec env_lookup_tagged : {xs : Tree, tag : Tree, key : Tree} -> Tree :=>
 	if (is_nil(xs)) { t }
 	else if (xs.fst.fst == tag && xs.fst.snd.fst == key) { t(xs.fst.snd.snd) }
@@ -109,6 +96,76 @@ let _c_env_has_pair := (env_has_pair : Tree -> Tree -> Tree -> Tree -> Bool)
 raw env_has_sym : {xs : Tree, tag : Tree, a : Tree, b : Tree} -> Bool :=>
 	env_has_pair(xs, tag, a, b) || env_has_pair(xs, tag, b, a)
 let _c_env_has_sym := (env_has_sym : Tree -> Tree -> Tree -> Tree -> Bool)
+
+raw export Enum.new("MFrame", <
+	FTo  : { arg : Val },
+	FRes : { fn : Val },
+	FS   : { rhs : Val, arg : Val },
+	FFam : { family : Val, arg : Val },
+>)
+raw export Enum.new("Mach", <
+	MDone  : { val : Val },
+	MRun   : { fn : Val, arg : Val, stack : Tree },
+	MStuck : { fn : Val, arg : Val, stack : Tree },
+>)
+
+let Mach := {m} => is_fork(m) && (Mach.is_m_done(m) || Mach.is_m_run(m) || Mach.is_m_stuck(m))
+
+/// FFam evaluates the result type only after the value has terminated.
+raw rec m_deliver_go : {st : Tree, inv : Bool, v : Tree} -> Tree :=>
+	if (is_nil(st)) { Mach.MDone(v) }
+	else { match st.fst {
+		MFrame.FTo(a) => Mach.MRun(v, a, st.snd),
+		MFrame.FRes(f) => Mach.MRun(f, v, st.snd),
+		MFrame.FFam(f, x) => Mach.MRun(f, x, cons(MFrame.FTo(v), st.snd)),
+		MFrame.FS(b, x) =>
+			if (v_k_shaped(v)) { m_deliver_go(st.snd, inv, v_right(v)) }
+			else if (v_k_shaped(b) && not(v_not_k(v))) { Mach.MRun(v, v_right(b), st.snd) }
+			else if (b == v_conc(id_comb) && not(v_not_k(v))) { Mach.MRun(v, x, st.snd) }
+			// Partial equality always consumes its second operand, including a projection.
+			else if (inv && not(v_is_eq1(v)) && not(v_not_k(v))) { Mach.MStuck(v_leaf, v_leaf, [MFrame.FTo(v_leaf)]) }
+			else { Mach.MRun(b, x, cons(MFrame.FRes(v), st.snd)) },
+	} }
+let _c_m_deliver_go := (m_deliver_go : Tree -> Bool -> Tree -> Tree)
+
+raw m_step_core_go : {inv : Bool, f : Tree, x : Tree, st : Tree} -> Tree :=> {
+	if (v_is_leaf(f)) { m_deliver_go(st, inv, v_stem(x)) }
+	else if (v_is_stem(f)) { m_deliver_go(st, inv, v_fork(v_child(f), x)) }
+	else if (v_is_fork(f)) {
+		let a := v_left(f)
+		let b := v_right(f)
+		if (v_is_leaf(a)) { m_deliver_go(st, inv, b) }
+		else if (v_is_stem(a)) {
+			let c := v_child(a)
+			let next := cons(MFrame.FS(b, x), st)
+			if (v_k_shaped(c)) { m_deliver_go(next, inv, v_right(c)) } else { Mach.MRun(c, x, next) }
+		} else if (v_is_fork(a)) {
+			if (v_is_leaf(x)) { m_deliver_go(st, inv, v_left(a)) }
+			else if (v_is_stem(x)) { Mach.MRun(v_right(a), v_child(x), st) }
+			else if (v_is_fork(x)) { Mach.MRun(b, v_left(x), cons(MFrame.FTo(v_right(x)), st)) }
+			else { Mach.MStuck(f, x, st) }
+		} else { Mach.MStuck(f, x, st) }
+	} else { Mach.MStuck(f, x, st) }
+}
+let _c_m_step_core_go := (m_step_core_go : Bool -> Tree -> Tree -> Tree -> Tree)
+let _c_m_step_core_t := (m_step_core_go(true) : Tree -> Tree -> Tree -> Tree)
+raw m_resume : {m : Tree} -> Tree :=> if let Mach.MStuck(f, x, st) = m { Mach.MRun(f, x, st) } else { m }
+let _c_m_resume := (m_resume : Tree -> Tree)
+
+raw export Store.snd
+raw empty_env : Env := Store.fst
+
+/// Preserve the shared log's numeric tags when specializing the store.
+raw export Enum.with_tags({_name, i} => if (nat_lt(i, 3)) { succ(i) } else { if (i == 3) { 9 } else { 10 } }, "OpEnv", <
+	LSubst : { var : Nat, val : Val },
+	LEq    : { lhs : Val, rhs : Val },
+	LPred  : { key : Val, pred : Val },
+	LMemo  : { call : Tree, res : Nat },
+	LNeq   : { lhs : Val, rhs : Val },
+>)
+raw ENV_EQ : Nat := OpEnv.LEq(v_leaf, v_leaf).fst
+raw ENV_NEQ : Nat := OpEnv.LNeq(v_leaf, v_leaf).fst
+raw ENV_PRED : Nat := OpEnv.LPred(v_leaf, v_leaf).fst
 
 /// A later split can refine an atom already present in an older fact.
 /// Fold the tail first and chase every newly selected RHS only through that tail.
@@ -222,58 +279,6 @@ raw rec env_lookup_memo : {cur : Tree, env : Env, f : Tree, x : Tree} -> Tree :=
 		else { env_lookup_memo(rest, env, f, x) }
 	} else { t }
 let _c_env_lookup_memo := (env_lookup_memo : Tree -> Env -> Tree -> Tree -> Tree)
-raw export Enum.new("MFrame", <
-	FTo  : { arg : Val },
-	FRes : { fn : Val },
-	FS   : { rhs : Val, arg : Val },
-	FFam : { family : Val, arg : Val },
->)
-raw export Enum.new("Mach", <
-	MDone  : { val : Val },
-	MRun   : { fn : Val, arg : Val, stack : Tree },
-	MStuck : { fn : Val, arg : Val, stack : Tree },
->)
-
-let Mach := {m} => is_fork(m) && (Mach.is_m_done(m) || Mach.is_m_run(m) || Mach.is_m_stuck(m))
-
-/// FFam evaluates the result type only after the value has terminated.
-raw rec m_deliver_go : {st : Tree, inv : Bool, v : Tree} -> Tree :=>
-	if (is_nil(st)) { Mach.MDone(v) }
-	else { match st.fst {
-		MFrame.FTo(a) => Mach.MRun(v, a, st.snd),
-		MFrame.FRes(f) => Mach.MRun(f, v, st.snd),
-		MFrame.FFam(f, x) => Mach.MRun(f, x, cons(MFrame.FTo(v), st.snd)),
-		MFrame.FS(b, x) =>
-			if (v_k_shaped(v)) { m_deliver_go(st.snd, inv, v_right(v)) }
-			else if (v_k_shaped(b) && not(v_not_k(v))) { Mach.MRun(v, v_right(b), st.snd) }
-			else if (b == v_conc(id_comb) && not(v_not_k(v))) { Mach.MRun(v, x, st.snd) }
-			// Partial equality always consumes its second operand, including a projection.
-			else if (inv && not(v_is_eq1(v)) && not(v_not_k(v))) { Mach.MStuck(v_leaf, v_leaf, [MFrame.FTo(v_leaf)]) }
-			else { Mach.MRun(b, x, cons(MFrame.FRes(v), st.snd)) },
-	} }
-let _c_m_deliver_go := (m_deliver_go : Tree -> Bool -> Tree -> Tree)
-
-raw m_step_core_go : {inv : Bool, f : Tree, x : Tree, st : Tree} -> Tree :=> {
-	if (v_is_leaf(f)) { m_deliver_go(st, inv, v_stem(x)) }
-	else if (v_is_stem(f)) { m_deliver_go(st, inv, v_fork(v_child(f), x)) }
-	else if (v_is_fork(f)) {
-		let a := v_left(f)
-		let b := v_right(f)
-		if (v_is_leaf(a)) { m_deliver_go(st, inv, b) }
-		else if (v_is_stem(a)) {
-			let c := v_child(a)
-			let next := cons(MFrame.FS(b, x), st)
-			if (v_k_shaped(c)) { m_deliver_go(next, inv, v_right(c)) } else { Mach.MRun(c, x, next) }
-		} else if (v_is_fork(a)) {
-			if (v_is_leaf(x)) { m_deliver_go(st, inv, v_left(a)) }
-			else if (v_is_stem(x)) { Mach.MRun(v_right(a), v_child(x), st) }
-			else if (v_is_fork(x)) { Mach.MRun(b, v_left(x), cons(MFrame.FTo(v_right(x)), st)) }
-			else { Mach.MStuck(f, x, st) }
-		} else { Mach.MStuck(f, x, st) }
-	} else { Mach.MStuck(f, x, st) }
-}
-let _c_m_step_core_go := (m_step_core_go : Bool -> Tree -> Tree -> Tree -> Tree)
-let _c_m_step_core_t := (m_step_core_go(true) : Tree -> Tree -> Tree -> Tree)
 
 /// Doc-typed: 11-branch dispatcher whose `inv`/`env` splits unfold `m_step_core_go`; callers below inherit `::`.
 raw m_step_env :: {env : Env, inv : Bool, m : Tree} -> Tree :=>
@@ -299,8 +304,6 @@ raw rec m_steps_env_go :: {n : Nat, env : Env, pause_fix : Bool, m : Tree} -> Tr
 	if (is_zero(n)) { m }
 	else if (Mach.is_m_run(m)) { m_steps_env_go(nat_pred(n), env, pause_fix, m_step_env(env, pause_fix, m)) }
 	else { m }
-raw m_resume : {m : Tree} -> Tree :=> if let Mach.MStuck(f, x, st) = m { Mach.MRun(f, x, st) } else { m }
-let _c_m_resume := (m_resume : Tree -> Tree)
 raw eval_mach :: {env : Env, steps : Nat, m : Tree} -> Tree :=>
 	if let Mach.MDone(v) = m_steps_env_go(steps, env, false, m_resume(m)) { t(resolve_head(env.subst, v)) } else { t }
 

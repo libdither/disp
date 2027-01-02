@@ -1,60 +1,80 @@
 // The first four universe theories have unconditional models. Higher tiers
 // take explicit model records. Their statements and references live in tiers.json.
 // Stem tags separate extension types, operations and facts from core tags.
-open use raw "primitives.disp"
-open use raw "../lib/enum.disp"
-open use raw "../lib/record.disp"
-open use raw "eff.disp"
-open use raw "sym_machine.disp"
-open use raw "kernel.disp"
+// Dual-mode module: runtime/bootstrap loads `use raw` (erasing types with zero hash drift);
+// checked `use` verifies component well-typedness under the pinned kernel.
+open given K : K.Any := use raw "../lib/typeset.disp" {}
+
+raw open use raw "primitives.disp"
+raw open use raw "../lib/enum.disp"
+raw open use raw "../lib/record.disp"
+raw open use raw "eff.disp"
+raw open use raw "sym_machine.disp"
+raw open use raw "kernel.disp"
+
+open use "store_buckets.disp"
+open use "sym_machine.disp"
+open use "kernel.disp"
+let elab_settings := cons(("seed_depth", 8), K.elab_settings)
+
+// Checked-mode CutHints for imported helpers (skipped by `use raw`).
+let _c_nat := (Nat : Tree -> Bool)
+let _c_nat_le := (nat_le : Tree -> Tree -> Bool)
+let _c_nat_lt := (nat_lt : Tree -> Tree -> Bool)
+let _c_v_is_sym := (v_is_sym : Tree -> Bool)
+let _c_v_is_conc := (v_is_conc : Tree -> Bool)
+let _c_env_lookup_tagged := (env_lookup_tagged : Tree -> Tree -> Tree -> Tree)
+let _c_env_has_pair := (env_has_pair : Tree -> Tree -> Tree -> Tree -> Bool)
 
 /// ExtTyOp uses a stem tag. The three core requests use natural numbers.
-ext_ty := {tag, dat, v} => eff_op((t(tag), dat, v), eff_pure)
+raw ext_ty : {tag : Tree, dat : Tree, v : Tree} -> Tree :=> eff_op((t(tag), dat, v), eff_pure)
+let _c_ext_ty := (ext_ty : Tree -> Tree -> Tree -> Tree)
 
-export Enum.idx("ExtType", <
+raw export Enum.idx("ExtType", <
 	Core, SuperUniv, Mahlo, Pi3, IProp, SetUniv, Groth,
 	BigMahlo, Meas, Woodin, Vopenka, SubUniv, SubMahlo
 >)
 
-SubUniv     := {A, B} => ext_ty(ExtType.SubUniv.fst, (A, B))
-SuperUniv   := ext_ty(ExtType.SuperUniv.fst, t)
-SubMahlo    := {F} => ext_ty(ExtType.SubMahlo.fst, F)
-Mahlo       := ext_ty(ExtType.Mahlo.fst, t)
-Pi3Univ     := ext_ty(ExtType.Pi3.fst, t)
-IProp       := ext_ty(ExtType.IProp.fst, t)
-SetUniv     := {k} => ext_ty(ExtType.SetUniv.fst, k)
-GrothUniv   := {X} => ext_ty(ExtType.Groth.fst, X)
-BigMahlo    := ext_ty(ExtType.BigMahlo.fst, t)
-MeasUniv    := ext_ty(ExtType.Meas.fst, t)
-WoodinUniv  := ext_ty(ExtType.Woodin.fst, t)
-VopenkaUniv := ext_ty(ExtType.Vopenka.fst, t)
+raw SubUniv     : {A : Tree, B : Tree} -> Tree -> Tree :=> ext_ty(ExtType.SubUniv.fst, (A, B))
+raw SuperUniv   : Tree -> Tree := ext_ty(ExtType.SuperUniv.fst, t)
+raw SubMahlo    : {F : Tree} -> Tree -> Tree :=> ext_ty(ExtType.SubMahlo.fst, F)
+raw Mahlo       : Tree -> Tree := ext_ty(ExtType.Mahlo.fst, t)
+raw Pi3Univ     : Tree -> Tree := ext_ty(ExtType.Pi3.fst, t)
+raw IProp       : Tree -> Tree := ext_ty(ExtType.IProp.fst, t)
+raw SetUniv     : {k : Tree} -> Tree -> Tree :=> ext_ty(ExtType.SetUniv.fst, k)
+raw GrothUniv   : {X : Tree} -> Tree -> Tree :=> ext_ty(ExtType.Groth.fst, X)
+raw BigMahlo    : Tree -> Tree := ext_ty(ExtType.BigMahlo.fst, t)
+raw MeasUniv    : Tree -> Tree := ext_ty(ExtType.Meas.fst, t)
+raw WoodinUniv  : Tree -> Tree := ext_ty(ExtType.Woodin.fst, t)
+raw VopenkaUniv : Tree -> Tree := ext_ty(ExtType.Vopenka.fst, t)
 
-export Enum.idx("Tier", <
+raw export Enum.idx("Tier", <
 	Super, Mahlo, Pi3, Impred, Classical, Tg,
 	LCMahlo, Meas, Woodin, Vopenka
 >)
 
-export Enum.idx("Rule", <
+raw export Enum.idx("Rule", <
 	UnivIntro, Pred, Eq, Pair, Fn, W,
 	Seed, SubUniv, SubMahlo, OpClose, ForallIP, PiIntro,
 	Lem, SetCumul, GrothIn, NextGroth, LowerUniv, Var, AbsVar
 >)
 
 // Stem tags keep extension facts disjoint from the core’s natural number tags.
-EXT_L_UNIV := t(0)
-EXT_L_ABS  := t(1)
+raw EXT_L_UNIV : Tree := t(0)
+raw EXT_L_ABS  : Tree := t(1)
 
-ext_pf  := {tag, sub, steps, k} => eff_op((t(tag), sub, steps), k)
-ext_pf0 := {tag, sub, steps}    => ext_pf(tag, sub, steps, t)
-ext_pf1 := ext_pf
-ext_pf2 := {tag, sub, steps, p1, p2} => ext_pf(tag, sub, steps, (p1, p2))
-ext_op_close_pf := {steps, X, p} => ext_pf(Tier.Mahlo.fst, Rule.OpClose.fst, (steps, X), p)
+raw ext_pf  : {tag : Tree, sub : Tree, steps : Tree, k : Tree} -> Tree :=> eff_op((t(tag), sub, steps), k)
+let _c_ext_pf := (ext_pf : Tree -> Tree -> Tree -> Tree -> Tree)
+raw ext_pf0 : {tag : Tree, sub : Tree, steps : Tree} -> Tree :=> ext_pf(tag, sub, steps, t)
+raw ext_pf1 : Tree -> Tree -> Tree -> Tree -> Tree := ext_pf
+raw ext_pf2 : {tag : Tree, sub : Tree, steps : Tree, p1 : Tree, p2 : Tree} -> Tree :=> ext_pf(tag, sub, steps, (p1, p2))
+raw ext_op_close_pf : {steps : Tree, X : Tree, p : Tree} -> Tree :=> ext_pf(Tier.Mahlo.fst, Rule.OpClose.fst, (steps, X), p)
 
 /// Canonical erased classical double-negation witness tag
-lem_witness := (t(ExtType.SetUniv.fst), t(Rule.Lem.fst))
+raw lem_witness : Tree := (t(ExtType.SetUniv.fst), t(Rule.Lem.fst))
 
 /// Recognize only reconstructed constructors, never arbitrary request producers.
-ext_decode := {ctx, tv} =>
+raw ext_decode :: {ctx : Ctx, tv : Tree} -> Tree :=>
 	if let Stem((code, data)) = inspect_ty(ctx, tv) {
 		let tag := v_conc_val(code)
 		if (code == v_conc(1) && v_is_conc(data) && Nat(data.fst) && tv == v_conc(Universe(data.fst))) {
@@ -63,23 +83,23 @@ ext_decode := {ctx, tv} =>
 			v_wf(ctx.next, data) && run_ctor(ext_ty, v_conc(tag.fst), data) == t(tv)) { t((tag.fst, data)) }
 		else { t }
 	} else { t }
-ext_ty_dat := {ctx, tag, tv} =>
+raw ext_ty_dat :: {ctx : Ctx, tag : Tree, tv : Tree} -> Tree :=>
 	if let Stem((code, data)) = ext_decode(ctx, tv) { if (code == tag) { t(data) } else { t } } else { t }
-ext_rank := {view} =>
+raw ext_rank : {view : Tree} -> Tree :=>
 	if let Stem((rank, data)) = view {
 		if (rank == ExtType.SetUniv.fst) { if (v_is_conc(data) && Nat(data.fst)) { t(rank) } else { t } }
 		else if (is_zero(rank) || rank == ExtType.Groth.fst || (nat_lt(rank, ExtType.SubUniv.fst) && data == v_leaf)) { t(rank) }
 		else { t }
 	} else { t }
-is_lower_univ := {ctx, tier, tv} =>
+raw is_lower_univ :: {ctx : Ctx, tier : Tree, tv : Tree} -> Bool :=>
 	if let Stem(r) = ext_rank(ext_decode(ctx, tv)) { r != ExtType.Groth.fst && nat_le(r, tier) } else { false }
-core_family := {ctx, tag, tv} =>
+raw core_family :: {ctx : Ctx, tag : Tree, tv : Tree} -> Tree :=>
 	if let Stem((A, F)) = inspect_family(ctx, tag, tv) {
 		let ctor := if (is_zero(tag)) { Pi } else { W }
 		if (v_wf(ctx.next, A) && v_wf(ctx.next, F) && run_ctor(ctor, A, F) == t(tv)) { t((A, F)) } else { t }
 	} else { t }
 
-ext_assume := {env, tv0, u} => {
+raw ext_assume :: {env : Env, tv0 : Tree, u : Tree} -> Env :=> {
 	let tv := Env.resolve(env, tv0)
 	let ctx := Ctx.new(env, u)
 	let rank := ext_rank(ext_decode(ctx, tv))
@@ -92,7 +112,7 @@ ext_assume := {env, tv0, u} => {
 	else { env }
 }
 
-family_body := {go, ctx, U, A, fam, pf} =>
+raw family_body :: {go : Tree -> Bool, ctx : Ctx, U : Tree, A : Tree, fam : Tree, pf : Tree} -> Bool :=>
 	if (v_k_shaped(fam)) { go(Req.new(ctx, goal_call(U, v_right(fam)), pf)) }
 	else {
 		let u := ctx.next
@@ -100,7 +120,7 @@ family_body := {go, ctx, U, A, fam, pf} =>
 		go(Req.new(next, goal_result(U, fam, v_sym(u)), pf))
 	}
 
-ext_closure := {go, ctx, U, v, sub, k, impred} => {
+raw ext_closure :: {go : Tree -> Bool, ctx : Ctx, U : Tree, v : Tree, sub : Tree, k : Tree, impred : Bool} -> Bool :=> {
 	let both := {A, F} => is_fork(k) && go(Req.new(ctx, goal_call(U, A), k.fst)) && family_body(go, ctx, U, A, F, k.snd)
 	if (sub == Rule.Pred.fst || sub == Rule.Eq.fst) {
 		let pf := if (is_leaf(k)) { ProofOp.Univ_Check(128) } else { k }
@@ -123,7 +143,7 @@ ext_closure := {go, ctx, U, v, sub, k, impred} => {
 	} else { false }
 }
 
-univ_member := {tier, go, ctx, U, v, sub, k, data} => {
+raw univ_member :: {tier : Tree, go : Tree -> Bool, ctx : Ctx, U : Tree, v : Tree, sub : Tree, k : Tree, data : Tree} -> Bool :=> {
 	let check := {T, x, pf} => go(Req.new(ctx, goal_call(T, x), pf))
 	let groth := {x} => is_stem(ext_ty_dat(ctx, ExtType.Groth.fst, x))
 	if (tier == Tier.Impred.fst) { ext_closure(go, ctx, U, v, sub, k, true) }
@@ -145,11 +165,11 @@ univ_member := {tier, go, ctx, U, v, sub, k, data} => {
 	} else { ext_closure(go, ctx, U, v, sub, k, false) }
 }
 
-ext_abs_var := {ctx, T, v} =>
+raw ext_abs_var : {ctx : Ctx, T : Tree, v : Tree} -> Bool :=>
 	v_is_sym(T) && v_is_sym(v) && is_stem(env_lookup_tagged(ctx.env.facts, EXT_L_UNIV, T.snd)) &&
 	env_has_pair(ctx.env.facts, EXT_L_ABS, v.snd, T.snd)
 
-tier_rule := {tier, go, ctx, T, v, sub, arg, k, steps} => {
+raw tier_rule :: {tier : Tree, go : Tree -> Bool, ctx : Ctx, T : Tree, v : Tree, sub : Tree, arg : Tree, k : Tree, steps : Tree} -> Bool :=> {
 	let equal := {x} => check_eq_go(ctx.env, v, x) == EQ_YES
 	let view := ext_decode(ctx, T)
 	if (sub == Rule.AbsVar.fst) { ext_abs_var(ctx, T, v) }
@@ -188,7 +208,7 @@ tier_rule := {tier, go, ctx, T, v, sub, arg, k, steps} => {
 	} else { false }
 }
 
-dispatch_tier := {max_tier, go, frame} => {
+raw dispatch_tier :: {max_tier : Tree, go : Tree -> Bool, frame : Frame} -> Bool :=> {
 	let (ctx, goal, op, k) := frame
 	if (is_fork(op) && is_stem(op.fst)) {
 		let tier := op.fst.fst
@@ -207,22 +227,22 @@ dispatch_tier := {max_tier, go, frame} => {
 	}
 }
 
-H_SUPER     := dispatch_tier(Tier.Super.fst)
-H_MAHLO     := dispatch_tier(Tier.Mahlo.fst)
-H_PI3       := dispatch_tier(Tier.Pi3.fst)
-H_IMPRED    := dispatch_tier(Tier.Impred.fst)
-H_CLASSICAL := dispatch_tier(Tier.Classical.fst)
-H_TG        := dispatch_tier(Tier.Tg.fst)
-H_LC_MAHLO  := dispatch_tier(Tier.LCMahlo.fst)
-H_MEAS      := dispatch_tier(Tier.Meas.fst)
-H_WOODIN    := dispatch_tier(Tier.Woodin.fst)
-H_VOPENKA   := dispatch_tier(Tier.Vopenka.fst)
+raw H_SUPER     :: (Tree -> Bool) -> Frame -> Bool := dispatch_tier(Tier.Super.fst)
+raw H_MAHLO     :: (Tree -> Bool) -> Frame -> Bool := dispatch_tier(Tier.Mahlo.fst)
+raw H_PI3       :: (Tree -> Bool) -> Frame -> Bool := dispatch_tier(Tier.Pi3.fst)
+raw H_IMPRED    :: (Tree -> Bool) -> Frame -> Bool := dispatch_tier(Tier.Impred.fst)
+raw H_CLASSICAL :: (Tree -> Bool) -> Frame -> Bool := dispatch_tier(Tier.Classical.fst)
+raw H_TG        :: (Tree -> Bool) -> Frame -> Bool := dispatch_tier(Tier.Tg.fst)
+raw H_LC_MAHLO  :: (Tree -> Bool) -> Frame -> Bool := dispatch_tier(Tier.LCMahlo.fst)
+raw H_MEAS      :: (Tree -> Bool) -> Frame -> Bool := dispatch_tier(Tier.Meas.fst)
+raw H_WOODIN    :: (Tree -> Bool) -> Frame -> Bool := dispatch_tier(Tier.Woodin.fst)
+raw H_VOPENKA   :: (Tree -> Bool) -> Frame -> Bool := dispatch_tier(Tier.Vopenka.fst)
 
-check_power := check_eff
+raw check_power :: ((Tree -> Bool) -> Frame -> Bool) -> Tree -> Tree -> Tree -> Bool := check_eff
 
 /// Kernel modes keep their meaning by deferring to `core_theory`. A stem mode `t(tier)` checks one claim
 /// at that tier and imports only kernel certificates within `ROW_FULL`, so no tier's claims become assumptions elsewhere.
-power_theory := {tag, arg} =>
+raw power_theory :: {tag : Tree, arg : Tree} -> Tree :=>
 	if (tag == Ask.Allowed.fst && is_stem(arg)) {
 		let tier := stem_child(arg)
 		Nat(tier) && nat_le(tier, Tier.Vopenka.fst)
@@ -232,5 +252,5 @@ power_theory := {tag, arg} =>
 		check_claim(dispatch_tier(stem_child(mode)), env, claim)
 	} else { core_theory(tag, arg) }
 
-power_cert_walk := {state, node} => cert_walk_th(power_theory, state, node)
-check_power_cert := {c} => power_cert_walk(t, c)
+raw power_cert_walk :: {state : Tree, node : Tree} -> Tree :=> cert_walk_th(power_theory, state, node)
+raw check_power_cert :: {c : Tree} -> Bool :=> power_cert_walk(t, c)

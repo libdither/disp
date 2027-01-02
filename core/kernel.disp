@@ -227,6 +227,7 @@ raw request : {r : Tree} -> Tree :=>
 		} else { t }
 	} else { t }
 let _c_request := (request : Tree -> Tree)
+let _c_request := (request : Tree -> Tree)
 
 /// The fresh argument must occur unchanged, only in the request's value slot.
 raw inspect_ty :: {ctx : Ctx, tv : Tree} -> Tree :=> {
