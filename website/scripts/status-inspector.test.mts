@@ -14,6 +14,7 @@ import rawD4 from "../src/lib/status/variants/d4.json" with { type: "json" }
 import rawD6 from "../src/lib/status/variants/d6.json" with { type: "json" }
 import {
   AXIS_PRESETS,
+  applyZoomWindow,
   evalAxisSet,
   PERF_Y_SET,
   readLangMetric,
@@ -21,6 +22,15 @@ import {
   selectMemoryKey,
   selectSpeedKey,
 } from "../src/lib/status/axis-composer.ts"
+import {
+  UNIT_ZOOM,
+  computeSheetTransform,
+  isUnitZoom,
+  panZoomWindow,
+  toCommittedZoom,
+  zoomFactorOf,
+  zoomWindowAt,
+} from "../src/lib/status/zoom-state.ts"
 import { resolveSafeRepoFile } from "../src/lib/status/bench-sources.server.ts"
 import { highlightCode, tokenizeCode } from "../src/lib/status/code-highlight.ts"
 import { checkStatusOutputs } from "./build-lang-benchmarks.mts"
@@ -1103,5 +1113,51 @@ describe("variable language de-emphasis and fullscreen curved layout", () => {
     assert.equal(clutter.size, fullCurves.length)
     const vals = [...clutter.values()]
     assert.ok(Math.max(...vals) > 0.7 && Math.min(...vals) < 0.35, "clutter should span from isolated to crowded regions")
+  })
+})
+
+describe("zoom-state live window math and sheet transform", () => {
+  it("zooms out continuously past 1x without looping back to the committed window", () => {
+    // Simulate a committed zoomed window (e.g. 2.6x) followed by 14 continuous zoom-out wheel steps
+    let committed = zoomWindowAt(UNIT_ZOOM, 1 / 2.6, 0.45, 0.72)
+    assert.ok(!isUnitZoom(committed))
+    let live = committed
+    let prevFactor = zoomFactorOf(live)
+    for (let i = 0; i < 14; i++) {
+      live = zoomWindowAt(live, 1.25, 0.45, 0.72)
+      const f = zoomFactorOf(live)
+      assert.ok(f <= prevFactor + 1e-9, `zoom-out step ${i} jumped back up: ${prevFactor} -> ${f}`)
+      prevFactor = f
+    }
+    assert.ok(isUnitZoom(live), "continuous zoom-out must settle cleanly at UNIT_ZOOM")
+    assert.equal(zoomFactorOf(live), 1)
+    assert.equal(toCommittedZoom(live), null)
+
+    // Live affine transform returning from committed 2.6x back to UNIT_ZOOM must map points to exact 1x coords
+    const innerW = 1267
+    const innerH = 556
+    const xBase: [number, number] = [450, 3100]
+    const yBase: [number, number] = [20, 92]
+    const [bx0, bx1] = applyZoomWindow(xBase[0], xBase[1], "log", committed.x0, committed.x1)
+    const [by0, by1] = applyZoomWindow(yBase[0], yBase[1], "linear", committed.y0, committed.y1)
+    const sampleX = 1167
+    const sampleY = 82.1
+    const basePxX = ((Math.log10(sampleX) - Math.log10(bx0)) / (Math.log10(bx1) - Math.log10(bx0))) * innerW
+    const basePxY = (1 - (sampleY - by0) / (by1 - by0)) * innerH
+    const fitPxX = ((Math.log10(sampleX) - Math.log10(xBase[0])) / (Math.log10(xBase[1]) - Math.log10(xBase[0]))) * innerW
+    const fitPxY = (1 - (sampleY - yBase[0]) / (yBase[1] - yBase[0])) * innerH
+
+    const tf = computeSheetTransform(committed, live, innerW, innerH, true)
+    assert.ok(Math.abs(tf.tx + tf.sx * basePxX - fitPxX) < 0.01, "live return-to-fit X mismatch")
+    assert.ok(Math.abs(tf.ty + tf.sy * basePxY - fitPxY) < 0.01, "live return-to-fit Y mismatch")
+  })
+
+  it("clamps pan windows to [0, 1] without distorting span and produces identity at matching windows", () => {
+    const start = zoomWindowAt(UNIT_ZOOM, 0.25, 0.5, 0.5)
+    const panned = panZoomWindow(start, 10, -10, true)
+    assert.ok(Math.abs((panned.x1 - panned.x0) - (start.x1 - start.x0)) < 1e-9)
+    assert.ok(Math.abs((panned.y1 - panned.y0) - (start.y1 - start.y0)) < 1e-9)
+    assert.ok(panned.x0 >= 0 && panned.x1 <= 1 && panned.y0 >= 0 && panned.y1 <= 1)
+    assert.equal(computeSheetTransform(start, start, 1200, 560, true).css, "")
   })
 })

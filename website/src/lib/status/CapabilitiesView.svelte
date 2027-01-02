@@ -28,6 +28,17 @@
     smoothCurvePath,
     type LangVisualMeta,
   } from '$lib/status/curved-labels'
+  import {
+    UNIT_ZOOM,
+    clampZoomWindow,
+    computeSheetTransform,
+    isUnitZoom,
+    panZoomWindow,
+    toCommittedZoom,
+    zoomFactorOf,
+    zoomWindowAt,
+    type ZoomWindow,
+  } from '$lib/status/zoom-state'
   import DispLedgerSection, { type LedgerTab } from '$lib/status/DispLedgerSection.svelte'
   import {
     AMORTIZATION_PRESETS,
@@ -179,7 +190,16 @@
   let rankingsSearch = $state('')
   let rankingsSearchEl = $state<HTMLInputElement | null>(null)
   let rankingsDialogEl = $state<HTMLDialogElement | null>(null)
+  function closeRankingsDrawer() {
+    if (drawer === 'rankings') drawer = null
+    hoveredLangId = null
+    hoveredDot = null
+  }
   function toggleDrawer(next: Drawer) {
+    if (drawer === 'rankings' && next === 'rankings') {
+      closeRankingsDrawer()
+      return
+    }
     drawer = drawer === next ? null : next
   }
 
@@ -190,6 +210,8 @@
       if (!dlg.open) dlg.showModal()
       void tick().then(() => rankingsSearchEl?.focus({ preventScroll: true }))
     } else if (dlg.open) {
+      hoveredLangId = null
+      hoveredDot = null
       dlg.close()
     }
   })
@@ -641,6 +663,8 @@
     if (requireFullCov) n++
     if (showTopOnly) n++
     if (localOnly) n++
+    if (!smartFade) n++
+    if (!showLabelScores) n++
     n += Object.values(enabledFams).filter(v => !v).length
     return n
   })
@@ -868,16 +892,9 @@
     isKey: boolean
     score: number | null
   }
-  interface ZoomWindow {
-    x0: number
-    x1: number
-    y0: number
-    y1: number
-  }
-
-  const MIN_ZOOM_SPAN = 0.04
-  const UNIT_ZOOM: ZoomWindow = { x0: 0, x1: 1, y0: 0, y1: 1 }
   let zoomView = $state<ZoomWindow | null>(null)
+  // Live zoom state during an active gesture; null strictly means "no gesture active"
+  // (a live return to 1x fit is represented explicitly by UNIT_ZOOM until commit).
   let liveZoomView = $state<ZoomWindow | null>(null)
   let pendingLiveZoom: ZoomWindow | null = null
   let liveZoomRaf = 0
@@ -915,33 +932,27 @@
     }
   }
 
-  function applySheetTransform(cur: ZoomWindow | null) {
+  function currentGestureZoom(): ZoomWindow {
+    return pendingLiveZoom ?? liveZoomView ?? zoomView ?? UNIT_ZOOM
+  }
+
+  function applySheetTransform(target: ZoomWindow) {
     const sheet = zoomSheetEl
     if (!sheet) return
-    const base = zoomView ?? UNIT_ZOOM
-    const target = cur ?? UNIT_ZOOM
-    const bSpanX = Math.max(1e-6, base.x1 - base.x0)
-    const bSpanY = Math.max(1e-6, base.y1 - base.y0)
-    const tSpanX = Math.max(1e-6, target.x1 - target.x0)
-    const tSpanY = Math.max(1e-6, target.y1 - target.y0)
-    const sx = bSpanX / tSpanX
-    const sy = bSpanY / tSpanY
     const innerW = Math.max(1, W2 - PAD2.l - PAD2.r - 2 * plot2dMeta.xPadInset)
     const innerH = Math.max(1, H2 - PAD2.t - PAD2.b)
-    const tx = ((base.x0 - target.x0) / tSpanX) * innerW
-    const ty = plot2dMeta.yBetterHigh
-      ? ((target.y1 - base.y1) / tSpanY) * innerH
-      : ((base.y0 - target.y0) / tSpanY) * innerH
-    if (Math.abs(sx - 1) < 1e-4 && Math.abs(sy - 1) < 1e-4 && Math.abs(tx) < 0.05 && Math.abs(ty) < 0.05) {
-      sheet.style.transform = ''
-    } else {
-      sheet.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${sx.toFixed(5)}, ${sy.toFixed(5)})`
-    }
+    sheet.style.transform = computeSheetTransform(
+      zoomView ?? UNIT_ZOOM,
+      target,
+      innerW,
+      innerH,
+      plot2dMeta.yBetterHigh,
+    ).css
   }
 
   function commitLiveZoom() {
     clearLiveZoomTimers()
-    const next = pendingLiveZoom
+    const next = toCommittedZoom(pendingLiveZoom)
     pendingLiveZoom = null
     liveZoomView = null
     if (zoomSheetEl) zoomSheetEl.style.transform = ''
@@ -949,7 +960,7 @@
     zoomView = next
   }
 
-  function scheduleLiveZoom(next: ZoomWindow | null, settleDelayMs = 115) {
+  function scheduleLiveZoom(next: ZoomWindow, settleDelayMs = 115) {
     pendingLiveZoom = next
     if (settleDelayMs <= 0) {
       commitLiveZoom()
@@ -958,6 +969,7 @@
     if (!liveZoomRaf) {
       liveZoomRaf = requestAnimationFrame(() => {
         liveZoomRaf = 0
+        if (!pendingLiveZoom) return
         liveZoomView = pendingLiveZoom
         applySheetTransform(pendingLiveZoom)
       })
@@ -1190,33 +1202,25 @@
 
   const canZoom2d = true
 
-  // Active 2D frame after applying the user's zoom/pan window
+  // Committed 2D frame used for curve geometry & curved-label layout
   const plot2dMeta = $derived.by(() => {
     const b = basePlot2d
     const z = zoomView
     const [xMin, xMax] = z ? applyZoomWindow(b.xMin, b.xMax, b.xScale, z.x0, z.x1) : [b.xMin, b.xMax]
     const [yMin, yMax] = z ? applyZoomWindow(b.yMin, b.yMax, b.yScale, z.y0, z.y1) : [b.yMin, b.yMax]
-    const xTicks =
-      b.baseXTicks ??
-      (b.xScale === 'log'
-        ? niceLogTicks(xMin, xMax, phone.current ? 5 : 6)
-        : niceLinearTicks(xMin, xMax, phone.current ? 4 : 6))
-    const yTicks =
-      b.baseYTicks ??
-      (b.yScale === 'log'
-        ? niceLogTicks(yMin, yMax, 5)
-        : niceLinearTicks(yMin, yMax, 5))
-    return { ...b, xMin, xMax, yMin, yMax, xTicks, yTicks }
+    return { ...b, xMin, xMax, yMin, yMax }
   })
 
-  const activeZoomView = $derived(liveZoomView ?? zoomView)
+  // Effective live zoom window (UNIT_ZOOM at 1x fit; never ambiguous with null)
+  const activeZoomWindow = $derived<ZoomWindow>(liveZoomView ?? zoomView ?? UNIT_ZOOM)
+  const isZoomed2d = $derived(!isUnitZoom(activeZoomWindow))
 
   // Lightweight live axis frame updated smoothly during wheel/pinch/pan without triggering curved-label layout
   const liveAxisMeta2d = $derived.by(() => {
     const b = basePlot2d
-    const z = activeZoomView
-    const [xMin, xMax] = z ? applyZoomWindow(b.xMin, b.xMax, b.xScale, z.x0, z.x1) : [b.xMin, b.xMax]
-    const [yMin, yMax] = z ? applyZoomWindow(b.yMin, b.yMax, b.yScale, z.y0, z.y1) : [b.yMin, b.yMax]
+    const z = activeZoomWindow
+    const [xMin, xMax] = isUnitZoom(z) ? [b.xMin, b.xMax] : applyZoomWindow(b.xMin, b.xMax, b.xScale, z.x0, z.x1)
+    const [yMin, yMax] = isUnitZoom(z) ? [b.yMin, b.yMax] : applyZoomWindow(b.yMin, b.yMax, b.yScale, z.y0, z.y1)
     const xTicks =
       b.baseXTicks ??
       (b.xScale === 'log'
@@ -1230,28 +1234,15 @@
     return { ...b, xMin, xMax, yMin, yMax, xTicks, yTicks }
   })
 
-  const zoomFactor2d = $derived.by(() => {
-    if (!zoomView) return 1
-    const zx = 1 / Math.max(0.01, zoomView.x1 - zoomView.x0)
-    const zy = 1 / Math.max(0.01, zoomView.y1 - zoomView.y0)
-    return Math.max(zx, zy)
-  })
-
-  const liveZoomFactor2d = $derived.by(() => {
-    const z = activeZoomView
-    if (!z) return 1
-    const zx = 1 / Math.max(0.01, z.x1 - z.x0)
-    const zy = 1 / Math.max(0.01, z.y1 - z.y0)
-    return Math.max(zx, zy)
-  })
+  const zoomFactor2d = $derived(zoomView ? zoomFactorOf(zoomView) : 1)
+  const liveZoomFactor2d = $derived(zoomFactorOf(activeZoomWindow))
 
   function axisCaption(label: string, spec: ReturnType<typeof buildAxisSpec>) {
     if (spec.isIndex && label.length > 45 && !singleBmData) return 'AVERAGE SCORE (0–100)'
     return label
   }
 
-  function px2X(val: number): number {
-    const m = plot2dMeta
+  function mapXCoord(val: number, m: typeof plot2dMeta): number {
     return mapAxisCoord(
       val,
       { title: '', scale: m.xScale, min: m.xMin, max: m.xMax, ticks: [], fmtTick: m.fmtX, betterHigh: m.idealRight, axisLabel: '', isIndex: false },
@@ -1262,8 +1253,7 @@
     )
   }
 
-  function px2Y(val: number): number {
-    const m = plot2dMeta
+  function mapYCoord(val: number, m: typeof plot2dMeta): number {
     return mapAxisCoord(
       val,
       { title: '', scale: m.yScale, min: m.yMin, max: m.yMax, ticks: [], fmtTick: m.fmtY, betterHigh: m.yBetterHigh, axisLabel: '', isIndex: false },
@@ -1274,29 +1264,10 @@
     )
   }
 
-  function px2XAxis(val: number): number {
-    const m = liveAxisMeta2d
-    return mapAxisCoord(
-      val,
-      { title: '', scale: m.xScale, min: m.xMin, max: m.xMax, ticks: [], fmtTick: m.fmtX, betterHigh: m.idealRight, axisLabel: '', isIndex: false },
-      PAD2.l + m.xPadInset,
-      W2 - PAD2.r - m.xPadInset,
-      false,
-      false,
-    )
-  }
-
-  function px2YAxis(val: number): number {
-    const m = liveAxisMeta2d
-    return mapAxisCoord(
-      val,
-      { title: '', scale: m.yScale, min: m.yMin, max: m.yMax, ticks: [], fmtTick: m.fmtY, betterHigh: m.yBetterHigh, axisLabel: '', isIndex: false },
-      PAD2.t,
-      H2 - PAD2.b,
-      true,
-      false,
-    )
-  }
+  const px2X = (val: number) => mapXCoord(val, plot2dMeta)
+  const px2Y = (val: number) => mapYCoord(val, plot2dMeta)
+  const px2XAxis = (val: number) => mapXCoord(val, liveAxisMeta2d)
+  const px2YAxis = (val: number) => mapYCoord(val, liveAxisMeta2d)
 
   const visibleXTicks = $derived.by(() => {
     const { xTicks, fmtX } = liveAxisMeta2d
@@ -1326,18 +1297,6 @@
   })
 
   // ── 2D Zoom & Pan Helpers ──────────────────────────────────────────────────
-  function clampZoomWindow(w: ZoomWindow): ZoomWindow | null {
-    let { x0, x1, y0, y1 } = w
-    const sx = Math.max(MIN_ZOOM_SPAN, Math.min(1, x1 - x0))
-    x0 = Math.max(0, Math.min(1 - sx, x0))
-    x1 = x0 + sx
-    const sy = Math.max(MIN_ZOOM_SPAN, Math.min(1, y1 - y0))
-    y0 = Math.max(0, Math.min(1 - sy, y0))
-    y1 = y0 + sy
-    if (x1 - x0 > 0.995 && y1 - y0 > 0.995) return null
-    return { x0, x1, y0, y1 }
-  }
-
   function clientToSvg2d(clientX: number, clientY: number): { x: number; y: number } | null {
     if (!svg2dEl) return null
     const rect = svg2dEl.getBoundingClientRect()
@@ -1348,24 +1307,21 @@
     }
   }
 
-  function zoom2dAt(factor: number, svgX?: number, svgY?: number, settleDelayMs = 115) {
-    if (!canZoom2d) return
-    const cur = pendingLiveZoom ?? liveZoomView ?? zoomView ?? UNIT_ZOOM
+  function svgToNormalized2d(svgX?: number, svgY?: number): { fx: number; fy: number } {
     const xLo = PAD2.l + plot2dMeta.xPadInset
     const xHi = W2 - PAD2.r - plot2dMeta.xPadInset
     const yLo = PAD2.t
     const yHi = H2 - PAD2.b
     const fx = svgX != null ? Math.max(0, Math.min(1, (svgX - xLo) / Math.max(1, xHi - xLo))) : 0.5
     const fyScreen = svgY != null ? Math.max(0, Math.min(1, (svgY - yLo) / Math.max(1, yHi - yLo))) : 0.5
-    const fy = plot2dMeta.yBetterHigh ? 1 - fyScreen : fyScreen
+    return { fx, fy: plot2dMeta.yBetterHigh ? 1 - fyScreen : fyScreen }
+  }
 
-    const ax = cur.x0 + fx * (cur.x1 - cur.x0)
-    const ay = cur.y0 + fy * (cur.y1 - cur.y0)
-    const nxSpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.x1 - cur.x0) * factor))
-    const nySpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (cur.y1 - cur.y0) * factor))
-    const nx0 = ax - fx * nxSpan
-    const ny0 = ay - fy * nySpan
-    const next = clampZoomWindow({ x0: nx0, x1: nx0 + nxSpan, y0: ny0, y1: ny0 + nySpan })
+  function zoom2dAt(factor: number, svgX?: number, svgY?: number, settleDelayMs = 115, baseView?: ZoomWindow) {
+    if (!canZoom2d) return
+    const cur = baseView ?? currentGestureZoom()
+    const { fx, fy } = svgToNormalized2d(svgX, svgY)
+    const next = zoomWindowAt(cur, factor, fx, fy)
     scheduleLiveZoom(next, settleDelayMs)
   }
 
@@ -1389,15 +1345,7 @@
   function pan2dFrom(startView: ZoomWindow, dxSvg: number, dySvg: number, settleDelayMs = 140) {
     const plotW = Math.max(1, W2 - PAD2.r - PAD2.l - 2 * plot2dMeta.xPadInset)
     const plotH = Math.max(1, H2 - PAD2.b - PAD2.t)
-    const dxData = -(dxSvg / plotW) * (startView.x1 - startView.x0)
-    const dyScreen = -(dySvg / plotH)
-    const dyData = (plot2dMeta.yBetterHigh ? -dyScreen : dyScreen) * (startView.y1 - startView.y0)
-    const next = clampZoomWindow({
-      x0: startView.x0 + dxData,
-      x1: startView.x1 + dxData,
-      y0: startView.y0 + dyData,
-      y1: startView.y1 + dyData,
-    })
+    const next = panZoomWindow(startView, dxSvg / plotW, dySvg / plotH, plot2dMeta.yBetterHigh)
     scheduleLiveZoom(next, settleDelayMs)
   }
 
@@ -1406,8 +1354,8 @@
     const pt = clientToSvg2d(ev.clientX, ev.clientY)
     if (!pt) return
     if (pt.x < PAD2.l || pt.x > W2 - PAD2.r || pt.y < PAD2.t || pt.y > H2 - PAD2.b) return
-    const activeZ = pendingLiveZoom ?? liveZoomView ?? zoomView
-    const mode: 'brush' | 'pan' = activeZ && !ev.shiftKey ? 'pan' : 'brush'
+    const activeZ = currentGestureZoom()
+    const mode: 'brush' | 'pan' = !isUnitZoom(activeZ) && !ev.shiftKey ? 'pan' : 'brush'
     drag2d = {
       mode,
       pointerId: ev.pointerId,
@@ -1415,7 +1363,7 @@
       startClientY: ev.clientY,
       startSvgX: pt.x,
       startSvgY: pt.y,
-      startView: activeZ ? { ...activeZ } : { ...UNIT_ZOOM },
+      startView: { ...activeZ },
       moved: false,
     }
   }
@@ -1483,12 +1431,12 @@
       liveZoomView = null
       if (zoomSheetEl) zoomSheetEl.style.transform = ''
       suppressPlotAnim = true
-      zoomView = clampZoomWindow({
+      zoomView = toCommittedZoom(clampZoomWindow({
         x0: bw >= 10 ? nx0 : sv.x0,
         x1: bw >= 10 ? nx1 : sv.x1,
         y0: bh >= 10 ? ny0 : sv.y0,
         y1: bh >= 10 ? ny1 : sv.y1,
-      })
+      }))
     }
   }
 
@@ -1504,12 +1452,18 @@
     if (!el) return
     const onWheel = (ev: WheelEvent) => {
       if (!canZoom2d) return
-      const activeZ = pendingLiveZoom ?? liveZoomView ?? zoomView
+      const activeZ = currentGestureZoom()
+      const atFullFit = isUnitZoom(activeZ)
+      // At 1x fit without Ctrl/Cmd, always let downward scroll move to the scorecard below
+      // and let upward scroll return to the top of the page when scrolled past the header.
+      if (!ev.ctrlKey && !ev.metaKey && atFullFit) {
+        if (ev.deltaY >= 0 || window.scrollY > 24) return
+      }
       const wantsZoom =
         ev.ctrlKey ||
         ev.metaKey ||
+        !atFullFit ||
         chartFocused ||
-        activeZ != null ||
         (ev.deltaY < 0 && window.scrollY <= 24)
       if (!wantsZoom) return
       const pt = clientToSvg2d(ev.clientX, ev.clientY)
@@ -1520,7 +1474,7 @@
     }
     const onTouchStart = (ev: TouchEvent) => {
       if (!canZoom2d) return
-      const activeZ = pendingLiveZoom ?? liveZoomView ?? zoomView
+      const activeZ = currentGestureZoom()
       if (ev.touches.length === 2) {
         const a = ev.touches[0]!
         const b = ev.touches[1]!
@@ -1532,10 +1486,10 @@
             kind: 'pinch',
             startDist: dist,
             startMid: mid,
-            startView: activeZ ? { ...activeZ } : { ...UNIT_ZOOM },
+            startView: { ...activeZ },
           }
         }
-      } else if (ev.touches.length === 1 && activeZ) {
+      } else if (ev.touches.length === 1 && !isUnitZoom(activeZ)) {
         const t = ev.touches[0]!
         touchGesture2d = {
           kind: 'pan',
@@ -1555,25 +1509,7 @@
         const dist = Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY)
         if (dist < 10) return
         const factor = touchGesture2d.startDist / dist
-        const sv = touchGesture2d.startView
-        const xLo = PAD2.l + plot2dMeta.xPadInset
-        const xHi = W2 - PAD2.r - plot2dMeta.xPadInset
-        const yLo = PAD2.t
-        const yHi = H2 - PAD2.b
-        const fx = Math.max(0, Math.min(1, (touchGesture2d.startMid.x - xLo) / Math.max(1, xHi - xLo)))
-        const fyS = Math.max(0, Math.min(1, (touchGesture2d.startMid.y - yLo) / Math.max(1, yHi - yLo)))
-        const fy = plot2dMeta.yBetterHigh ? 1 - fyS : fyS
-        const ax = sv.x0 + fx * (sv.x1 - sv.x0)
-        const ay = sv.y0 + fy * (sv.y1 - sv.y0)
-        const nxSpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.x1 - sv.x0) * factor))
-        const nySpan = Math.max(MIN_ZOOM_SPAN, Math.min(1, (sv.y1 - sv.y0) * factor))
-        const next = clampZoomWindow({
-          x0: ax - fx * nxSpan,
-          x1: ax - fx * nxSpan + nxSpan,
-          y0: ay - fy * nySpan,
-          y1: ay - fy * nySpan + nySpan,
-        })
-        scheduleLiveZoom(next, 180)
+        zoom2dAt(factor, touchGesture2d.startMid.x, touchGesture2d.startMid.y, 180, touchGesture2d.startView)
         justDragged2d = true
       } else if (touchGesture2d.kind === 'pan' && ev.touches.length === 1) {
         const t = ev.touches[0]!
@@ -1595,7 +1531,8 @@
       touchGesture2d = null
     }
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' && (zoomView || liveZoomView) && !codeModalTarget && !inspectedDot && !nearby.length && drawer !== 'rankings') {
+      if (ev.defaultPrevented) return
+      if (ev.key === 'Escape' && isZoomed2d && !codeModalTarget && !inspectedDot && !nearby.length && drawer !== 'rankings') {
         resetZoom2d()
       }
     }
@@ -1681,7 +1618,7 @@
   }
 
   function openDotInspector(lang: HvLangRow, dotIdx: number) {
-    pinLanguage(lang.id)
+    pinLanguage(lang.id, dotIdx)
     inspectedDot = { langId: lang.id, dotIdx }
     const needsFrontier =
       !activeBenchmark && (Boolean(paretoPair.kind) || singlePointNeedsFrontierDetails(lang, chartX, chartY))
@@ -1793,9 +1730,8 @@
     if (active) return `color-mix(in oklab, ${col} 78%, var(--fg))`
     const mix = hasHov ? Math.max(greyMix, 0.82) : smartFade ? greyMix : 0
     if (mix > 0.02) {
-      const colPct = Math.max(6, Math.round((1 - mix) * 78))
-      const neutral = mix > 0.44 ? 'var(--fg-faint)' : 'var(--fg-muted)'
-      return `color-mix(in oklab, ${col} ${colPct}%, ${neutral})`
+      const colPct = Math.max(8, Math.round((1 - mix) * 78))
+      return `color-mix(in oklab, ${col} ${colPct}%, var(--fg-muted))`
     }
     return `color-mix(in oklab, ${col} ${Math.round(64 + effProm * 14)}%, var(--fg))`
   }
@@ -2472,8 +2408,9 @@
   )
 
   const filteredRankEntries = $derived.by(() => {
+    const indexed = rankedEntries.map((entry, i) => ({ entry, rank: i + 1 }))
     const q = rankingsSearch.trim().toLowerCase()
-    if (!q) return rankedEntries
+    if (!q) return indexed
     const scoreMatch = (l: HvLangRow) => {
       const short = plotName(l).toLowerCase()
       const full = l.label.toLowerCase()
@@ -2481,9 +2418,9 @@
       if (short.startsWith(q) || full.startsWith(q)) return 1
       return 2
     }
-    return rankedEntries
-      .filter(e => e.lang.label.toLowerCase().includes(q) || plotName(e.lang).toLowerCase().includes(q))
-      .sort((a, b) => scoreMatch(a.lang) - scoreMatch(b.lang))
+    return indexed
+      .filter(({ entry }) => entry.lang.label.toLowerCase().includes(q) || plotName(entry.lang).toLowerCase().includes(q))
+      .sort((a, b) => scoreMatch(a.entry.lang) - scoreMatch(b.entry.lang) || a.rank - b.rank)
   })
 
   const selectableLangs = $derived.by(() => {
@@ -2496,6 +2433,7 @@
     if (!list.length) return
     const curIdx = list.findIndex(l => l.id === pinnedLang?.id)
     const next = list[((curIdx < 0 ? 0 : curIdx) + delta + list.length) % list.length]!
+    hoveredDot = null
     pinLanguage(next.id)
     liveNotice = `${next.label} selected`
   }
@@ -2504,6 +2442,7 @@
     const curve = activeFocusCurve
     if (!curve || curve.pts.length <= 1) return
     const next = Math.max(0, Math.min(curve.pts.length - 1, activeDotIdx + delta))
+    hoveredDot = null
     selectedDotIdx = next
     const rawPt = curve.rawPts[next]
     if (focusLang && rawPt) {
@@ -2515,8 +2454,8 @@
     if (plotMode !== '2d' && !activeBenchmark) return
     if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLSelectElement || ev.target instanceof HTMLTextAreaElement) return
     if (ev.shiftKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight' || ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
-      const z = pendingLiveZoom ?? liveZoomView ?? zoomView
-      if (!z) return
+      const z = currentGestureZoom()
+      if (isUnitZoom(z)) return
       ev.preventDefault()
       const stepX = (z.x1 - z.x0) * 0.14
       const stepY = (z.y1 - z.y0) * 0.14
@@ -2840,11 +2779,11 @@
             </span>
             {#if focusLang && fm}
               <span class="fade-cue-sel">
-                {plotName(focusLang)}{#if !focusLang.isDisp} ({fm.year}){/if}:
+                {plotName(focusLang)}{#if !focusLang.isDisp}{' '}({fm.year}){/if}:
                 {#if focusLang.isDisp}
                   <strong>0% muted</strong> (always highlighted)
                 {:else}
-                  <strong>{Math.round(fm.greyMix * 100)}% muted</strong> · age {Math.round(fm.ageFactor * 100)}% · clutter {Math.round(fm.clutter * 100)}%{fm.isParetoFront ? ' · Pareto front' : ` · front layer ${fm.frontLayer}`}
+                  background fade <strong>{Math.round(fm.greyMix * 100)}%</strong> (highlighted while selected) · age {Math.round(fm.ageFactor * 100)}% · clutter {Math.round(fm.clutter * 100)}%{fm.isParetoFront ? ' · Pareto front' : ` · front layer ${fm.frontLayer}`}
                 {/if}
               </span>
             {/if}
@@ -2960,7 +2899,7 @@
                   class="zoom-btn"
                   aria-label="Zoom out"
                   title="Zoom out (−)"
-                  disabled={!activeZoomView}
+                  disabled={!isZoomed2d}
                   onclick={() => zoom2dBy(1.5)}
                 >−</button>
                 <output class="zoom-factor" aria-label="Zoom level" aria-live="off">
@@ -2979,7 +2918,7 @@
                   class="zoom-btn zoom-fit"
                   aria-label="Reset zoom"
                   title="Fit all languages (0 or Esc)"
-                  disabled={!activeZoomView}
+                  disabled={!isZoomed2d}
                   onclick={resetZoom2d}
                 >Fit</button>
               </div>
@@ -3012,7 +2951,7 @@
             bind:this={svg2dEl}
             class="plot-svg plot-2d"
             class:zoomable={canZoom2d}
-            class:zoomed={!!activeZoomView}
+            class:zoomed={isZoomed2d}
             class:panning={panActive}
             class:brushing={!!brushRect}
             onclickcapture={inspectTap}
@@ -3154,7 +3093,7 @@
                   {@const isHov = hoveredLang?.id === lb.lang.id}
                   {@const active = isPin || isHov}
                   {@const hasHov = hoveredLang != null}
-                  {@const lblOpacity = isHov ? 1 : hasHov ? (lb.lang.isDisp || isPin ? 0.86 : 0.18) : active || lb.lang.isDisp ? 1 : smartFade ? 0.34 + (1 - greyMix) * 0.64 : 0.46 + effProm * 0.52}
+                  {@const lblOpacity = isHov ? 1 : hasHov ? (lb.lang.isDisp || isPin ? 0.88 : 0.24) : active || lb.lang.isDisp ? 1 : smartFade ? 0.58 + (1 - greyMix) * 0.40 : 0.56 + effProm * 0.42}
                   {@const lblFill = langLabelColor(col, greyMix, effProm, active, hasHov, Boolean(lb.lang.isDisp))}
                   {@const fs = isHov ? Math.min(14, Math.max(lb.fontSize * 1.1, 10)) : lb.fontSize}
                   {@const haloW = +(fs * 0.44).toFixed(2)}
@@ -3331,7 +3270,8 @@
         </div>
 
       {:else if plotMode === 'profile'}
-        <svg class="plot-svg" onclickcapture={inspectTap} viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label="Multi-Axis Capability Profile">
+        <div class="plot-stage plot-stage-profile" bind:this={stageEl}>
+        <svg class="plot-svg plot-2d" onclickcapture={inspectTap} viewBox={`0 0 ${W2} ${H2}`} role="img" aria-label="Multi-Axis Capability Profile">
           {#each [0, 25, 50, 75, 100] as yv}
             {@const y = profY(yv)}
             <line x1={phone.current ? 31 : PAD2.l} y1={y} x2={W2 - PAD2.r} y2={y} class="gridline" />
@@ -3403,6 +3343,7 @@
             </g>
           {/each}
         </svg>
+        </div>
 
       {:else if plotMode === 'crossover'}
         <CrossoverView
@@ -3605,18 +3546,27 @@
   </div>
 
   <!-- Slide-Over Searchable Rankings Drawer -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <dialog
     bind:this={rankingsDialogEl}
     class="rank-dialog"
     aria-label="Language rankings"
-    onclose={() => { if (drawer === 'rankings') drawer = null }}
-    onclick={ev => { if (ev.target === rankingsDialogEl) drawer = null }}
+    onclose={closeRankingsDrawer}
+    oncancel={ev => { ev.preventDefault(); closeRankingsDrawer() }}
+    onkeydown={ev => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault()
+        ev.stopPropagation()
+        closeRankingsDrawer()
+      }
+    }}
+    onclick={ev => { if (ev.target === rankingsDialogEl) closeRankingsDrawer() }}
   >
     {#if drawer === 'rankings'}
       <div class="rank-drawer-inner">
         <header class="rank-drawer-head">
           <h2>Rankings</h2>
-          <button type="button" class="rank-close" aria-label="Close rankings" onclick={() => (drawer = null)}>✕</button>
+          <button type="button" class="rank-close" aria-label="Close rankings" onclick={closeRankingsDrawer}>✕</button>
         </header>
 
         <div class="rank-drawer-summary mono">
@@ -3632,7 +3582,7 @@
             <div class="rs-chip">
               <span class="kicker">DISP</span>
               <strong class:ok={dispRibbonEntry.primary !== '—'}>{dispRibbonEntry.primary === '—' ? 'unmeasured' : dispRibbonEntry.primary}</strong>
-              <button type="button" class="inline-ev-btn" onclick={() => { drawer = null; openLedger(dispNumbersJump.tab) }}>
+              <button type="button" class="inline-ev-btn" onclick={() => { closeRankingsDrawer(); openLedger(dispNumbersJump.tab) }}>
                 {dispNumbersJump.label}
               </button>
             </div>
@@ -3659,24 +3609,31 @@
             onkeydown={ev => {
               if (ev.key === 'Escape') {
                 ev.preventDefault()
-                drawer = null
+                ev.stopPropagation()
+                closeRankingsDrawer()
               } else if (ev.key === 'Enter' && filteredRankEntries.length > 0) {
                 ev.preventDefault()
-                pinLanguage(filteredRankEntries[0]!.lang.id)
-                drawer = null
+                pinLanguage(filteredRankEntries[0]!.entry.lang.id)
+                closeRankingsDrawer()
               }
             }}
           />
           <div class="rank-top">
             {#if !activeBenchmark && plotMode === '2d'}
               <label>Rank by
-                <WheelPicker ariaLabel="Rank by" value={effRankSort}
-                  items={[
-                    { id: 'y', label: ySpec.title },
-                    { id: 'combined', label: 'Both axes · average' },
-                    { id: 'x', label: xSpec.title },
-                  ] as const}
-                  onSelect={id => { rankSortMode = id; pushUrlState() }} />
+                <select
+                  class="rank-sort-select"
+                  aria-label="Rank by"
+                  value={effRankSort}
+                  onchange={ev => {
+                    rankSortMode = (ev.currentTarget as HTMLSelectElement).value as 'y' | 'x' | 'combined'
+                    pushUrlState()
+                  }}
+                >
+                  <option value="y">{ySpec.title}</option>
+                  <option value="combined">Both axes · average</option>
+                  <option value="x">{xSpec.title}</option>
+                </select>
               </label>
             {:else}
               <strong>{activeBenchmark?.name ?? (plotMode === 'profile' ? 'Profile average' : plotMode === 'crossover' ? 'Amortized total time' : '3D numeric balance')}</strong>
@@ -3689,7 +3646,7 @@
         </div>
 
         <div class="rank-list">
-          {#each filteredRankEntries as entry, idx (entry.lang.id)}
+          {#each filteredRankEntries as { entry, rank } (entry.lang.id)}
             {@const l = entry.lang}
             {@const bmTask = activeBenchmark ? effTask(l, activeBenchmark.id) : null}
             {@const evidence = dispEvidence(l, true)}
@@ -3700,10 +3657,10 @@
               tabindex="0"
               onmouseenter={() => (hoveredLangId = l.id)}
               onmouseleave={() => { if (hoveredLangId === l.id) hoveredLangId = null }}
-              onclick={() => { pinLanguage(l.id); drawer = null }}
-              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinLanguage(l.id); drawer = null } }}
+              onclick={() => { pinLanguage(l.id); closeRankingsDrawer() }}
+              onkeydown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pinLanguage(l.id); closeRankingsDrawer() } }}
             >
-              <span class="mono muted">{idx + 1}</span>
+              <span class="mono muted">{rank}</span>
               <div class="rank-mid">
                 <div class="rank-name">
                   <LangLogo id={l.id} size={15} />
@@ -3726,7 +3683,7 @@
                         class="ev-link local mono"
                         onclick={ev => {
                           ev.stopPropagation()
-                          drawer = null
+                          closeRankingsDrawer()
                           openLedger(activeBenchmark?.domain === 'd5' ? 'proofs' : 'elf')
                         }}
                       >{bmTask.provenance.label} ⊞</button>
@@ -3968,6 +3925,7 @@
     <DotInspectorModal
       state={dotInspectorState}
       onSelectDotIdx={idx => {
+        selectedDotIdx = idx
         if (inspectedDot) inspectedDot = { ...inspectedDot, dotIdx: idx }
       }}
       onRetryLoad={ensureFrontierDetailsLoaded}
@@ -4495,7 +4453,7 @@
   @media (max-width: 700px) {
     .plot-panel.fullscreen-panel { padding: 0.5rem 0.6rem 0.6rem; border-radius: 8px; }
     .plot-title { font-size: 1.05rem; }
-    .plot-stage { height: clamp(350px, calc(100dvh - 395px), 450px); min-height: 340px; }
+    .plot-stage { height: clamp(336px, calc(100dvh - 410px), 434px); min-height: 330px; }
     .ax-tick, .pt-lbl { font-size: 10px; }
     .ax-title, .ax-ideal { font-size: 9.5px; }
     .plot-3d :is(.pt-lbl, .ax-title, .ax-ideal) { font-size: 14px; }
@@ -4602,7 +4560,23 @@
   .rank-top { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; font-size: 0.78rem; }
   .rank-unit { font-size: 0.68rem; text-transform: uppercase; }
   .rank-top label { display: flex; align-items: center; gap: 0.5rem; width: 100%; font-weight: 600; }
-  .rank-top :global(.schip-wrap) { flex: 1; font-weight: 500; }
+  .rank-sort-select {
+    flex: 1;
+    min-height: 34px;
+    padding: 0.25rem 0.55rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .rank-sort-select:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent) 30%, transparent);
+  }
   .rank-sub {
     font-size: 0.68rem;
   }

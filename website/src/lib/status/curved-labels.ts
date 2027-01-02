@@ -144,7 +144,7 @@ export const LANG_YEAR: Record<string, number> = {
   elixir: 2011,
   julia: 2012,
   typescript: 2012,
-  lean4: 2013,
+  lean4: 2021,
   swift: 2014,
   crystal: 2014,
   cakeml: 2014,
