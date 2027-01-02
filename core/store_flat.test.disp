@@ -51,3 +51,13 @@ test Ops.split_facts([second], Ctx.new(next, 5), before) = next
 let learned := Ops.after_subst(ctx, next)
 test env_has_pair(learned.eqs, ENV_EQ, v_sym(1), v_sym(4)) = true
 test env_has_pair(learned.eqs, ENV_EQ, v_sym(2), v_sym(3)) = true
+
+// Parameterized module aliases resolve dotted `impl` methods (`Alias.Ops.*`, `Alias.Ty.*`, `Alias.Cert.*`)
+// from the alias's own instantiated module rather than leaking to ambient `open use` bindings.
+let BuckK := use raw "kernel.disp"
+let FlatK := use raw "kernel.disp" { Store := FlatStore }
+test FlatK.Ops.read = Ops.read
+test FlatK.Ops.read == BuckK.Ops.read = false
+test FlatK.Ty.assume = Ty.assume
+test FlatK.Ty.assume == BuckK.Ty.assume = false
+test FlatK.Cert.new(ROW_BASE, [], Unit, t, t) = Cert.new(ROW_BASE, [], Unit, t, t)

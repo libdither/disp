@@ -957,7 +957,7 @@ class RsiPhase0Tests(unittest.TestCase):
             "proposal_id": "trie-v1",
             "module": "lib/checkers/trie_checker_e2e.disp",
             "test_module": "lib/checkers/trie_checker_e2e.test.disp",
-            "candidate_checker": "F_trie_min",
+            "candidate_checker": "F_trie_flat",
             "binding_mode": "concrete",
             "refinement_theorem": "trie_cert_walk_refines",
             "target": "kernel",
@@ -1164,7 +1164,7 @@ class RsiPhase0Tests(unittest.TestCase):
             "proposal_id": "trie-fragment-mismatch",
             "module": "lib/checkers/trie_checker_e2e.disp",
             "test_module": "lib/checkers/trie_checker_e2e.test.disp",
-            "candidate_checker": "F_trie_min",
+            "candidate_checker": "F_trie_flat",
             "binding_mode": "concrete",
             "refinement_theorem": "trie_cert_walk_refines",
             "target": "kernel",
@@ -1191,7 +1191,7 @@ class RsiPhase0Tests(unittest.TestCase):
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                     self.assertTrue(theorem_was_verified(r.stderr, chk, "gate_bound_refinement", wt=ROOT))
                 else:
-                    self.assertNotEqual(r.returncode, 0, "fragment theorem must NOT certify full F_trie_min")
+                    self.assertNotEqual(r.returncode, 0, "fragment theorem must NOT certify full F_trie_flat")
 
     def test_checker_ab_ba_scoring_integer_ns_strict_alternation_and_payback(self) -> None:
         good_heldout = [
@@ -1268,7 +1268,7 @@ class RsiPhase0Tests(unittest.TestCase):
             "proposal_id": "trie-v1",
             "module": "lib/checkers/trie_checker_e2e.disp",
             "test_module": "lib/checkers/trie_checker_e2e.test.disp",
-            "candidate_checker": "F_trie_min",
+            "candidate_checker": "F_trie_flat",
             "binding_mode": "concrete",
             "refinement_theorem": "trie_cert_walk_refines",
             "target": "kernel",

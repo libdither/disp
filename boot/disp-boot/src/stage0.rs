@@ -3310,6 +3310,21 @@ fn elab_expr_cir(
                         }
                     }
                 }
+            } else if let Some(dotted) = expr_dotted_name(recv) {
+                let full = format!("{dotted}.{fld}");
+                if let Some((rv, rest)) = dotted.split_once('.') {
+                    if !bound.contains(rv) {
+                        if let Some(&h) = scope.bindings.get(&full) {
+                            return Ok(Cir::Lit(h));
+                        }
+                        let q = format!("{rest}.{fld}");
+                        if let Some(rm) = scope.rec_meta.get(rv) {
+                            if let Some((_, h)) = rm.iter().rev().find(|(k, _)| k == &q) {
+                                return Ok(Cir::Lit(*h));
+                            }
+                        }
+                    }
+                }
             }
             if let Some(&h) = scope.bindings.get(fld) {
                 let rc = elab_expr_cir(arena, scope, bound, recv, budget)?;

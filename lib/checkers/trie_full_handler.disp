@@ -12,7 +12,7 @@ let elab_settings := { ...elab_settings, seed_depth := 8 }
 open use "../virtual_double/cell.disp"
 open use "../virtual_double/repr.disp"
 open use "../../core/primitives.disp"
-open use "min_kernel_typed.disp"
+open use "flat_kernel_typed.disp"
 open use "trie_memo_checker.disp"
 open use "trie_fast_ops.disp"
 open use "trie_full_store.disp"

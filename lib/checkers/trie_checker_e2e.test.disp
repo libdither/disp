@@ -1,7 +1,7 @@
 // Verified test suite for `lib/checkers/trie_checker_e2e.disp`.
 // Kernel-verifies `trie_has_typed_cell`, `trie_resolve_head_cell`, `trie_typed_handler_cell`,
 // `trie_cert_walk_view`, and `trie_cert_walk_refines` (Part 1 simplified fragment) under `--verify`,
-// and differentially tests the experimental runnable 17-op `F_trie_min` / 19-op `F_trie_prod` checkers
+// and differentially tests the experimental runnable 17-op `F_trie_flat` / 19-op `F_trie_prod` checkers
 // against flat-store and bucket-store `core/kernel.disp`.
 // lint-allow-file(no-tree-type)
 open use "../surface.disp"
@@ -97,7 +97,7 @@ test walk_view.value(w_bad_row) = false
 test walk_view_coll.value(w_parent) = true
 test walk_view_coll.value(w_miss) = false
 
-// ---- 4. Experimental 17-op `F_trie_min` / 19-op `F_trie_prod` vs `FlatK.check_cert` & `core/kernel.disp` ----
+// ---- 4. Experimental 17-op `F_trie_flat` / 19-op `F_trie_prod` vs `FlatK.check_cert` & `core/kernel.disp` ----
 
 let F_trie_const := make_trie_checker(5, const_hash5)
 
@@ -108,15 +108,15 @@ let c_reuse_m := Prod.D_prod(Bench.cert_reuse_left)
 let c_tr_add_m := Prod.D_prod(Bench.cert_tr_add)
 let c_tr_ack_m := Prod.D_prod(Bench.cert_tr_ack)
 
-test F_trie_min(c_nat_add_m) = true
-test F_trie_min(c_add_rhs_m) = true
-test F_trie_min(c_ack_m) = true
-test F_trie_min(c_reuse_m) = true
-test F_trie_min(c_tr_add_m) = true
-test F_trie_min(c_tr_ack_m) = true
+test F_trie_flat(c_nat_add_m) = true
+test F_trie_flat(c_add_rhs_m) = true
+test F_trie_flat(c_ack_m) = true
+test F_trie_flat(c_reuse_m) = true
+test F_trie_flat(c_tr_add_m) = true
+test F_trie_flat(c_tr_ack_m) = true
 
-test F_trie_min_d3(c_nat_add_m) = true
-test F_trie_min_h5(c_ack_m) = true
+test F_trie_flat_d3(c_nat_add_m) = true
+test F_trie_flat_h5(c_ack_m) = true
 test F_trie_const(c_add_rhs_m) = true
 
 test F_trie_prod(Bench.cert_nat_add) = true
@@ -147,18 +147,18 @@ let cert_pf := {c} => {
 let c_tampered_add := mk_cert(K.ROW_IND, [], FlatK.Fn(Nat, FlatK.Fn(Nat, Nat)), t, cert_pf(c_nat_add_m))
 
 test FlatK.check_cert(c_multi_ok_first) = true
-test F_trie_min(c_multi_ok_first) = true
+test F_trie_flat(c_multi_ok_first) = true
 test FlatK.check_cert(c_multi_ok_last) = true
-test F_trie_min(c_multi_ok_last) = true
-test F_trie_min_d3(c_multi_ok_last) = true
+test F_trie_flat(c_multi_ok_last) = true
+test F_trie_flat_d3(c_multi_ok_last) = true
 test F_trie_const(c_multi_ok_last) = true
 
 test FlatK.check_cert(c_multi_bad_val) = false
-test F_trie_min(c_multi_bad_val) = false
-test F_trie_min(c_bad_row) = false
+test F_trie_flat(c_multi_bad_val) = false
+test F_trie_flat(c_bad_row) = false
 test F_trie_prod(c_bad_row) = false
-test F_trie_min(c_tampered_add) = false
-test F_trie_min(t) = false
+test F_trie_flat(c_tampered_add) = false
+test F_trie_flat(t) = false
 test F_trie_prod(t) = false
 
 // ---- 6. Differential coverage: W (13/14), WRec (16), Intensional (17/18), Memo/Pred & malformed continuations ----
@@ -199,24 +199,24 @@ let c_malformed_w := mk_cert(K.ROW_INTENSIONAL, [], w_empty_ty, (true, {_x} => t
 let c_malformed_piapp := mk_cert(K.ROW_BASE, [], FlatK.Unit, t, Eff.eff_op((7, t), t))
 
 test FlatK.check_cert(c_w_intro) = true
-test F_trie_min(c_w_intro) = true
+test F_trie_flat(c_w_intro) = true
 test FlatK.check_cert(c_w_unpack) = true
-test F_trie_min(c_w_unpack) = true
+test F_trie_flat(c_w_unpack) = true
 test FlatK.check_cert(c_wrec) = true
-test F_trie_min(c_wrec) = true
+test F_trie_flat(c_wrec) = true
 test FlatK.check_cert(c_int_split) = true
-test F_trie_min(c_int_split) = true
+test F_trie_flat(c_int_split) = true
 test FlatK.check_cert(c_int_eq_neq) = true
-test F_trie_min(c_int_eq_neq) = true
+test F_trie_flat(c_int_eq_neq) = true
 test FlatK.check_cert(c_int_eq_same) = true
-test F_trie_min(c_int_eq_same) = true
+test F_trie_flat(c_int_eq_same) = true
 test FlatK.check_cert(c_memo_pred) = true
-test F_trie_min(c_memo_pred) = true
+test F_trie_flat(c_memo_pred) = true
 test FlatK.check_cert(c_malformed_split) = false
-test F_trie_min(c_malformed_split) = false
+test F_trie_flat(c_malformed_split) = false
 test FlatK.check_cert(c_malformed_caseeq) = false
-test F_trie_min(c_malformed_caseeq) = false
+test F_trie_flat(c_malformed_caseeq) = false
 test FlatK.check_cert(c_malformed_w) = false
-test F_trie_min(c_malformed_w) = false
+test F_trie_flat(c_malformed_w) = false
 test FlatK.check_cert(c_malformed_piapp) = false
-test F_trie_min(c_malformed_piapp) = false
+test F_trie_flat(c_malformed_piapp) = false

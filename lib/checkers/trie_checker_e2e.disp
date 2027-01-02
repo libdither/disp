@@ -5,7 +5,7 @@
 //     `trie_cert_walk_view` (`ReprView`), and `trie_cert_walk_refines` (`RefinesType`) for the
 //     simplified typed-lookup/sequence handler fragment (not yet the full 17-op Layer 1 dispatcher).
 // Part 2 (experimental uncertified runnable checker):
-//   - `make_trie_checker(d, hash)`, `F_trie_min`, `F_trie_min_d3`, `F_trie_min_h5` (all 17 minimal-kernel ops),
+//   - `make_trie_checker(d, hash)`, `F_trie_flat`, `F_trie_flat_d3`, `F_trie_flat_h5` (all 17 minimal-kernel ops),
 //     and `F_trie_prod` (all 19 production ops via `prod_translator.disp`'s `D_prod`).
 //   - Not certified by Part 1's fragment theorem; blocked from autonomous promotion by `checker_gate.py`.
 // lint-allow-file(no-tree-type, max-params)
@@ -213,7 +213,7 @@ trie_cert_walk_refines : {d : Nat, hash : Tree -> List(Bool)} ->
 		{c} => trie_cert_walk_eq(d, hash, c))
 
 // ================================================================
-// Part 2: Experimental uncertified runnable 17-op minimal (`F_trie_min`) / 19-op production (`F_trie_prod`) checker
+// Part 2: Experimental uncertified runnable 17-op minimal (`F_trie_flat`) / 19-op production (`F_trie_prod`) checker
 // (Top-level closed combinators taking `cfg := (d, hash)` to avoid closure blowup; separate from Part 1's theorem.)
 // ================================================================
 
@@ -906,11 +906,11 @@ raw make_trie_checker := {d, hash} => {
 }
 
 /// Depth-5 (`32` buckets, `env_key_hash5`) Layer 2 `TrieEnv` checker for flat-store `core/kernel.disp` certs.
-raw F_trie_min := make_trie_checker(5, env_key_hash5)
+raw F_trie_flat := make_trie_checker(5, env_key_hash5)
 /// Depth-3 (`8` buckets, `env_key_hash5`) Layer 2 `TrieEnv` checker for depth sensitivity benchmarking.
-raw F_trie_min_d3 := make_trie_checker(3, env_key_hash5)
+raw F_trie_flat_d3 := make_trie_checker(3, env_key_hash5)
 /// Depth-5 (`tree_hash5`) Layer 2 `TrieEnv` checker for hash-function A/B comparison.
-raw F_trie_min_h5 := make_trie_checker(5, tree_hash5)
+raw F_trie_flat_h5 := make_trie_checker(5, tree_hash5)
 raw let Prod := use "prod_translator.disp"
 /// Production-compatible Layer 2 `TrieEnv` checker accepting `core/kernel.disp` certs via `D_prod`.
-raw F_trie_prod := make_translated(Prod.D_prod, F_trie_min)
+raw F_trie_prod := make_translated(Prod.D_prod, F_trie_flat)
