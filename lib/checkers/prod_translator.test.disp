@@ -3,7 +3,7 @@
 open use "../surface.disp"
 open use "../../core/primitives.disp"
 open use "../../core/eff.disp"
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use "checker_refinement.disp"
 open use "prod_translator.disp"
 

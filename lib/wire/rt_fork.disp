@@ -154,7 +154,7 @@ raw let rt_fork_alu := {add_fn, or_fn, shl_fn, fl_add_fn, fl_logic_fn} =>
 let rt_fork_base_run := x86_load_state(append(rt_fork_base_x86, [XInstr.Ret]))
 let rt_fork_opt_run := x86_load_state(append(rt_fork_opt_x86, [XInstr.Ret]))
 
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use raw "../../core/sym_machine.disp"
 open use raw "../prover/auto.disp"
 

@@ -1,6 +1,6 @@
 // Runtime test suite for `lib/checkers/rule_elim_bench.disp` (discovered by `native-library`).
 open use "../surface.disp"
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use "rule_elim_bench.disp"
 
 // Baseline acceptance on fast explicit benchmark certs

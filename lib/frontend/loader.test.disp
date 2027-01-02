@@ -1,4 +1,4 @@
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use "../surface.disp"
 open use raw "../raw_util.disp"
 open use raw "state.disp"

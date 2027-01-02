@@ -1,6 +1,6 @@
 open use "../surface.disp"
 open use "../../core/primitives.disp"
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use "checker_refinement.disp"
 
 // Hop 1 smoke tests: malformed cert rejected fast, valid cert accepted.

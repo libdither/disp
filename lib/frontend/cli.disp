@@ -17,7 +17,7 @@
 //   disp opt [meta_standalone flags...]
 //   disp self-build [--with-optimizer] [--aarch64-dag] [--no-x86-opt] [--no-view-cache] [--memoize=name] [--x86=name] -o <out>
 // lint-allow-file(no-trivial-alias, no-tree-type, no-raw-tag-pair, prefer-if-let, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
-raw open use "../../core/kernel.disp"
+raw open use raw "../../core/kernel.disp"
 raw open use raw "../../core/sym_machine.disp"
 raw open use raw "../prover/auto.disp"
 raw open use raw "../prelude.disp"
@@ -495,7 +495,7 @@ raw let cli_core_export_cmd := {argv, pins} => {
 	let lean_p := cli_join_path(root, if (is_ext) { "core/lean/ExtTree.lean" } else { "core/lean/KernelTree.lean" })
 	let rocq_p := cli_join_path(root, if (is_ext) { "core/rocq/ExtTree.v" } else { "core/rocq/KernelTree.v" })
 	let root_nm := if (is_ext) { "check_power_cert" } else { "check_cert" }
-	res <- cli_compile_file_pinned(src_p, false, [], [], false, [], pins)
+	res <- cli_compile_file_pinned(src_p, not(is_ext), [], [], false, [], pins)
 	if (res.fst != "Ok") { cli_die(1, raw_str_concat(["disp core-export: compile failed: ", res.snd])) }
 	else {
 		let (art, _cache) := res.snd

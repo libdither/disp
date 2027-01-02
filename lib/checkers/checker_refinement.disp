@@ -3,8 +3,8 @@
 open use "../surface.disp"
 let elab_settings := { ...elab_settings, seed_depth := 10 }
 open use "../../core/primitives.disp"
-open use "../../core/sym_machine.disp"
-open use "../../core/kernel.disp"
+open use raw "../../core/sym_machine.disp"
+open use raw "../../core/kernel.disp"
 open use "../theory/checker.disp"
 
 // Re-export `RefinesType` from `lib/theory/checker.disp` (matches `TransferCore.refinesType` bit-for-bit).

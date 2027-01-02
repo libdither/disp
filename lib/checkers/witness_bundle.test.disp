@@ -3,7 +3,7 @@
 open use "../surface.disp"
 open use "../../core/primitives.disp"
 open use "../../core/eff.disp"
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use "witness_bundle.disp"
 
 test check_cert(cert_hop1) = true

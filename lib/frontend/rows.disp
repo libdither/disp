@@ -1,5 +1,5 @@
 // Both rewrite guards and the batch checker use the importing module's row.
-raw open use "../../core/kernel.disp"
+raw open use raw "../../core/kernel.disp"
 raw open use raw "../prelude.disp"
 raw open use raw "../raw_util.disp"
 

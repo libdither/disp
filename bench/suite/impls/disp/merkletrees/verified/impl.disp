@@ -2,7 +2,7 @@
 // Every theorem is proved directly over the executed `build_mtree` and `verify_mtree` over real SplitMix64 `U64` hashes.
 open use "lib/surface.disp"
 open use "lib/wasm/u64.disp"
-open use "core/kernel.disp"
+open use raw "core/kernel.disp"
 open use "lib/prover/auto.disp"
 
 let U64 := Tree

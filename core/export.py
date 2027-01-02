@@ -48,34 +48,158 @@ def unpack(data):
     return nodes
 
 
+def _strip_comments(source):
+    return "\n".join(re.sub(r'"(?:[^"\\]|\\.)*"|//.*$', "", line) for line in source.splitlines())
+
+
+def _extract_leading_pi_binders(ty_text):
+    """Extract parameter names from leading `{x : T, y : U} -> ...` groups (mirroring `peel_pi_groups`)."""
+    params = []
+    i, n = 0, len(ty_text)
+    while i < n:
+        while i < n and ty_text[i].isspace():
+            i += 1
+        if i >= n or ty_text[i] != "{":
+            break
+        depth, start = 0, i + 1
+        while i < n:
+            if ty_text[i] == "{":
+                depth += 1
+            elif ty_text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        if depth != 0:
+            break
+        group = ty_text[start:i]
+        i += 1
+        # Split top-level comma-separated `name : type` entries inside `{ ... }`.
+        bdepth, pdepth, seg_start = 0, 0, 0
+        for j, ch in enumerate(group + ","):
+            if ch == "{":
+                bdepth += 1
+            elif ch == "}":
+                bdepth -= 1
+            elif ch == "(":
+                pdepth += 1
+            elif ch == ")":
+                pdepth -= 1
+            elif ch == "," and bdepth == 0 and pdepth == 0:
+                seg = group[seg_start:j].strip()
+                m = re.match(r"(\w+)\s*:", seg)
+                if m:
+                    params.append(m.group(1))
+                seg_start = j + 1
+        while i < n and ty_text[i].isspace():
+            i += 1
+        if ty_text[i:i + 2] == "->":
+            i += 2
+        else:
+            break
+    return params
+
+
+def extract_decl_params(text, pos, allow_doc=True):
+    """Given `pos` right after a decl name in comment-stripped source, return `(matched, params, end_pos)`.
+
+    Supports `:= {a, b} =>`, `: T := {a, b} =>`, and `: {a : A, b : B} -> R :=> [{c} =>]`.
+    """
+    n = len(text)
+    i = pos
+    while i < n and text[i].isspace():
+        i += 1
+    is_doc = text[i:i + 2] == "::"
+    if is_doc and not allow_doc:
+        return False, [], pos
+    ty_text = None
+    if text[i:i + 2] == ":=":
+        is_arrow = text[i:i + 3] == ":=>"
+        i += 3 if is_arrow else 2
+    elif is_doc or (i < n and text[i] == ":"):
+        i += 2 if is_doc else 1
+        ty_start = i
+        bdepth, pdepth = 0, 0
+        while i < n:
+            ch = text[i]
+            if ch == "{":
+                bdepth += 1
+            elif ch == "}":
+                bdepth -= 1
+            elif ch == "(":
+                pdepth += 1
+            elif ch == ")":
+                pdepth -= 1
+            elif bdepth == 0 and pdepth == 0 and text[i:i + 2] == ":=":
+                break
+            i += 1
+        if text[i:i + 2] != ":=":
+            return False, [], pos
+        ty_text = text[ty_start:i]
+        is_arrow = text[i:i + 3] == ":=>"
+        i += 3 if is_arrow else 2
+    else:
+        return False, [], pos
+    params = _extract_leading_pi_binders(ty_text) if (is_arrow and ty_text is not None) else []
+    while i < n and text[i].isspace():
+        i += 1
+    m = re.match(r"\{\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*\s*,?)?\s*\}\s*=>", text[i:])
+    if m:
+        if m.group(1):
+            params.extend(s.strip() for s in m.group(1).split(",") if s.strip())
+        i += m.end()
+    return True, params, i
+
+
 def impl_methods(source):
+    text = _strip_comments(source)
     methods = {}
     depth = 0
-    for line in source.splitlines():
-        line = re.sub(r'"(?:[^"\\]|\\.)*"|//.*$', "", line)
-        if depth == 0:
-            head = re.match(r"\s*(?:raw\s+)?impl\s+(\w+)\s*\{", line)
-            if not head:
-                continue
-            name = head[1]
-        elif depth == 1:
-            decl = re.match(r"\s*(rec\s+)?(\w+)\s*:=\s*(?:\{([^}]*)\}\s*=>)?", line)
-            if decl:
-                params = [s.strip() for s in (decl[3] or "").split(",") if s.strip()]
-                methods[f"{name}.{decl[2]}"] = (params, 0 if decl[1] else None)
-        depth += line.count("{") - line.count("}")
+    in_impl = None
+    i, n = 0, len(text)
+    line_start = True
+    while i < n:
+        if line_start:
+            line_start = False
+            if depth == 0:
+                head = re.match(r"[ \t]*(?:raw\s+)?impl\s+(\w+)\s*\{", text[i:])
+                if head:
+                    in_impl = head.group(1)
+                    depth = 1
+                    i += head.end()
+                    continue
+            elif depth == 1 and in_impl is not None:
+                decl = re.match(r"[ \t]*(?:raw\s+)?(rec\s+)?(\w+)\b", text[i:])
+                if decl and decl.group(2) not in ("let", "open", "export", "test", "impl", "raw"):
+                    ok, params, end_pos = extract_decl_params(text, i + decl.end(), allow_doc=True)
+                    if ok:
+                        methods[f"{in_impl}.{decl.group(2)}"] = (params, 0 if decl.group(1) else None)
+                        i = end_pos
+                        continue
+        ch = text[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                in_impl = None
+        elif ch == "\n":
+            line_start = True
+        i += 1
     return methods
 
 
 def parse_raw_defs(path: Path):
-    """Return ordered list of top-level `raw [rec] name :=` names in a disp file."""
+    """Return ordered list of top-level `raw [rec] name [: T] :=` / `:=>` names in a disp file."""
+    text = _strip_comments(path.read_text())
     names = []
-    for line in path.read_text().splitlines():
-        m = re.match(r"^[ \t]*raw\s+(?:rec\s+)?(\w+)(?:\s*:[^:=\n]+)?\s*:=", line)
-        if m:
-            name = m.group(1)
-            if name not in SKIP_DEFS and name not in names:
-                names.append(name)
+    for m in re.finditer(r"^[ \t]*raw\s+(?:rec\s+)?(\w+)\b", text, re.M):
+        name = m.group(1)
+        if name in ("let", "open", "export", "impl", "given", "mutual") or name in SKIP_DEFS:
+            continue
+        ok, _, _ = extract_decl_params(text, m.end())
+        if ok and name not in names:
+            names.append(name)
     return names
 
 
@@ -107,7 +231,7 @@ class Export:
         else:
             self.source = "\n".join((ROOT / f"{s}.disp").read_text()
                                     for s in SOURCES + (["power_kernels"] if ext else []))
-            self.methods = impl_methods(self.source)
+            self.methods = impl_methods((ROOT / "kernel.disp").read_text())
             self.nodes = unpack(data)
             core, extra = {}, {}
             for record in roots.splitlines():

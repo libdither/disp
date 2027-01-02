@@ -11,7 +11,7 @@ open use "trie_fast_ops.disp"
 open use "trie_checker_e2e.disp"
 
 let Min := use raw "../../core/min_kernel.disp"
-let K := use "../../core/kernel.disp"
+let K := use raw "../../core/kernel.disp"
 let Bench := use "rule_elim_bench.disp"
 let Prod := use "prod_translator.disp"
 

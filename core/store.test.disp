@@ -2,7 +2,7 @@ open use raw "primitives.disp"
 open use raw "store_flat.disp"
 open use raw "store_buckets.disp"
 open use raw "sym_machine.disp"
-open use "kernel.disp"
+open use raw "kernel.disp"
 open use raw "../lib/prover/auto.disp"
 
 let Checked := use "sym_machine.disp"
@@ -12,7 +12,7 @@ test Checked.Env(t) = false
 test Checked.resolve_head = resolve_head
 
 let Flat := use raw "sym_machine.disp" { Store := FlatStore }
-let K := use "kernel.disp" { Store := FlatStore }
+let K := use raw "kernel.disp" { Store := FlatStore }
 test Flat.empty_env = (false, t)
 test empty_env = (false, t, t, t, t, t)
 

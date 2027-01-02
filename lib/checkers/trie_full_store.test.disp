@@ -1,7 +1,7 @@
 // Tests for `lib/checkers/trie_full_store.disp` (all 11 `TrieFull` store `RelCell`s + multi-op `cert_walk_th` refinement).
 open use "../surface.disp"
 open use "../../core/primitives.disp"
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use "trie_memo_checker.disp"
 open use "trie_fast_ops.disp"
 open use "engine_refinement.disp"

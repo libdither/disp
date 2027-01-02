@@ -7,7 +7,7 @@ open use "lib/raw_util.disp"
 open use "lib/wasm/u64.disp"
 open use "lib/data/buf.disp"
 open use "lib/data/bytes.disp"
-open use "core/kernel.disp"
+open use raw "core/kernel.disp"
 open use "lib/prover/auto.disp"
 
 let U64 := Tree

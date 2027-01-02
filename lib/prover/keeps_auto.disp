@@ -2,7 +2,7 @@
 // A proposal is only a guess. The module check accepts it or rejects the declaration.
 raw open use raw "../surface.disp"
 raw open use raw "../../core/sym_machine.disp"
-raw open use "../../core/kernel.disp"
+raw open use raw "../../core/kernel.disp"
 
 raw let pi_parts := {T} =>
 	if let Stem(F) = T.snd {
