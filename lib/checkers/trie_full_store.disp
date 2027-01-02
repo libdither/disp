@@ -1,0 +1,229 @@
+// Verified Layer 2 `TrieFull` store (`TrieEnv` + filtered `Memo` and `Pred` buckets) over Layer 1
+// `core/min_kernel.disp`, covering all 11 store primitives used by `F_trie_min` with `RelCell`s.
+// lint-allow-file(no-tree-type, max-params)
+raw open use raw "../prelude.disp"
+raw open use raw "../list.disp"
+raw open use raw "../raw_util.disp"
+open use "../surface.disp"
+let elab_settings := { ...elab_settings, seed_depth := 8 }
+open use "../virtual_double/cell.disp"
+open use "../virtual_double/hash_map.disp"
+open use "../../core/primitives.disp"
+open use "min_kernel_typed.disp"
+open use "trie_memo_checker.disp"
+open use "trie_fast_ops.disp"
+
+let Log := List(Tree)
+let FlatEnv := Pair(Bool, Log)
+let TrieEnv := Pair(Bool, Pair(Tree, Pair(Tree, Log)))
+/// Full Layer 2 trie-backed store type matching `F_trie_min`: `(TrieEnv, (memo_bucket, pred_bucket))`.
+TrieFull : Type_0 := Pair(TrieEnv, Pair(Log, Log))
+
+/// Minimal-kernel log tag for substitutions (`Subst`).
+MIN_TAG_SUBST : Nat := 1
+/// Minimal-kernel log tag for predicate facts (`Pred`).
+MIN_TAG_PRED : Nat := 3
+/// Minimal-kernel log tag for typing bindings (`Typed`).
+MIN_TAG_TYPED : Nat := 8
+/// Minimal-kernel log tag for memoized calls (`Memo`).
+MIN_TAG_MEMO : Nat := 9
+
+// ================================================================
+// Part 1: `TrieFull` store primitives & simulation relation
+// ================================================================
+
+/// Empty `TrieFull` store (`(trie_env_empty(d), [], [])`) matching `F_trie_min`.
+trie_full_empty : Nat -> TrieFull := {d} => (trie_env_empty(d), [], [])
+
+/// Pruned flag projection on `TrieFull`.
+trie_full_pruned : TrieFull -> Bool := {s} => {
+	let (inner, _ml, _pl) := s
+	inner.fst
+}
+
+/// Flat-environment projection `(pruned, log)` on `TrieFull`.
+trie_full_flat : TrieFull -> FlatEnv := {s} => {
+	let (inner, _ml, _pl) := s
+	let (p, _st, _ty, log) := inner
+	(p, log)
+}
+
+/// Mark a `TrieFull` store as pruned.
+trie_full_prune : TrieFull -> TrieFull := {s} => {
+	let (inner, ml, pl) := s
+	(trie_env_prune(inner), ml, pl)
+}
+
+/// Insert a substitution `(u, val)` into `TrieFull` (`Subst` trie + flat log).
+trie_full_push_subst : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> TrieFull -> TrieFull :=>
+	{u, val, s} => {
+		let (inner, ml, pl) := s
+		(trie_env_push_subst(d, hash, u, val, inner), ml, pl)
+	}
+
+/// Insert a typing binding `(k, T)` into `TrieFull` (`Typed` trie + flat log).
+trie_full_push_typed : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> TrieFull -> TrieFull :=>
+	{k, T, s} => {
+		let (inner, ml, pl) := s
+		(trie_env_push_typed(d, hash, k, T, inner), ml, pl)
+	}
+
+/// Insert any non-trie entry `(tag, pay)` into `TrieFull`, updating `Memo` (tag 9) and `Pred` (tag 3) buckets.
+trie_full_push_other : Tree -> Tree -> TrieFull -> TrieFull := {tag, pay, s} => {
+	let (inner, ml, pl) := s
+	let inner1 := trie_env_push_other(tag, pay, inner)
+	let ml1 := if (tag == MIN_TAG_MEMO) { cons((tag, pay), ml) } else { ml }
+	let pl1 := if (tag == MIN_TAG_PRED) { cons((tag, pay), pl) } else { pl }
+	(inner1, ml1, pl1)
+}
+
+/// Fast-path head resolution on `TrieFull` delegating to `trie_env_resolve_head`.
+trie_full_res_h : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> TrieFull -> Tree :=>
+	{v, s} => {
+		let (inner, _ml, _pl) := s
+		trie_env_resolve_head(d, hash, v, inner)
+	}
+
+/// Fast-path typed-pair membership on `TrieFull` delegating to `trie_env_has_typed`.
+trie_full_has_typed : {d : Nat, hash : Tree -> List(Bool)} -> Tree -> Tree -> TrieFull -> Bool :=>
+	{k, T, s} => {
+		let (inner, _ml, _pl) := s
+		trie_env_has_typed(d, hash, k, T, inner)
+	}
+
+/// Fast-path memo lookup scanning only the filtered `Memo` (tag 9) bucket.
+trie_full_lookup_memo : Tree -> Tree -> TrieFull -> Tree := {f, x, s} => {
+	let (inner, ml, _pl) := s
+	let (p, _st, _ty, log) := inner
+	min_lookup_memo(ml, (p, log), f, x)
+}
+
+/// Fast-path predicate membership scanning only the filtered `Pred` (tag 3) bucket.
+trie_full_has_pred : Tree -> Tree -> TrieFull -> Bool := {k, P, s} => {
+	let (_inner, _ml, pl) := s
+	min_env_has_pair(pl, MIN_TAG_PRED, k, P)
+}
+
+/// Asymmetric VDC simulation invariant relating Layer 1 `FlatEnv` to `TrieFull`.
+R_trie_full : {d : Nat, hash : Tree -> List(Bool)} -> FlatEnv -> TrieFull -> Type_0 :=>
+	{f, s} => {
+		let (inner, ml, pl) := s
+		Pair(R_trie_env(d, hash, f, inner),
+		Pair(min_filter_tag(f.snd, MIN_TAG_MEMO) = ml,
+		     min_filter_tag(f.snd, MIN_TAG_PRED) = pl))
+	}
+
+// ================================================================
+// Part 2: All 11 verified `TrieFull` store `RelCell`s
+// ================================================================
+
+/// Empty store invariant witness for `TrieFull`.
+trie_full_empty_rel : {d : Nat, hash : Tree -> List(Bool)} ->
+	R_trie_full(d, hash, min_flat_empty, trie_full_empty(d)) :=>
+	(trie_env_empty_rel(d, hash), qed, qed)
+
+/// Pruned-flag observation `RelCell`.
+trie_full_pruned_cell : {d : Nat, hash : Tree -> List(Bool)} ->
+	RelCell(FlatEnv, TrieFull, Bool, Bool, R_trie_full(d, hash), Eq,
+		{f} => f.fst, trie_full_pruned) :=>
+	{_f, _s, rel} => {
+		let (r_in, _r_ml, _r_pl) := rel
+		let (r_p, _r_st, _r_ty, _r_log) := r_in
+		r_p
+	}
+
+/// Flat-environment projection `RelCell`.
+trie_full_flat_cell : {d : Nat, hash : Tree -> List(Bool)} ->
+	RelCell(FlatEnv, TrieFull, FlatEnv, FlatEnv, R_trie_full(d, hash), Eq,
+		{f} => f, trie_full_flat) :=>
+	{_f, _s, rel} => {
+		let (r_in, _r_ml, _r_pl) := rel
+		let (r_p, _r_st, _r_ty, r_log) := r_in
+		seq([r_p, r_log], qed)
+	}
+
+/// Prune mutator `RelCell`.
+trie_full_prune_cell : {d : Nat, hash : Tree -> List(Bool)} ->
+	RelCell(FlatEnv, TrieFull, FlatEnv, TrieFull, R_trie_full(d, hash), R_trie_full(d, hash),
+		min_flat_prune, trie_full_prune) :=>
+	{f, s, rel} => {
+		let (r_in, r_ml, r_pl) := rel
+		let (inner, _ml, _pl) := s
+		(trie_prune_cell(d, hash, f, inner, r_in), r_ml, r_pl)
+	}
+
+/// Substitution push `RelCell` (`tag = 1`: updates `Subst` trie, preserves `Memo` and `Pred` buckets).
+trie_full_push_subst_cell : {d : Nat, hash : Tree -> List(Bool), u : Tree, val : Tree} ->
+	RelCell(FlatEnv, TrieFull, FlatEnv, TrieFull, R_trie_full(d, hash), R_trie_full(d, hash),
+		min_flat_push((MIN_TAG_SUBST, (u, val))), trie_full_push_subst(d, hash, u, val)) :=>
+	{f, s, rel} => {
+		let (r_in, r_ml, r_pl) := rel
+		let (inner, _ml, _pl) := s
+		(trie_push_subst_cell(d, hash, u, val, f, inner, r_in), r_ml, r_pl)
+	}
+
+/// Typing binding push `RelCell` (`tag = 8`: updates `Typed` trie, preserves `Memo` and `Pred` buckets).
+trie_full_push_typed_cell : {d : Nat, hash : Tree -> List(Bool), k : Tree, T : Tree} ->
+	RelCell(FlatEnv, TrieFull, FlatEnv, TrieFull, R_trie_full(d, hash), R_trie_full(d, hash),
+		min_flat_push((MIN_TAG_TYPED, (k, T))), trie_full_push_typed(d, hash, k, T)) :=>
+	{f, s, rel} => {
+		let (r_in, r_ml, r_pl) := rel
+		let (inner, _ml, _pl) := s
+		(trie_push_typed_cell(d, hash, k, T, f, inner, r_in), r_ml, r_pl)
+	}
+
+/// Generic non-trie entry push `RelCell` for any `tag` not equal to `1` (`Subst`) or `8` (`Typed`),
+/// maintaining `R_trie_env` and both the `Memo` (tag 9) and `Pred` (tag 3) filtered buckets.
+trie_full_push_other_cell : {d : Nat, hash : Tree -> List(Bool), tag : Tree, pay : Tree} ->
+	(tag == MIN_TAG_SUBST) = false -> (tag == MIN_TAG_TYPED) = false ->
+	RelCell(FlatEnv, TrieFull, FlatEnv, TrieFull, R_trie_full(d, hash), R_trie_full(d, hash),
+		min_flat_push((tag, pay)), trie_full_push_other(tag, pay)) :=>
+	{h_ns, h_nt, _f, _s, rel} => {
+		let (r_in, r_ml, r_pl) := rel
+		let (r_p, r_st, r_ty, r_log) := r_in
+		let r_in1 := (r_p, seq(h_ns, r_st), seq(h_nt, r_ty), seq(r_log, qed))
+		let r_ml1 := if (tag == MIN_TAG_MEMO) { seq(r_ml, qed) } else { r_ml }
+		let r_pl1 := if (tag == MIN_TAG_PRED) { seq(r_pl, qed) } else { r_pl }
+		(r_in1, r_ml1, r_pl1)
+	}
+
+/// Head-resolution observation `RelCell` on `TrieFull`.
+trie_full_res_h_cell : {d : Nat, hash : Tree -> List(Bool), v : Tree} ->
+	RelCell(FlatEnv, TrieFull, Tree, Tree, R_trie_full(d, hash), Eq,
+		{f} => min_resolve_head(f.snd, v), trie_full_res_h(d, hash, v)) :=>
+	{f, s, rel} => {
+		let (r_in, _r_ml, _r_pl) := rel
+		let (inner, _ml, _pl) := s
+		trie_resolve_head_cell(d, hash, v, f, inner, r_in)
+	}
+
+/// Typed-pair membership observation `RelCell` on `TrieFull`.
+trie_full_has_typed_cell : {d : Nat, hash : Tree -> List(Bool), k : Tree, T : Tree} ->
+	RelCell(FlatEnv, TrieFull, Bool, Bool, R_trie_full(d, hash), Eq,
+		{f} => min_has_pair(f.snd, MIN_TAG_TYPED, k, T), trie_full_has_typed(d, hash, k, T)) :=>
+	{f, s, rel} => {
+		let (r_in, _r_ml, _r_pl) := rel
+		let (inner, _ml, _pl) := s
+		trie_has_typed_cell(d, hash, k, T, f, inner, r_in)
+	}
+
+/// Memo-bucket lookup observation `RelCell` on `TrieFull`.
+trie_full_lookup_memo_cell : {d : Nat, hash : Tree -> List(Bool), f_val : Tree, x_val : Tree} ->
+	RelCell(FlatEnv, TrieFull, Tree, Tree, R_trie_full(d, hash), Eq,
+		{fe} => min_lookup_memo(fe.snd, fe, f_val, x_val),
+		trie_full_lookup_memo(f_val, x_val)) :=>
+	{fe, _s, rel} => {
+		let (r_in, r_ml, _r_pl) := rel
+		let (r_p, _r_st, _r_ty, r_log) := r_in
+		seq([r_p, r_log, r_ml, min_lookup_memo_filter_eq(fe.snd, fe, f_val, x_val)], qed)
+	}
+
+/// Predicate-bucket membership observation `RelCell` on `TrieFull`.
+trie_full_has_pred_cell : {d : Nat, hash : Tree -> List(Bool), k : Tree, P : Tree} ->
+	RelCell(FlatEnv, TrieFull, Bool, Bool, R_trie_full(d, hash), Eq,
+		{fe} => min_env_has_pair(fe.snd, MIN_TAG_PRED, k, P),
+		trie_full_has_pred(k, P)) :=>
+	{fe, _s, rel} => {
+		let (_r_in, _r_ml, r_pl) := rel
+		seq([r_pl, min_has_pair_filter_eq(fe.snd, MIN_TAG_PRED, k, P)], qed)
+	}
