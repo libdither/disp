@@ -11,8 +11,8 @@
 
   <h3 id="beyond-basics">7.1 · What else runs today</h3>
   <p>
-    Everything else in the repository builds on the same 791-line verified core
-    (<code>core/kernel.disp</code>, alongside the 768-line minimal reference kernel
+    Everything else in the repository builds on the same small verified core
+    (<code>core/kernel.disp</code>, alongside the minimal flat-store reference kernel
     <code>core/min_kernel.disp</code>) and binary-tree substrate with zero custom runtime opcodes:
   </p>
   <table class="two-col">
@@ -44,12 +44,12 @@
         </td>
       </tr>
       <tr>
-        <td><strong>Syn v2 &amp; bidirectional lenses</strong></td>
+        <td><strong>Multi-syntax engine &amp; bidirectional lenses</strong></td>
         <td>
-          <code>lib/syntax/</code> implements a lossless green CST, progressive grammar VM compiled
-          to <code>syn_engine.wasm</code>, <code>#syntax "..."</code> custom frontends (14
-          expression syntaxes), and kernel-verified retentive bidirectional syntax lenses
-          (<code>lens_kernel.wasm</code>) — live in the
+          <code>lib/syntax/</code> implements a lossless concrete syntax tree (preserving comments
+          and formatting), a progressive grammar VM compiled to <code>syn_engine.wasm</code>,
+          <code>#syntax "..."</code> custom frontends (14 expression syntaxes), and
+          kernel-verified bidirectional syntax lenses (<code>lens_kernel.wasm</code>) — live in the
           <a href="{base}/playground/">Playground</a> and
           <a href="{base}/playground/projection/">Projection Workbench</a>.
         </td>
@@ -125,17 +125,18 @@
   </p>
   <ul>
     <li>
-      <strong>Scaling synthesis beyond first-order fragments:</strong> widening the flywheel from
-      first-order / Wasm-0/1 functions and <code>.opt.disp</code> rewrites to general higher-order
-      programs, learning new ways to propose candidates, and discovering new practice
-      specs automatically.
+      <strong>Scaling synthesis beyond first-order fragments:</strong> widening optimization
+      search from first-order / WebAssembly functions and <code>.opt.disp</code> rewrites to
+      general higher-order programs, learning new ways to propose candidates, and discovering new
+      practice specs automatically.
     </li>
     <li>
       <strong>Closing the remaining verification &amp; equality gaps:</strong> extending standalone C11
       re-checking (<a href="https://github.com/libdither/disp/blob/main/core/chk/README.md" target="_blank" rel="noopener">core/chk/</a>)
-      and Layer 2 refinement proofs to cover the full production frontend, verifying native ELF64
-      linking and runtime beyond individual lowered views, and deciding whether to add a primitive
-      cubical interval beyond library-encoded observational/setoid paths.
+      and certified fast-checker refinement (verifying faster checkers inside disp against the
+      minimal core) to cover the full production frontend, verifying native ELF64 linking and
+      runtime beyond individual lowered views, and deciding whether to add a primitive cubical
+      interval beyond library-encoded observational/setoid paths.
     </li>
     <li>
       <strong>Shrinking the Rust bootstrap.</strong> The first build still uses a second
@@ -158,18 +159,23 @@
       <tr><td><code>impl Type &#123; m := ... &#125;</code></td><td>Scoped method namespace enabling <code>val.m(...)</code> dot calls</td></tr>
       <tr><td><code>&#123;x, y&#125; =&gt; body</code></td><td>Curried value lambda (compiles away via bracket abstraction)</td></tr>
       <tr><td><code>A -&gt; B</code> / <code>&#123;x : A&#125; -&gt; B</code></td><td>Function type / dependent Pi type</td></tr>
-      <tr><td><code>ErasedForall(&#123;A&#125; =&gt; T)</code></td><td>Curry-style erased polymorphism (zero runtime type arg, full parametricity)</td></tr>
+      <tr><td><code>ErasedForall(&#123;A&#125; =&gt; T)</code></td><td>Curry-style erased polymorphism (zero runtime type arg; keeps <code>A</code> opaque under standard profiles)</td></tr>
       <tr><td><code>[A, B] -&gt; T</code></td><td>Implicit type parameters (<code>Implicit</code>, for value-indexed GADTs)</td></tr>
       <tr><td><code>Record &#123; x : Nat; y : Nat &#125;</code></td><td>Anonymous record schema with zero-overhead static <code>.field</code> projection</td></tr>
       <tr><td><code>expr?</code> / <code>let (a, b) := expr?</code></td><td>Short-circuiting error unwrap for <code>Option</code>/<code>Result</code> and raw <code>("Ok", v)</code> pairs</td></tr>
       <tr><td><code>data T := A | B(x : Nat)</code></td><td>Algebraic sum type with checked constructors and eliminator</td></tr>
       <tr><td><code>Effect.idx("E", &lt; Op : A -&gt; B &gt;)</code></td><td>Algebraic effect declaration (compose with <code>+</code>, bind with <code>x &lt;- op</code>, handle via <code>Handler</code> / <code>Early.run</code>)</td></tr>
       <tr><td><code>match x &#123; A =&gt; ... &#125;</code> / <code>if let</code></td><td>Pattern match on variants, tree shapes (<code>Leaf</code>/<code>Stem</code>/<code>Fork</code>), or nested tuples</td></tr>
+      <tr><td><code>if (c) &#123; a &#125; else &#123; b &#125;</code></td><td>Conditional expression (both branches braced; parens optional)</td></tr>
+      <tr><td><code>+</code>, <code>-</code>, <code>*</code>, <code>==</code>, <code>&amp;&amp;</code>, <code>||</code>, <code>|&gt;</code>, <code>++</code></td><td>Arithmetic, tree equality, short-circuit booleans, pipe (<code>x |&gt; f</code> = <code>f(x)</code>), list append</td></tr>
       <tr><td><code>unit</code> / <code>qed</code></td><td>Readable leaf aliases for <code>Unit</code> values and <code>Eq</code> proofs</td></tr>
       <tr><td><code>test a = b</code></td><td>Compile-time hash-cons equality assertion</td></tr>
       <tr><td><code>a == b</code> / <code>Eq(a, b)</code></td><td>Runtime boolean tree equality / type of equality proofs (witnessed by <code>qed</code>)</td></tr>
       <tr><td><code>(e : T)</code> / <code>as(T, e)</code></td><td>Memoized inline type cut</td></tr>
+      <tr><td><code>f : T := e by pf</code></td><td>Attach an explicit proof term or tactic block to a checked declaration</td></tr>
+      <tr><td><code>f : A -&gt; B keeps R =&gt; S := e</code></td><td>Attach a checked relational law (e.g. non-interference) to a function</td></tr>
       <tr><td><code>guard(fn_equiv_guard(A)) f : ...</code></td><td>Lock <code>f</code> so rebinds require a verified equivalence proof</td></tr>
+      <tr><td><code>given &#123; x : T &#125;</code> / <code>use "f" &#123; x := v &#125;</code></td><td>Hermetic module parameter and caller-supplied fill</td></tr>
       <tr><td><code>open use "f.disp"</code> / <code>open use raw "f.disp"</code></td><td>Checked hermetic import / unchecked raw import</td></tr>
     </tbody>
   </table>

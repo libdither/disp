@@ -1,6 +1,6 @@
 open use "../std.disp"
 
-// Types are ordinary values in disp, checked by the same 471-line core
+// Types are ordinary values in disp, checked by the self-hosted core
 // kernel (`core/kernel.disp`, mechanically proved sound in Lean 4 & Rocq 9).
 test accepts(Type_0, Nat) = true
 test accepts(Type_0, Bool) = true

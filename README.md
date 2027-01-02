@@ -36,7 +36,7 @@ Most of the current self-hosted compiler, standard library, verified kernels, Le
 
 ## Disp by Example
 
-Everything below comes directly from one checked file ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)): `bin/disp test --profile lib/tests/by_example.test.disp` runs its compile-time tests, and `npm --prefix website run validate:learn` verifies each annotated region through the kernel ([`core/kernel.disp`](core/kernel.disp)) alongside the [Learn page](https://disp-lang.net/learn/)'s live browser examples. Code blocks are tagged `rust` solely to borrow GitHub's syntax highlighting.
+Everything below comes directly from one checked file ([`lib/tests/by_example.test.disp`](lib/tests/by_example.test.disp)): `bin/disp test --profile lib/tests/by_example.test.disp` runs its compile-time tests, and `npm --prefix website run validate:learn` verifies each annotated region through the kernel ([`core/kernel.disp`](core/kernel.disp)) alongside the [Learn page](https://disp-lang.net/learn/)'s live browser examples. Ordinary programs only need `open use "../std.disp"`; the extra `raw` imports below are only used by the final refutation/CEGIS block. Code blocks are tagged `rust` solely to borrow GitHub's syntax highlighting.
 
 <!-- The blocks below are copied from lib/tests/by_example.test.disp, which the test
      suite runs; the website's Learn page shows the same file. Edit that file, then run
@@ -305,13 +305,11 @@ See [`scripts/native-check.py`](scripts/native-check.py) and [`.github/workflows
 
 ## Documentation
 
-Suggested reading order:
+Pick an entry point by goal:
 
-1. [`FOUNDATIONS.md`](FOUNDATIONS.md) — what Disp is attempting, the lineage of every design piece, and the empirical bets.
-2. [`GOALS.md`](GOALS.md) & [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) — the original vision and the five type-system design checks.
-3. [`core/kernel.test.disp`](core/kernel.test.disp), [`core/power_kernels.test.disp`](core/power_kernels.test.disp), [`lib/prover/prover.test.disp`](lib/prover/prover.test.disp), and [`lib/tests/`](lib/tests/) — the language and type system in action.
-4. [`SYNTAX.typ`](SYNTAX.typ) & [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) — formal surface grammar and verified algebraic-effect kernel specification.
-5. Core source tour: [`core/primitives.disp`](core/primitives.disp) → [`core/eff.disp`](core/eff.disp) → [`core/sym_machine.disp`](core/sym_machine.disp) → [`core/kernel.disp`](core/kernel.disp) → [`core/min_kernel.disp`](core/min_kernel.disp) → [`lib/prover/auto.disp`](lib/prover/auto.disp) → [`lib/surface_core.disp`](lib/surface_core.disp).
+- **Learning Disp hands-on:** Start with the interactive [Learn guide](https://disp-lang.net/learn/) or the two-track [Playground Guide](https://disp-lang.net/playground/?lesson=t1-leaf), then use [`SYNTAX.typ`](SYNTAX.typ) as a grammar reference.
+- **Evaluating the research bet & type theory:** Read [`FOUNDATIONS.md`](FOUNDATIONS.md) (lineage and falsifiable empirical questions), [`GOALS.md`](GOALS.md) & [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) (core design checks), [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) (verified algebraic-effect kernel spec), and [Benchmarks & Status](https://disp-lang.net/status/).
+- **Contributing or auditing the core:** Read [`REVIEW_RUBRIC.md`](REVIEW_RUBRIC.md) & [`PEDAGOGY_RUBRIC.md`](PEDAGOGY_RUBRIC.md), trace [`core/primitives.disp`](core/primitives.disp) → [`core/eff.disp`](core/eff.disp) → [`core/sym_machine.disp`](core/sym_machine.disp) → [`core/kernel.disp`](core/kernel.disp) → [`core/min_kernel.disp`](core/min_kernel.disp) → [`lib/prover/auto.disp`](lib/prover/auto.disp) → [`lib/surface_core.disp`](lib/surface_core.disp), and run [`core/kernel.test.disp`](core/kernel.test.disp), [`core/power_kernels.test.disp`](core/power_kernels.test.disp), and [`lib/prover/prover.test.disp`](lib/prover/prover.test.disp).
 
 ### Guides and specifications
 
@@ -326,6 +324,8 @@ Suggested reading order:
 | [`CATEGORICAL_SOUNDNESS_PLAN.md`](CATEGORICAL_SOUNDNESS_PLAN.md) | Minimal trusted kernel (`M_sym`), certified transfer chains, and verified checker refinement. |
 | [`CONTINUOUS_RSI.md`](CONTINUOUS_RSI.md) | Architecture and trust boundaries for continuous verified self-improvement. |
 | [`core/chk/README.md`](core/chk/README.md) | Standalone C11 certificate checkers (`.dcert` v1 format, trust boundary, and mutation tests). |
+| [`REVIEW_RUBRIC.md`](REVIEW_RUBRIC.md) | PR review rubric (trust tiers, weighted criteria, anti-loop rules). |
+| [`PEDAGOGY_RUBRIC.md`](PEDAGOGY_RUBRIC.md) | Two-stage pedagogy rubric for the homepage, Learn page, and docs. |
 | [`research/CLAIMS_OVER_TREES.md`](research/CLAIMS_OVER_TREES.md) | Claims as bounded witness/challenge tests over trees and compositional lenses. |
 | [`research/LOB_AND_CURRY.md`](research/LOB_AND_CURRY.md) | Curry's paradox vs. Löb's theorem and why Disp's soundness floor lives outside the language. |
 
@@ -372,7 +372,8 @@ lib/                              -- the language and compiler, written in Disp
   syntax/                         --   multi-syntax parsers, CSTs, and dialect definitions
   search/, legacy_compiler/       --   scoring, verified representation swaps, and legacy FO_IR / flywheel modules
   virtual_double/                 --   virtual double category relational proof combinators
-  keeps.disp                      --   laws about plain functions (`f : A -> B keeps R => S := v`), such as non-interference
+  meta/keeps.disp                 --   laws about plain functions (`f : A -> B keeps R => S := v`), such as non-interference
+  meta/, hott/, data/             --   claims/resources/growth, HoTT/presheaf/PER modules, and data structures
   prelude.disp, std.disp          --   tree substrate and standard library (`nat`, `list`, `option`, `result`, `*.opt.disp`)
   surface.disp, surface_core.disp --   surface `:` hooks, `Path`/`Equiv`, module checking, and guards
   prover/                         --   untrusted proof search (`auto.disp`), tactics, and bidirectional/refinement helpers

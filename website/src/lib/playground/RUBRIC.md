@@ -43,6 +43,8 @@ Run all of them every round. Light theme at 1500×1000 unless stated otherwise.
 | I | Phone | 420×860: the Outline / Code / Tree tabs, and stepping a tree. |
 | J | Expressions | Type `add(1, 2)` into "Try an expression", then pin it. |
 | K | Editing | Break a definition, fix it, use autocomplete, hover, the inlay parameter hints, F12 and the outline. |
+| L | Guided curriculum | Open `?lesson=t1-leaf` and walk through at least one Track 1 and Track 2 (`?lesson=y1-types`..`y8-verified-opt`) lesson: confirm starter fails, hint nudges without confusion, solution completes the lesson, Break-it explains the rejection, and idioms/counts match `/learn/`. |
+| M | Error learnability | Trigger a syntax error, a failing `test`, and a rejected `:` annotation; check whether inline diagnostics guide a newcomer to the fix and whether hover docs work on imported `std.disp` primitives as well as local definitions. |
 
 ## Categories
 
@@ -81,8 +83,8 @@ actually works now (binders and the run share one reel)?
 
 ### 3. Editor (weight 12)
 
-Re-checking speed, values and verdicts on their lines, diagnostics, autocomplete, hover, inlay hints, go-to-definition
-and the outline. Does what the editor says agree with the tree panel?
+Re-checking speed, values and verdicts on their lines, diagnostics, autocomplete, hover (including `std.disp` primitives, not only current-buffer defs), inlay hints, go-to-definition
+and the outline. Does what the editor says agree with the tree panel, and do diagnostics tell a learner what to fix next?
 
 ### 4. Visual design and layout (weight 12)
 
@@ -92,7 +94,7 @@ understandable without hovering over each icon?
 
 ### 5. The first five minutes (weight 8)
 
-The welcome card, the default program, Examples, and how long until a newcomer sees a tree animate and understands why.
+The welcome card, the default program, Examples, the Guided Curriculum (`curriculum.ts` Tracks 1 & 2, idiom/fact alignment with `/learn/`), and how long until a newcomer sees a tree animate and understands why.
 
 ### 6. Phone (weight 5)
 

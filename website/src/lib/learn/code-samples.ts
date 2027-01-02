@@ -216,7 +216,7 @@ export const extraSamples: Record<string, Sample> = {
   effects: {
     id: 'effects',
     context: STD_CTX,
-    verifyTypes: false,
+    verifyTypes: true,
     code: [
       '// `Early` is an algebraic effect in `lib/early.disp` (re-exported by `std.disp`):',
       '// `x <- ...` binds an effect step, unifying `let?`, `unless`, and scoped `return`.',
@@ -251,7 +251,7 @@ export const extraSamples: Record<string, Sample> = {
         'test sneaky(true) = 0'
       ].join('\n'),
       expectKind: 'accepted',
-      why: 'The module passed `Run & check` cleanly because `::` skips checking and `Tree -> Tree` accepts every value. That is why PR review and `npm run lint` audit both.'
+      why: 'The module passed `Run & check` cleanly because `::` skips checking and `Tree -> Tree` accepts every value. That is why PR review and `bin/disp lint` audit both.'
     }
   }
 }

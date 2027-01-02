@@ -33,8 +33,8 @@
       verified that the implementation matches the spec.
     </li>
   </ol>
-  <pre>{`# Run tests in a single file
-bin/disp test --profile path/to/file.test.disp
+  <pre>{`# Run tests in a single file (add --verify to also check annotations in the root file)
+bin/disp test --verify --profile path/to/file.test.disp
 
 # Check a snippet with the standard surface imported
 scripts/probe.sh 'f : Nat -> Nat := {n} => n'
@@ -105,11 +105,12 @@ scripts/bootstrap.sh --verify-fixpoint`}</pre>
         </td>
       </tr>
       <tr>
-        <td><strong><code>--allow-unverified</code> or provenance bypasses</strong></td>
+        <td><strong><code>--raw</code> or provenance bypasses</strong></td>
         <td>
-          Strict provenance (<code>core/kernel.lock.json</code>) is on by default so every checked
-          module traces back to the Lean/Rocq-verified core (<code>t0-root</code>). Audit any flag
-          like <code>--allow-unverified</code> or uncertified optimization view in a PR.
+          <code>bin/disp run</code> and <code>bin/disp build</code> verify the entry module by
+          default against the locked core (<code>core/kernel.lock.json</code>). Passing
+          <code>--raw</code> skips entry-module checking (<code>lib/frontend/program.disp</code>),
+          and uncertified optimization views bypass kernel guards — audit either in a PR.
         </td>
       </tr>
       <tr>
@@ -134,23 +135,23 @@ scripts/bootstrap.sh --verify-fixpoint`}</pre>
     </thead>
     <tbody>
       <tr>
-        <td>Non-decreasing recursion</td>
+        <td>Non-decreasing recursion (e.g. <code>loop(n)</code> inside <code>rec loop : Nat -&gt; ...</code>)</td>
         <td>A recursive call in a total <code>-&gt;</code> function did not pass a strictly smaller sub-tree of the guarded parameter.</td>
         <td>Recurse on <code>nat_pred(n)</code> or <code>xs.tail</code>, factor an inner structural helper, or add an explicit <code>fuel : Nat</code> via <code>PartialFn</code>.</td>
       </tr>
       <tr>
-        <td><code>Eq mismatch</code> / stuck symbolic check</td>
+        <td><code>Eq</code> mismatch / stuck symbolic check (e.g. <code>value does not satisfy its declared type</code> on a proof)</td>
         <td>The symbolic machine did not split a variable or could not see an intermediate rewrite.</td>
-        <td>Branch on the input (<code>if (is_zero(n))</code>), prove the helper identity as a separate lemma, and invoke it via <code>as(T_lemma, pf)(...)</code>.</td>
+        <td>Branch explicitly on the input (<code>if (is_zero(n)) &#123; ... &#125;</code>), prove the helper identity as a separate lemma, and invoke it via <code>as(T_lemma, pf)(...)</code>.</td>
       </tr>
       <tr>
-        <td>Lemma had no effect</td>
+        <td>Lemma had no effect (<code>let _ := pf(n)</code> silently ignored)</td>
         <td>A helper proof returned <code>qed</code>, and an unused binding was dropped by the <code>K</code> combinator.</td>
-        <td>Sequence the proof explicitly with <code>seq(lemma_call, rest)</code> so the symbolic machine forces it and installs its equality.</td>
+        <td>Sequence the proof explicitly with <code>seq(as(T, pf)(n), rest)</code> (or <code>seq([step1, step2], rest)</code>) so the symbolic machine forces it and installs its equality.</td>
       </tr>
       <tr>
-        <td>Opacity wall / abstract <code>A : Type</code></td>
-        <td>Code tried to triage, compare, or call an opaque polymorphic value <code>x : A</code> (protected by <code>LAbs</code> / <code>LUniv</code>).</td>
+        <td>Opacity wall / abstract <code>A : Type</code> (e.g. <code>is_fork(x)</code> on <code>x : A</code>)</td>
+        <td>Code tried to triage, compare, or call an opaque polymorphic value <code>x : A</code> under a standard (non-intensional) checker profile (recorded via <code>LUniv</code> / <code>LTyped</code> with no shape-splitting rule).</td>
         <td>Pass the needed operation as a parameter or use the type's exposed eliminator instead of inspecting raw tree structure.</td>
       </tr>
     </tbody>

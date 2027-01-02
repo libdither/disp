@@ -73,7 +73,7 @@ via `vm_compile_grammar` and exposes `disp_lex`.
   inset: (x: 6pt, y: 4pt),
   table.header[*Category*][*Pattern / members*][*Example*],
   [Contextual keywords],
-  [`raw`, `mutual`, `impl`, `data`, `record`, `open`, `export`, `given`, `use`, `guard`, `let`, `rec`, `test`, `by`, `if`, `else`, `match`. All lex as `"id"` and are recognized by position; words like `test`, `raw`, `by`, and `let` can still be declared as identifiers where the lookahead shows a binding (`by := t`).],
+  [`raw`, `mutual`, `impl`, `data`, `record`, `open`, `export`, `given`, `use`, `guard`, `keeps`, `let`, `rec`, `test`, `by`, `if`, `else`, `match`. All lex as `"id"` and are recognized by position; words like `test`, `raw`, `keeps`, `by`, and `let` can still be declared as identifiers where the lookahead shows a binding (`by := t`).],
   [`open use`, `if let`],
   [Identifier (`"id"`)],
   [`[A-Za-z_][A-Za-z0-9_.]*`. Dots inside an identifier lex together and are split by the parser: `a.b` becomes `Field(Var("a"), "b")` in expressions and a single dotted name in declarations. Only bare `t` is the leaf combinator; `_` is an identifier used as a discard binder.],
@@ -196,12 +196,12 @@ raw helper :: {x : Tree} -> Tree :=> x",
   "law        ::= expr (\"=>\" expr)+          // one relation per argument, then one for the result
 keepsBlock ::= \"keeps\" \"(\" law \")\" \"{\" ((defItem | letDef) SEMI)* (defItem | letDef) SEMI? \"}\"",
   "open use \"lib/surface.disp\"
-open use \"lib/keeps.disp\"
+open use \"lib/meta/keeps.disp\"
 bump : Pair(Nat, Nat) -> Nat keeps Low(Nat, Nat) => Eq := {p} => succ(p.fst)
 keeps (Low(Nat, Nat) => Eq) {
   public : Pair(Nat, Nat) -> Nat := {p} => p.fst
 }",
-  note: [`f : A -> B keeps R => S := v` means `f : A -> B := v` followed by a theorem `f_keeps : Keeps(A, B, R, S, f)`, for which `Keeps.propose` suggests a proof. The function does not change. The theorem says that inputs related by `R` give outputs related by `S`, and an unproved theorem rejects the module. Each further argument takes its own relation. The relations are read before `f` is declared, or where the block starts, and the theorem is about exactly the value that was declared. So redefining a name, even `Keeps`, cannot change a law. A guard that drops the function or its theorem is an error. `f` needs a checked, plain arrow type. In a `keeps` block every declaration must have the law, and anything else in the block is a parse error. `keeps` is refused on `raw`, `mutual`, guarded and block-local declarations. It stays an ordinary identifier elsewhere. See `lib/keeps.disp` for the relations and `test/keeps.cases` for accepted and rejected laws.],
+  note: [`f : A -> B keeps R => S := v` means `f : A -> B := v` followed by a theorem `f_keeps : Keeps(A, B, R, S, f)`, for which `Keeps.propose` suggests a proof. The function does not change. The theorem says that inputs related by `R` give outputs related by `S`, and an unproved theorem rejects the module. Each further argument takes its own relation. The relations are read before `f` is declared, or where the block starts, and the theorem is about exactly the value that was declared. So redefining a name, even `Keeps`, cannot change a law. A guard that drops the function or its theorem is an error. `f` needs a checked, plain arrow type. In a `keeps` block every declaration must have the law, and anything else in the block is a parse error. `keeps` is refused on `raw`, `mutual`, guarded and block-local declarations. It stays an ordinary identifier elsewhere. See `lib/meta/keeps.disp` for the relations and `test/keeps.cases` for accepted and rejected laws.],
 )
 
 #rule(

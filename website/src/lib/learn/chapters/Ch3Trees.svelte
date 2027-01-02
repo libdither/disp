@@ -52,12 +52,22 @@
     shape without a separate compiler macro or quoting layer. In disp, a function <em>is</em> a
     tree, so any program can inspect it directly.
   </p>
+  <Aside title="Wait — if true, 0, and [] are all t, does Nat(true) return true?">
+    <p>
+      Yes! Values in disp carry no hidden runtime type tag: <code>true</code>, <code>0</code>, and
+      <code>[]</code> are literally the same leaf <code>t</code>. Structural predicates like
+      <code>Nat</code> and <code>Bool</code> describe tree shapes, while <code>data</code> and
+      <code>Enum</code> attach explicit constructor tags so distinct constructors do not collide.
+    </p>
+  </Aside>
 
   <h3 id="five-rules">3.2 · The five rules and triage</h3>
   <p>
     Trees never reduce on their own; reduction only happens when you apply one tree <code>f</code>
     to another tree <code>x</code>. Five rules decide the result from the shape of <code>f</code> —
-    and for the fifth rule, from the shape of <code>x</code>. The badge letters (<code>L</code>,
+    and for the fifth rule, from the shape of <code>x</code>. (Homepage diagrams draw solid dots
+    for <code>t</code>, open rings for application, and dashed branches for dropped subtrees; hover
+    titles also show Barry Jay's <code>△</code> notation.) The badge letters (<code>L</code>,
     <code>s</code>, <code>K</code>, <code>S</code>, <code>F</code>) match the amber labels shown on
     ready redexes in the lab below:
   </p>
