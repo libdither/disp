@@ -5,7 +5,7 @@
   import ReadOnlySyntaxPicker from '$lib/components/ReadOnlySyntaxPicker.svelte'
   import type { SyntaxViewId } from '$lib/editor/syntax-options'
   import LangLogo from '$lib/status/LangLogo.svelte'
-  import { fetchRawText, loadBenchmarkSource, type LoadedSource, type RepoFile } from '$lib/status/bench-source-loader'
+  import { fetchRawText, loadBenchmarkSource, peekBenchmarkSource, type LoadedSource, type RepoFile } from '$lib/status/bench-source-loader'
   import { highlightCode } from '$lib/status/code-highlight'
   import type { HvLangRow } from '$lib/status/benchmarks'
 
@@ -172,16 +172,24 @@
     copied = false
     projection = null
     projectionSyntax = null
-    loaded = null
-    activeRepoPath = ''
     failedRepoFile = null
-    loadingCode = true
-    void loadBenchmarkSource({
+    const sourceReq = {
       langId: m.lang.id,
       variant: item.sublabel ?? item.label,
       sourceFile: item.sourceFile,
       codeUrl: item.codeUrl,
-    }).then(res => {
+    }
+    const cached = peekBenchmarkSource(sourceReq)
+    if (cached) {
+      loaded = cached
+      activeRepoPath = cached.files?.[0]?.path ?? cached.filename
+      loadingCode = false
+      return
+    }
+    loaded = null
+    activeRepoPath = ''
+    loadingCode = true
+    void loadBenchmarkSource(sourceReq).then(res => {
       if (seq !== loadSeq) return
       loaded = res
       activeRepoPath = res.files?.[0]?.path ?? res.filename
@@ -600,8 +608,7 @@
     overflow: visible;
   }
   .dot-dialog::backdrop {
-    background: rgba(15, 23, 42, 0.5);
-    backdrop-filter: blur(2px);
+    background: rgba(15, 23, 42, 0.56);
   }
   .dot-card {
     width: 100%;

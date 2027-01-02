@@ -1,5 +1,6 @@
 /// Client-side lazy loader for benchmark implementation source code (local suite JSON bundles + GitHub/CLBG fallbacks).
 import { base } from '$app/paths'
+import { createSourceBundleCache, type SourceCacheRequest } from './bench-source-cache'
 
 export interface RepoFile {
   name: string
@@ -18,9 +19,12 @@ export interface LoadedSource {
 const CODE_EXT_RE = /\.(rs|c|cc|cpp|cxx|h|hpp|go|zig|nim|py|js|mjs|ts|java|kt|cs|fs|hs|ml|rb|ex|exs|erl|cr|dart|swift|jl|php|pl|lua|d|adb|ads|chpl|lisp|rkt|disp|omg|rt|gleam|odin|scm|f90|lean|dfy|sml|bl)$/i
 const ENTRY_NAME_RE = /(main|server|app|index|program|handler|benchmark|http|web)/i
 
-const langBundleCache = new Map<string, Promise<Record<string, string> | null>>()
-const resolvedCache = new Map<string, LoadedSource>()
 const rawFileCache = new Map<string, string>()
+const sourceCache = createSourceBundleCache<RepoFile>(async key => {
+  const res = await fetch(`${base}/bench-sources/${encodeURIComponent(key)}.json`)
+  if (!res.ok) return null
+  return (await res.json()) as Record<string, string>
+})
 
 export async function fetchRawText(url: string): Promise<string> {
   const cached = rawFileCache.get(url)
@@ -32,26 +36,15 @@ export async function fetchRawText(url: string): Promise<string> {
   return txt
 }
 
-async function loadLangBundle(langId: string): Promise<Record<string, string> | null> {
-  const key = langId.trim()
-  if (!key) return null
-  const existing = langBundleCache.get(key)
-  if (existing) return existing
-  const promise = (async () => {
-    try {
-      const res = await fetch(`${base}/bench-sources/${encodeURIComponent(key)}.json`)
-      if (!res.ok) {
-        langBundleCache.delete(key)
-        return null
-      }
-      return (await res.json()) as Record<string, string>
-    } catch {
-      langBundleCache.delete(key)
-      return null
-    }
-  })()
-  langBundleCache.set(key, promise)
-  return promise
+/// Silently warm a language's local source bundle on hover/pointerdown so clicking a dot renders code immediately.
+/// Attempts at most once per language on silent prefetch so offline hover never loops; explicit clicks still retry via `loadBenchmarkSource`.
+export function prefetchLangBundle(langId: string): void {
+  sourceCache.prefetchBundle(langId)
+}
+
+/// Synchronous cache read so DotInspectorModal renders already-prefetched code on frame 0 without a loading flash.
+export function peekBenchmarkSource(opts: SourceCacheRequest): LoadedSource | null {
+  return sourceCache.peekSource(opts)
 }
 
 async function listGitHubFiles(apiUrl: string, depth = 0): Promise<RepoFile[]> {
@@ -86,24 +79,18 @@ async function listGitHubFiles(apiUrl: string, depth = 0): Promise<RepoFile[]> {
   })
 }
 
-export async function loadBenchmarkSource(opts: {
-  langId: string
-  variant: string
-  sourceFile?: string
-  codeUrl?: string
-}): Promise<LoadedSource> {
-  const key = `${opts.langId}|${opts.sourceFile ?? ''}|${opts.codeUrl ?? ''}|${opts.variant}`
-  const hit = resolvedCache.get(key)
+export async function loadBenchmarkSource(opts: SourceCacheRequest): Promise<LoadedSource> {
+  const hit = peekBenchmarkSource(opts)
   if (hit) return hit
 
   try {
     // 1. Per-language static/dev local benchmark bundle (`bench/suite/impls/...` + `lib/bench/...`)
     if (opts.sourceFile) {
-      const bundle = await loadLangBundle(opts.langId)
+      const bundle = await sourceCache.loadBundle(opts.langId)
       const localCode = bundle?.[opts.sourceFile]
       if (localCode != null) {
         const res: LoadedSource = { filename: opts.sourceFile, code: localCode }
-        resolvedCache.set(key, res)
+        sourceCache.setResolved(opts, res)
         return res
       }
       // Fallback to inline Vite raw Disp imports
@@ -111,7 +98,7 @@ export async function loadBenchmarkSource(opts: {
       const dispCode = mod.DISP_BENCH_SOURCES[opts.sourceFile]
       if (dispCode != null) {
         const res: LoadedSource = { filename: opts.sourceFile, code: dispCode }
-        resolvedCache.set(key, res)
+        sourceCache.setResolved(opts, res)
         return res
       }
     }
@@ -129,7 +116,7 @@ export async function loadBenchmarkSource(opts: {
       const code = (pre?.textContent ?? '').replace(/^\uFEFF?\s*\n/, '')
       if (!code.trim()) throw new Error('Could not find source block in CLBG page')
       const res: LoadedSource = { filename: url.split('/').pop() ?? opts.variant, code }
-      resolvedCache.set(key, res)
+      sourceCache.setResolved(opts, res)
       return res
     }
 
@@ -139,7 +126,7 @@ export async function loadBenchmarkSource(opts: {
       const rawUrl = `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}`
       const code = await fetchRawText(rawUrl)
       const res: LoadedSource = { filename: blobMatch[4]!, code }
-      resolvedCache.set(key, res)
+      sourceCache.setResolved(opts, res)
       return res
     }
 
@@ -154,7 +141,7 @@ export async function loadBenchmarkSource(opts: {
       const first = files[0]!
       const code = await fetchRawText(first.downloadUrl)
       const res: LoadedSource = { filename: first.name, code, files }
-      resolvedCache.set(key, res)
+      sourceCache.setResolved(opts, res)
       return res
     }
 

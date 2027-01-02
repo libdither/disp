@@ -25,10 +25,16 @@ import {
 import {
   UNIT_ZOOM,
   acceptsPointerPreview,
+  buildCurveAnimTracks,
+  computeReversibleDuration,
   computeSheetTransform,
   createPointerPreviewState,
+  easeOutCubic,
+  evalCurveAnimTracks,
   isUnitZoom,
+  maxTrackDisplacement,
   panZoomWindow,
+  polylinePathD,
   recordPointerMove,
   resolveActiveDotIdx,
   stepPlotSelectionDot,
@@ -39,6 +45,7 @@ import {
 } from "../src/lib/status/zoom-state.ts"
 import { resolveSafeRepoFile } from "../src/lib/status/bench-sources.server.ts"
 import { highlightCode, tokenizeCode } from "../src/lib/status/code-highlight.ts"
+import { createSourceBundleCache } from "../src/lib/status/bench-source-cache.ts"
 import { checkStatusOutputs } from "./build-lang-benchmarks.mts"
 import type {
   BenchmarkVariantRow,
@@ -53,6 +60,7 @@ import {
   computeCurvedPlotLayout,
   computeLanguageDeemphasis,
   computeLocalClutter,
+  createCurvedLayoutCache,
 } from "../src/lib/status/curved-labels.ts"
 import {
   buildFrontierInspectorState,
@@ -1201,5 +1209,230 @@ describe("zoom-state live window math and sheet transform", () => {
     assert.deepEqual(stepped, { langId: "python", dotIdx: 1 })
     // After transient hover clears, the committed selection stays on Python dot 1 (never reverts to Rust)
     assert.equal(resolveActiveDotIdx(stepped!.langId, 4, stepped!, null), 1)
+  })
+
+  it("reverses in-flight 2D curve animations smoothly from exact current positions with proportional duration", () => {
+    const mkCurve = (id: string, pts: { x: number; y: number }[], rawPts: [number, number][], score: number) => ({
+      id,
+      lang: id,
+      pts,
+      dotPts: pts,
+      rawPts,
+      isKey: true,
+      score,
+      alpha: 1,
+    })
+    // Include BOTH unequal-length directions: splitting (javascript 5->6) and merging (java 7->5),
+    // plus a stationary AOT curve (rust 3->3).
+    const cold = [
+      mkCurve(
+        "java",
+        [
+          { x: 100, y: 420 }, { x: 130, y: 400 }, { x: 165, y: 392 }, { x: 195, y: 380 },
+          { x: 230, y: 375 }, { x: 265, y: 365 }, { x: 300, y: 358 },
+        ],
+        [[700, 38], [800, 40], [900, 41], [1000, 42], [1100, 43], [1200, 44], [1300, 45]],
+        45,
+      ),
+      mkCurve(
+        "javascript",
+        [{ x: 110, y: 310 }, { x: 155, y: 295 }, { x: 210, y: 280 }, { x: 260, y: 274 }, { x: 315, y: 270 }],
+        [[710, 50], [820, 52], [940, 54], [1060, 55], [1180, 56]],
+        56,
+      ),
+      mkCurve(
+        "rust",
+        [{ x: 120, y: 180 }, { x: 260, y: 160 }, { x: 340, y: 150 }],
+        [[720, 74], [1000, 79], [1300, 81]],
+        81,
+      ),
+    ]
+    const warm = [
+      mkCurve(
+        "java",
+        [{ x: 100, y: 260 }, { x: 150, y: 245 }, { x: 205, y: 236 }, { x: 255, y: 230 }, { x: 300, y: 224 }],
+        [[700, 62], [850, 64], [1000, 66], [1150, 67], [1300, 68]],
+        68,
+      ),
+      mkCurve(
+        "javascript",
+        [
+          { x: 110, y: 240 }, { x: 145, y: 226 }, { x: 185, y: 215 },
+          { x: 225, y: 209 }, { x: 270, y: 204 }, { x: 315, y: 200 },
+        ],
+        [[710, 64], [800, 66], [900, 68], [1000, 69], [1100, 70], [1180, 71]],
+        71,
+      ),
+      mkCurve(
+        "rust",
+        [{ x: 120, y: 180 }, { x: 260, y: 160 }, { x: 340, y: 150 }],
+        [[720, 74], [1000, 79], [1300, 81]],
+        81,
+      ),
+    ]
+
+    const fwdTracks = buildCurveAnimTracks(cold, warm)
+    const fwdDisp = maxTrackDisplacement(fwdTracks)
+    assert.ok(fwdDisp.maxPx > 130, `expected >130px full displacement, got ${fwdDisp.maxPx}`)
+    const fullDur = computeReversibleDuration(fwdDisp.maxPx, fwdDisp.maxAlpha, fwdDisp.maxPx, false)
+    assert.equal(fullDur, 240)
+
+    // Frame 0 must preserve EVERY original vertex verbatim (0.0 px jump) for both splitting and merging curves,
+    // keep interactive dotPts strictly 1-to-1 with destination rawPts, and preserve stationary AOT identity.
+    const frame0 = evalCurveAnimTracks(fwdTracks, 0)
+    for (const orig of cold) {
+      const f0 = frame0.find(c => c.id === orig.id)!
+      const dest = warm.find(c => c.id === orig.id)!
+      assert.equal(f0.dotPts.length, dest.rawPts.length, `${orig.id} interactive dotPts must match rawPts length`)
+      const allFrame0Dots = [...f0.dotPts, ...(f0.mergingPts ?? [])]
+      for (const op of orig.pts) {
+        const nearest = Math.min(...allFrame0Dots.map(p => Math.hypot(p.x - op.x, p.y - op.y)))
+        assert.ok(nearest < 1e-9, `${orig.id} frame-0 dot jumped ${nearest}px from original vertex (${op.x},${op.y})`)
+      }
+    }
+    const java0 = frame0.find(c => c.id === "java")!
+    assert.equal(java0.dotPts.length, 5)
+    assert.equal(java0.mergingPts?.length, 2)
+    const js0 = frame0.find(c => c.id === "javascript")!
+    assert.equal(js0.dotPts.length, 6)
+    assert.equal(js0.mergingPts, undefined)
+
+    // Reversing BEFORE frame 1 on unequal-length curves must have 0.0 px displacement and settle immediately.
+    const immediateRevTracks = buildCurveAnimTracks(frame0, cold)
+    const immediateRevDisp = maxTrackDisplacement(immediateRevTracks)
+    assert.ok(immediateRevDisp.maxPx < 1e-9, `expected 0px pre-frame-1 reversal jump, got ${immediateRevDisp.maxPx}`)
+    assert.equal(computeReversibleDuration(immediateRevDisp.maxPx, immediateRevDisp.maxAlpha, fwdDisp.maxPx, true), 0)
+
+    const rust0 = frame0.find(c => c.id === "rust")!
+    const midFrame = evalCurveAnimTracks(fwdTracks, easeOutCubic(0.2))
+    const rustMid = midFrame.find(c => c.id === "rust")!
+    assert.equal(rust0, rustMid, "stationary AOT curves should preserve object identity across animation frames")
+
+    // Interrupt at 20% raw time and reverse back to Cold
+    const midJavaY0 = midFrame.find(c => c.id === "java")!.pts[0]!.y
+    assert.ok(midJavaY0 < 420 && midJavaY0 > 260)
+
+    const revTracks = buildCurveAnimTracks(midFrame, cold)
+    const revDisp = maxTrackDisplacement(revTracks)
+    assert.ok(revDisp.maxPx < fwdDisp.maxPx, "mid-flight reversal displacement must be smaller than full")
+    const revDur = computeReversibleDuration(revDisp.maxPx, revDisp.maxAlpha, fwdDisp.maxPx, true)
+    assert.ok(revDur >= 85 && revDur < fullDur, `expected proportional reversal duration < ${fullDur}, got ${revDur}`)
+
+    // Reversal frame 0 must match exact mid-flight positions with 0 px jump, then end at Cold
+    const rev0 = evalCurveAnimTracks(revTracks, 0).find(c => c.id === "java")!
+    assert.equal(rev0.dotPts.length, 7, "reversal back to 7-point Cold Java must expose all 7 interactive dots")
+    assert.ok(Math.abs(rev0.pts[0]!.y - midJavaY0) < 1e-6, "reversal frame 0 must not jump")
+    const revEnd = evalCurveAnimTracks(revTracks, 1).find(c => c.id === "java")!
+    assert.ok(Math.abs(revEnd.pts[0]!.y - 420) < 1e-6, "reversal frame 1 must settle at Cold")
+
+    // Zero displacement settles immediately
+    const noopTracks = buildCurveAnimTracks(cold, cold)
+    const noopDisp = maxTrackDisplacement(noopTracks)
+    assert.equal(computeReversibleDuration(noopDisp.maxPx, noopDisp.maxAlpha, fwdDisp.maxPx, false), 0)
+    assert.equal(polylinePathD([{ x: 10.24, y: 20.56 }, { x: 30, y: 40 }]), "M10.2,20.6L30.0,40.0")
+  })
+
+  it("caches curved plot layouts losslessly by geometry/score and evicts LRU entries past capacity", () => {
+    const cache = createCurvedLayoutCache(2)
+    const rust = langById.get("rust")!
+    const java = langById.get("java")!
+    const baseOpts = {
+      curves: [
+        { lang: rust, pts: [{ x: 200, y: 120 }, { x: 340, y: 100 }], rawPts: [[800, 82], [1200, 86]] as [number, number][], score: 82.499 },
+        { lang: java, pts: [{ x: 220, y: 360 }, { x: 360, y: 330 }], rawPts: [[850, 42], [1250, 48]] as [number, number][], score: 42 },
+      ],
+      bounds: { xMin: 56, xMax: 1280, yMin: 18, yMax: 560 },
+      phone: false,
+      xBetterHigh: false,
+      yBetterHigh: true,
+      zoomFactor: 1,
+      showIdeal: false,
+      includeScore: true,
+    }
+    assert.equal(cache.peek(baseOpts), null)
+    const first = cache.get(baseOpts)
+    assert.equal(cache.peek(baseOpts), first, "identical inputs must hit layout cache")
+    assert.equal(cache.size(), 1)
+    assert.match(first.labels.find(l => l.lang.id === "rust")!.text, /\(82\)/)
+
+    // Rounding-boundary scores (82.499 vs 82.5) must NOT collide in the cache key
+    const roundedUpOpts = {
+      ...baseOpts,
+      curves: [
+        { ...baseOpts.curves[0]!, score: 82.5 },
+        baseOpts.curves[1]!,
+      ],
+    }
+    assert.equal(cache.peek(roundedUpOpts), null, "distinct rounding-boundary scores must not share a cache key")
+    const second = cache.get(roundedUpOpts)
+    assert.notEqual(second, first)
+    assert.match(second.labels.find(l => l.lang.id === "rust")!.text, /\(83\)/)
+    assert.equal(cache.size(), 2)
+
+    // Touch first so second becomes LRU, then insert third
+    assert.equal(cache.peek(baseOpts), first)
+    const third = cache.get({ ...baseOpts, includeScore: false })
+    assert.notEqual(third, first)
+    assert.equal(cache.size(), 2)
+    assert.equal(cache.peek(baseOpts), first, "recently touched layout must remain cached")
+    assert.equal(cache.peek(roundedUpOpts), null, "LRU entry must be evicted past capacity")
+  })
+
+  it("attempts silent source prefetch once per language, recovers on explicit load, and serves cached code synchronously", async () => {
+    let calls = 0
+    let online = false
+    const cache = createSourceBundleCache(async langId => {
+      calls++
+      if (!online) throw new Error("offline")
+      return { [`bench/${langId}.rs`]: `fn main() { /* ${langId} */ }` }
+    })
+
+    // Offline silent prefetch tries once and does not loop on repeated hovers
+    cache.prefetchBundle("rust")
+    await Promise.resolve()
+    await Promise.resolve()
+    cache.prefetchBundle("rust")
+    cache.prefetchBundle("rust")
+    assert.equal(calls, 1)
+    assert.equal(cache.peekSource({ langId: "rust", variant: "opt", sourceFile: "bench/rust.rs" }), null)
+
+    // Skipping disp-ideal makes zero network requests
+    cache.prefetchBundle("disp-ideal")
+    assert.equal(calls, 1)
+
+    // Once back online, explicit loadBundle recovers and populates synchronous peekSource
+    online = true
+    const bundle = await cache.loadBundle("rust")
+    assert.equal(calls, 2)
+    assert.equal(bundle?.["bench/rust.rs"], "fn main() { /* rust */ }")
+    const hit = cache.peekSource({ langId: "rust", variant: "opt", sourceFile: "bench/rust.rs" })
+    assert.deepEqual(hit, { filename: "bench/rust.rs", code: "fn main() { /* rust */ }" })
+
+    // Online silent prefetch populates peekSource without an extra request on subsequent prefetch
+    cache.prefetchBundle("go")
+    await new Promise(r => setTimeout(r, 0))
+    assert.equal(calls, 3)
+    cache.prefetchBundle("go")
+    assert.equal(calls, 3)
+    assert.deepEqual(
+      cache.peekSource({ langId: "go", variant: "opt", sourceFile: "bench/go.rs" }),
+      { filename: "bench/go.rs", code: "fn main() { /* go */ }" },
+    )
+  })
+
+  it("caches highlightCode output cleanly across syntax hints and skips caching >50k sources", () => {
+    const snippet = "fn main() { let x = 42; }"
+    const a = highlightCode(snippet, "demo.rs")
+    const b = highlightCode(snippet, "demo.rs")
+    assert.equal(a, b)
+    assert.match(a, /hl-kw/)
+    // Different filename/language must not return cached Rust spans
+    const py = highlightCode(snippet, "demo.py")
+    assert.notEqual(py, a)
+    // Large (>50k) inputs still highlight safely without corrupting or throwing
+    const big = "let x = 1;\n".repeat(5000)
+    assert.ok(big.length > 50_000)
+    const bigHtml = highlightCode(big, "big.rs")
+    assert.match(bigHtml, /hl-kw/)
   })
 })
