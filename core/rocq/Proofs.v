@@ -256,7 +256,7 @@ Qed.
 
 (* ---------------------------------------------------------------- *)
 (* One walker for every theory. Generic soundness and policy proofs *)
-(* live in `WalkTh.v`, shared with `ExtProofs.v` and `MinProofs.v`. *)
+(* live in `WalkTh.v`, shared with `ExtProofs.v`. *)
 (* ---------------------------------------------------------------- *)
 
 Definition TheoryModel := WalkTh.TheoryModel t_empty_env.

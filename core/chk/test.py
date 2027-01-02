@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Check that ref_eval, disp_chk and min_kernel under disp give one verdict on every certificate.
+"""Check that ref_eval, disp_chk and core/kernel.disp under disp give one verdict on every certificate.
 
 Certificates come from corpus.disp and core/kernel.test.disp. On seeded mutations of small accepted ones, only the two
 C checkers are compared.
@@ -24,19 +24,14 @@ HERE = Path(__file__).resolve().parent
 CHECKERS = ("ref_eval", "disp_chk")
 ACCEPT, REJECT, BAD_INPUT = 0, 1, 2
 CFLAGS = "-std=c11 -O2 -Wall -Wextra -Wpedantic -Werror".split()
-OPERATIONS = {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18}
+OPERATIONS = set(range(19))
 
 SHARDS = 8  # Fixed, so that every run makes the same mutations.
 ROWS = re.findall(r"^(?:raw\s+)?H_(\w+)(?:\s*:[^=]+)?\s*:=", (ROOT / "core/kernel.disp").read_text(), re.M)
 
-# The suite runs on core/kernel.disp. Translation drops operation 12 (MemoEval), so a proof with one useless bad
-# step can become valid. Operation 16 (WRecOp) names type programs whose trees differ between the two kernels.
-EXPECTED_ACCEPT, EXPECTED_REJECT = 12, 16
-
 # Redefinitions that make the kernel suite build certificates where it would have checked them.
 HARVEST = f"""
-let Translator := use "{ROOT}/lib/checkers/prod_translator.disp"
-let MinK := use raw "{ROOT}/core/min_kernel.disp"
+let LiveK := use raw "{ROOT}/core/kernel.disp"
 let dispatch_row := {{row}} => row
 {"".join(f"let H_{row} := ROW_{row}{chr(10)}" for row in ROWS)}let check_eff := {{row, T, v, pf}} => Cert.new(row, [], T, v, pf)
 let check_cert := {{c}} => c
@@ -45,8 +40,7 @@ let replay_entries := {{row, deps, entries, proofs}} =>
 	if let Stem(c) = Auto.pack_cert(row, deps, entries, proofs) {{ c }} else {{ false }}
 let harvest := {{c}} =>
 	if (is_fork(c) && is_fork(c.snd) && is_fork(c.snd.snd) && is_fork(c.snd.snd.snd)) {{
-		let cert := Translator.D_prod(c)
-		(cert, MinK.check_cert(cert), c)
+		(c, LiveK.check_cert(c))
 	}} else {{ t }}
 """
 
@@ -95,12 +89,12 @@ def kernel_suite(shard, shards):
 def corpus(shard, shards):
     path = HERE / "corpus.disp"
     names = re.findall(r"^raw ((?:accept|reject)_\w+) :=", path.read_text(), re.M)[shard::shards]
-    source = f'{PRELUDE}raw open use raw "{path}"\nraw let MinK := use raw "{ROOT}/core/min_kernel.disp"\n'
-    return source, {name: f"({name}, MinK.check_cert({name}), {name})" for name in names}
+    source = f'{PRELUDE}raw open use raw "{path}"\nraw let LiveK := use raw "{ROOT}/core/kernel.disp"\n'
+    return source, {name: f"({name}, LiveK.check_cert({name}))" for name in names}
 
 
 def export(compiler, out, job):
-    """Export one shard as {name: (dag, root, verdict of min_kernel under disp)}, and list unexpected verdicts."""
+    """Export one shard as {name: (dag, root, verdict of kernel.disp under disp)}, and list unexpected verdicts."""
     make, shard, shards = job
     source, entries = make(shard, shards)
     dag, root = build(compiler, f"{source}\nraw certs := [{', '.join(entries.values())}]\n", "certs")
@@ -108,11 +102,9 @@ def export(compiler, out, job):
     for name, entry in zip(entries, dag.items(root), strict=True):
         if entry == LEAF and make is kernel_suite:
             continue  # The test compares something other than a certificate.
-        cert, rest = dag.nodes[entry]
-        verdict, original = dag.nodes[rest]
+        cert, verdict = dag.nodes[entry]
         accepted = verdict == LEAF
-        exception = EXPECTED_ACCEPT if accepted else EXPECTED_REJECT
-        if accepted != name.startswith("accept_") and (make is corpus or exception not in operations(dag, original)):
+        if accepted != name.startswith("accept_"):
             wrong.append(name)
         (out / f"{name}.dcert").write_bytes(dag.encode(cert))
         found[name] = dag, cert, accepted
@@ -245,10 +237,10 @@ def main():
         for found, disagreements in pool.map(lambda job: export(compiler, out, job), jobs):
             certs |= found
             wrong += disagreements
-        assert not wrong, f"min_kernel under disp disagrees on {wrong}"
+        assert not wrong, f"kernel.disp under disp disagrees on {wrong}"
         used = set().union(*(operations(dag, cert) for dag, cert, accepted in certs.values() if accepted))
         assert used >= OPERATIONS, f"no accepted certificate uses operations {OPERATIONS - used}"
-        report(f"exported {len(certs)} certificates that match min_kernel under disp")
+        report(f"exported {len(certs)} certificates that match kernel.disp under disp")
 
         rng = random.Random(1)
         small = sorted(name for name in certs if certs[name][2] and (out / f"{name}.dcert").stat().st_size < 8000)

@@ -10,7 +10,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCK = ROOT / "core/min_kernel.lock.json"
+LOCK = ROOT / "core/kernel.lock.json"
 MAGIC = b"DCERT1\r\n"
 LEAF, STEM_LEAF = 1, 2
 PRELUDE = f'raw open use raw "{ROOT}/core/primitives.disp"\n'
@@ -77,7 +77,14 @@ def build(compiler, source, entry):
 def write_kernel(compiler, path):
     """One list with every definition in the lock, among them check_cert."""
     names = ", ".join(json.loads(LOCK.read_text())["defs"])
-    source = f'{PRELUDE}raw open use raw "{ROOT}/core/min_kernel.disp"\nraw kernel_trees := [{names}]\n'
+    source = (
+        f'{PRELUDE}'
+        f'raw open use raw "{ROOT}/core/eff.disp"\n'
+        f'raw open use raw "{ROOT}/core/store_buckets.disp"\n'
+        f'raw open use raw "{ROOT}/core/sym_machine.disp"\n'
+        f'raw open use raw "{ROOT}/core/kernel.disp"\n'
+        f'raw kernel_trees := [{names}]\n'
+    )
     dag, root = build(compiler, source, "kernel_trees")
     path.write_bytes(dag.encode(root))
 

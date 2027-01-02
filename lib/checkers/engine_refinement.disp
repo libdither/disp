@@ -57,7 +57,7 @@ rec engine_go : Tree -> {E : Type_0} -> (E -> Bool) -> HandlerOf(E) -> EngineRun
 			else { engine_go(r, E, is_pruned, h, env, nx, goal, pf) }
 		} else { false }
 
-/// Store-parametric proof-tree engine matching `core/min_kernel.disp` and `core/kernel.disp` `eff_engine`.
+/// Store-parametric proof-tree engine matching `core/kernel.disp` `eff_engine`.
 engine_with : {E : Type_0} -> (E -> Bool) -> HandlerOf(E) -> Tree -> EngineRun(E) :=
 	{E, is_pruned, h, branch} => engine_go(branch, E, is_pruned, h)
 
@@ -199,7 +199,7 @@ engine_run_pf : {E : Type_0} -> (E -> Bool) -> (Tree -> HandlerOf(E)) ->
 	{E, is_pruned, dispatch_h, row, ty, val, pf, env} =>
 		engine_go(pf, E, is_pruned, dispatch_h(row), env, 0, goal_call(t(ty), t(val)), pf)
 
-/// Store-parametric closed certificate walker matching `core/min_kernel.disp` and `core/kernel.disp`.
+/// Store-parametric closed certificate walker matching `core/kernel.disp`.
 cert_walk_with : {E : Type_0} ->
 	E -> (E -> Bool) -> (Tree -> Tree -> E -> E) -> (Tree -> HandlerOf(E)) ->
 	Tree -> Bool -> Tree -> E -> Pair(Bool, E) :=

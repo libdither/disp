@@ -2,8 +2,8 @@
   Disp Layer 0 Semantic Specification: Stratified Effect Realizability (Rocq 9)
   =============================================================================
   THIS FILE CONTAINS ZERO TACTICS, ZERO PROOFS, AND ZERO `Admitted`.
-  Pure Tree Calculus realizability semantics shared by every Layer 1 checker
-  (`core/kernel.disp` and `core/min_kernel.disp`), independent of any checker code.
+  Pure Tree Calculus realizability semantics for Layer 1 checkers
+  (`core/kernel.disp`), independent of any checker code.
 *)
 From Corelib Require Import Lists.ListDef.
 From DispCore Require Import Tree.

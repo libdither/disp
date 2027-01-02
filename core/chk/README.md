@@ -1,12 +1,12 @@
 # Independent certificate checkers
 
-Two small C11 programs re-check proofs made for [`core/min_kernel.disp`](../min_kernel.disp) without running any Disp
+Two small C11 programs re-check proofs made for [`core/kernel.disp`](../kernel.disp) without running any Disp
 tool. They need only a C compiler and libc.
 
 | Program | How it checks | Lines |
 | --- | --- | --- |
-| [`ref_eval.c`](ref_eval.c) | Runs the kernel's own `check_cert` tree with the five Tree Calculus rules. The tree must match `rootSha256` in [`min_kernel.lock.json`](../min_kernel.lock.json). | ~70 |
-| [`disp_chk.c`](disp_chk.c) | Applies the 17 proof rules, written directly in C. It never runs `check_cert`. | ~950 |
+| [`ref_eval.c`](ref_eval.c) | Runs the kernel's own `check_cert` tree with the five Tree Calculus rules. The tree must match `rootSha256` in [`kernel.lock.json`](../kernel.lock.json). | ~70 |
+| [`disp_chk.c`](disp_chk.c) | Applies all 19 proof rules, written directly in C. It never runs `check_cert`. | ~970 |
 
 Both include [`tree.h`](tree.h) (~190 lines): the file reader, the tree store and SHA-256.
 
@@ -16,8 +16,8 @@ Both include [`tree.h`](tree.h) (~190 lines): the file reader, the tree store an
 cc -std=c11 -O2 -o /tmp/ref_eval core/chk/ref_eval.c
 cc -std=c11 -O2 -o /tmp/disp_chk core/chk/disp_chk.c
 python core/chk/export_certs.py core/chk/corpus.disp accept_nat_add reject_empty -o /tmp/certs
-/tmp/ref_eval /tmp/certs/kernel.dcert core/min_kernel.lock.json /tmp/certs/accept_nat_add.dcert
-/tmp/disp_chk /tmp/certs/kernel.dcert core/min_kernel.lock.json /tmp/certs/accept_nat_add.dcert
+/tmp/ref_eval /tmp/certs/kernel.dcert core/kernel.lock.json /tmp/certs/accept_nat_add.dcert
+/tmp/disp_chk /tmp/certs/kernel.dcert core/kernel.lock.json /tmp/certs/accept_nat_add.dcert
 ```
 
 Each certificate gets one line, `ACCEPT|REJECT path type=<sha256> value=<sha256>`. The exit code is 0 if every certificate
@@ -25,9 +25,8 @@ was accepted, 1 if one was rejected, 2 for a bad file, lock or command line, and
 such as a crash on a very deep proof, is also not an acceptance. A hostile file can make either program run very long, so
 give them a time and memory limit.
 
-`export_certs.py MODULE NAME... -o DIR` exports raw definitions of `min_kernel` certificates. Translate a certificate
-of the production kernel first with `D_prod` from
-[`prod_translator.disp`](../../lib/checkers/prod_translator.disp), as [`corpus.disp`](corpus.disp) does.
+`export_certs.py MODULE NAME... -o DIR` exports raw definitions of `core/kernel.disp` certificates directly, as
+[`corpus.disp`](corpus.disp) does.
 
 ## The `.dcert` format, version 1
 
@@ -51,12 +50,12 @@ same as in [`export.py`](../export.py).
 
 - **It covers only the printed claim.** The exporter is not trusted and could export a different theorem. Compare the
   `type` and `value` hashes with those of the statement you care about.
-- **`ref_eval` trusts** the C compiler, libc, `tree.h`, the lock file, and the soundness of `min_kernel` that the
+- **`ref_eval` trusts** the C compiler, libc, `tree.h`, the lock file, and the soundness of `core/kernel.disp` that the
   [Lean](../lean/) and [Rocq](../rocq/) proofs cover.
 - **`disp_chk` trusts** the C compiler, libc, `tree.h`, the lock file and its own rules. It takes 20 type programs such as
   `Pi` and `Universe` from the locked kernel, because certificates mention those exact trees.
 - **They are not fully independent of each other.** A bug in `tree.h` could affect both. `disp_chk` shares no code with the
-  kernel, but it was written with `min_kernel.disp` open: variable numbering, step budgets and the order in which facts are
+  kernel, but it was written with `kernel.disp` open: variable numbering, step budgets and the order in which facts are
   learned have to match for the same proofs to pass. A mistake in the design of those rules would be in both.
 
 ## Tests
@@ -65,15 +64,13 @@ same as in [`export.py`](../export.py).
 python core/chk/test.py            # or: python core/chk/test.py bin/disp-native --jobs 2
 ```
 
-This takes about two minutes and also runs in CI. It checks that both programs and `min_kernel` under Disp give the same
-verdict on [`corpus.disp`](corpus.disp) and on about 450 certificates harvested from
+This takes about two minutes and also runs in CI. It checks that both programs and `core/kernel.disp` under Disp give the
+same verdict on [`corpus.disp`](corpus.disp) and on about 450 certificates harvested from
 [`kernel.test.disp`](../kernel.test.disp), that both programs agree on 400 distinct random
-mutations of valid certificates, and that malformed files are refused. The accepted certificates use all 17 rules.
+mutations of valid certificates, and that malformed files are refused. The accepted certificates use all 19 rules.
 
 Known limits:
 
-- Folds over `W` types proved for the production kernel do not carry over, because the type programs they mention are
-  different trees in `min_kernel`. The corpus has a native one instead.
 - `ref_eval` runs out of memory on the largest certificate tried, `cert_skip_case` in
   [`rule_elim_bench.disp`](../../lib/checkers/rule_elim_bench.disp). `disp_chk` accepts it in under a second. It is not in the
   test suite.

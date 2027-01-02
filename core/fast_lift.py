@@ -1080,18 +1080,12 @@ def fix_lean_nested_fork(emitter, d, branches, smap_p, p_body, var_params):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--compiler", type=Path, default=ROOT.parent / "bin/disp")
-    p.add_argument("--min", action="store_true", help="Generate MinFastLift for core/min_kernel.disp")
     p.add_argument("--rocq-only", action="store_true")
     p.add_argument("--lean-only", action="store_true")
     args = p.parse_args()
-    if args.min:
-        import export as ce
-        core_exp = ce.build_min_export(args.compiler)
-        tree_mod, lift_mod, out_mod = "MinTree", "MinLift", "MinFastLift"
-    else:
-        import export_witness as ew
-        core_exp = ew.load_core_export(args.compiler)
-        tree_mod, lift_mod, out_mod = "KernelTree", "KernelLift", "FastLift"
+    import export_witness as ew
+    core_exp = ew.load_core_export(args.compiler)
+    tree_mod, lift_mod, out_mod = "KernelTree", "KernelLift", "FastLift"
     collected = collect_lifted_defs(core_exp)
     if not args.lean_only:
         rocq_src = FastEmitter(core_exp, collected, lean=False, tree_mod=tree_mod, lift_mod=lift_mod, out_mod=out_mod).generate()

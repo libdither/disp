@@ -682,6 +682,27 @@ static int splits_formation(const Rule *r) {
            splits_equality(r, resolve(env, nodes[m.f].b), resolve(env, m.x));
 }
 
+/* PureOp.StepGoal */
+static int steps_goal(const Rule *r) {
+    return r->goal.kind == EFF &&
+           sub(r, r->ctx.env, r->ctx.next, succeeds(to_call(read_fuel(r->arg), r->ctx.env, r->goal.m)), r->proofs);
+}
+
+/* IndOp.MemoEval */
+static int memos_eval(const Rule *r) {
+    Env env = r->ctx.env;
+    uint32_t u = r->ctx.next;
+    if (!is_fork(r->arg) || !is_fork(snd(r->arg))) return 0;
+    Val f = fst(r->arg), x = fst(snd(r->arg));
+    if (!in_scope(u, f) || !in_scope(u, x)) return 0;
+    Val y = eval(env, read_fuel(snd(snd(r->arg))), run(f, x));
+    if (!y) return 0;
+    env = ADD(env, .kind = MEMO, .a = f, .b = x, .lvl = u);
+    env = ADD(env, .kind = EQ, .a = sym(u), .b = y);
+    env = ADD(env, .kind = SUBST, .a = nat(u), .b = y);
+    return sub(r, env, u + 1, r->goal, r->proofs);
+}
+
 /* PureOp.Cut */
 static int cuts(const Rule *r) {
     if (!is_fork(r->arg) || !is_fork(r->proofs)) return 0;
@@ -876,12 +897,14 @@ static int prove(unsigned row, Ctx ctx, Goal goal, Tree branch, Tree proof) {
     case 2: return refines_hypothesis(&r);
     case 3: return splits_formation(&r);
     case 4: return cuts(&r);
+    case 5: return steps_goal(&r);
     case 6: return NEEDS(CAP_PI) introduces(&r, 0);
     case 7: return NEEDS(CAP_PI) applies(&r);
     case 8: return NEEDS(CAP_UNIV) checks_universe(&r);
     case 9: return NEEDS(CAP_UNIV) transfers(&r);
     case 10: return NEEDS(CAP_IND) (goal.kind == FORMS ? forms_by_induction(&r) : introduces(&r, 1));
     case 11: return NEEDS(CAP_IND) applies_hypothesis(&r);
+    case 12: return NEEDS(CAP_IND) memos_eval(&r);
     case 13: return NEEDS(CAP_W) checks_w(&r);
     case 14: return NEEDS(CAP_W) unpacks_w(&r);
     case 15: return NEEDS(CAP_TREE_REC) (goal.kind == FORMS ? forms_by_induction(&r) : folds_tree(&r));

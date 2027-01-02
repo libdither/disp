@@ -2,9 +2,8 @@
   Disp Verified Core: Shared Parameterized Certificate Walker Proofs (Lean 4)
   ===========================================================================
   Generic soundness and transitive import-policy proofs for `cert_walk_th`,
-  shared by `Proofs.lean` (`core/kernel.disp`), `ExtProofs.lean`
-  (`core/power_kernels.disp`), and `MinProofs.lean` (`core/min_kernel.disp`),
-  with zero dependency on `KernelTree`, `MinTree`, or `Store`.
+  shared by `Proofs.lean` (`core/kernel.disp`) and `ExtProofs.lean`
+  (`core/power_kernels.disp`), with zero dependency on `KernelTree` or `Store`.
 -/
 import Tree
 import Lift

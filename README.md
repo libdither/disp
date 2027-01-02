@@ -253,11 +253,10 @@ The [native frontend](lib/frontend/cli.disp) elaborates these definitions and th
 
 - **Self-hosted compiler & bootstrap:** The parser, elaborator, type checker, linter, code generators, and CLI run in Disp ([`lib/frontend/`](lib/frontend/), [`lib/tools/`](lib/tools/)). A small [Rust bootstrapper](boot/disp-boot/) compiles the first Linux x86-64 executable, and `scripts/bootstrap.sh --verify-fixpoint` checks that two self-builds produce identical binaries.
 - **Verified algebraic-effect kernels:**
-  - The production kernel ([`core/kernel.disp`](core/kernel.disp)) replays certificates (`check_cert`) over eight effect families (`PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp`, `WRecOp`, and opt-in `IntensionalOp`), with type predicates issuing separate `TyOp` requests. Untrusted proof search ([`lib/prover/auto.disp`](lib/prover/auto.disp)) runs outside the kernel.
-  - A standalone minimal reference kernel ([`core/min_kernel.disp`](core/min_kernel.disp)) shrinks the trusted flat-store checker (`M_sym`) and anchors certified transfer chains so faster untrusted checkers can be verified inside Disp ([`CATEGORICAL_SOUNDNESS_PLAN.md`](CATEGORICAL_SOUNDNESS_PLAN.md)).
-  - Two standalone C programs ([`core/chk/`](core/chk/README.md)) re-check exported `min_kernel` certificates without any Disp tool: one runs the locked `check_cert` tree, the other implements the proof rules directly.
+  - The production kernel ([`core/kernel.disp`](core/kernel.disp)) replays certificates (`check_cert`) over eight effect families (`PureOp`, `PiOp`, `UnivOp`, `IndOp`, `WOp`, `TreeRecOp`, `WRecOp`, and opt-in `IntensionalOp`), with type predicates issuing separate `TyOp` requests. Untrusted proof search ([`lib/prover/auto.disp`](lib/prover/auto.disp)) runs outside the kernel, and certified transfer chains verify faster Layer 2 checkers inside Disp ([`CATEGORICAL_SOUNDNESS_PLAN.md`](CATEGORICAL_SOUNDNESS_PLAN.md)).
+  - Two standalone C programs ([`core/chk/`](core/chk/README.md)) re-check exported `core/kernel.disp` certificates without any Disp tool: one runs the locked `check_cert` tree, the other implements all 19 proof rules directly.
   - A separate 10-tier proof-power extension hierarchy ([`core/power_kernels.disp`](core/power_kernels.disp)) stacks on `eff_engine` without being imported by `core/kernel.disp`.
-- **Direct Lean 4 and Rocq 9 soundness proofs:** Soundness is proved directly on the compiled binary trees of `core/kernel.disp`, `core/min_kernel.disp`, and `core/power_kernels.disp` (pinned in `core/*.lock.json` and exported by [`core/export.py`](core/export.py)) in both **Lean 4** ([`core/lean/`](core/lean/)) and **Rocq 9** ([`core/rocq/`](core/rocq/)), with zero `sorry`/`Admitted` and zero custom axioms (`./core/verify.sh --strict`, `./core/verify_min.sh --strict`, `./core/verify_ext.sh --strict`).
+- **Direct Lean 4 and Rocq 9 soundness proofs:** Soundness is proved directly on the compiled binary trees of `core/kernel.disp` and `core/power_kernels.disp` (pinned in `core/*.lock.json` and exported by [`core/export.py`](core/export.py)) in both **Lean 4** ([`core/lean/`](core/lean/)) and **Rocq 9** ([`core/rocq/`](core/rocq/)), with zero `sorry`/`Admitted` and zero custom axioms (`./core/verify.sh --strict`, `./core/verify_ext.sh --strict`).
 - **Native codegen & hardware targets:** Pure-Disp x86-64 lowering ([`lib/x86/`](lib/x86/)) compiles all 10 [Computer Language Benchmarks Game](bench/clbg/README.md) tasks from ordinary Disp. Checked lowering and proof suites also cover [AArch64](lib/aarch64/), [WebAssembly](lib/wasm/), and [Vulkan SPIR-V GPU](lib/gpu/).
 - **Multi-syntax modules:** A `#syntax` header selects the parser per file, and modules import across syntaxes (for example, [`examples/stage2-syntax/demo_ml.disp`](examples/stage2-syntax/demo_ml.disp) imports S-expression and Disp modules into ML syntax).
 - **Verified optimizations & opt-in self-evolution:** `*.opt.disp` overlays swap slow reference definitions for faster implementations only when backed by a kernel-checked equivalence proof, supported by reusable relational proof combinators ([`lib/virtual_double/`](lib/virtual_double/)). Opt-in self-evolution (`disp evolve`, [`CONTINUOUS_RSI.md`](CONTINUOUS_RSI.md)) searches over implementations and proof policies with held-out timing gates and automatic rollback.
@@ -297,7 +296,6 @@ for i in {0..13}; do
   DISP_TIMEOUT=5400 scripts/capped.sh python scripts/native-check.py bin/disp-native --shard "$i/14" || break
 done
 scripts/verify-proofs.sh
-./core/verify_min.sh --strict
 python core/chk/test.py
 ```
 
@@ -311,7 +309,7 @@ Suggested reading order:
 2. [`GOALS.md`](GOALS.md) & [`TYPE_SYSTEM_GOALS.md`](TYPE_SYSTEM_GOALS.md) — the original vision and the five type-system design checks.
 3. [`core/kernel.test.disp`](core/kernel.test.disp), [`core/power_kernels.test.disp`](core/power_kernels.test.disp), [`lib/prover/prover.test.disp`](lib/prover/prover.test.disp), and [`lib/tests/`](lib/tests/) — the language and type system in action.
 4. [`SYNTAX.typ`](SYNTAX.typ) & [`TYPE_SYSTEM.typ`](TYPE_SYSTEM.typ) — formal surface grammar and verified algebraic-effect kernel specification.
-5. Core source tour: [`core/primitives.disp`](core/primitives.disp) → [`core/eff.disp`](core/eff.disp) → [`core/sym_machine.disp`](core/sym_machine.disp) → [`core/kernel.disp`](core/kernel.disp) → [`core/min_kernel.disp`](core/min_kernel.disp) → [`lib/prover/auto.disp`](lib/prover/auto.disp) → [`lib/surface_core.disp`](lib/surface_core.disp).
+5. Core source tour: [`core/primitives.disp`](core/primitives.disp) → [`core/eff.disp`](core/eff.disp) → [`core/sym_machine.disp`](core/sym_machine.disp) → [`core/kernel.disp`](core/kernel.disp) → [`lib/prover/auto.disp`](lib/prover/auto.disp) → [`lib/surface_core.disp`](lib/surface_core.disp).
 
 ### Guides and specifications
 
@@ -339,7 +337,6 @@ The type system is a library, so these files serve as both implementation and re
 | [`core/eff.disp`](core/eff.disp) | Effect trees, continuations, sequencing, and handlers. |
 | [`core/sym_machine.disp`](core/sym_machine.disp) | Unforgeable `Val`, 6-field bucketed `Env`, symbolic machine `Mach`, equality, and resolution. |
 | [`core/kernel.disp`](core/kernel.disp) | Production certificate checker (`TyOp`, eight proof families, `eff_engine`, and `check_cert`). |
-| [`core/min_kernel.disp`](core/min_kernel.disp) | Standalone minimal flat-store reference kernel (`M_sym`) for Layer 1 soundness and transfer chains. |
 | [`core/power_kernels.disp`](core/power_kernels.disp) | Separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`) stacked on `eff_engine`. |
 | [`lib/prover/auto.disp`](lib/prover/auto.disp) | Untrusted proof search and certificate construction (`synth_goal`, `auto_cert_module_row`, `pack_cert`). |
 | [`lib/surface.disp`](lib/surface.disp) | Surface types, declaration guards, enum/record builders, and checked loader integration. |
@@ -359,11 +356,10 @@ core/                             -- verified kernels & direct Lean 4 / Rocq 9 s
   primitives.disp, eff.disp       --   tree primitives, effect trees, and handlers
   sym_machine.disp                --   symbolic values, 6-field bucketed environment, and machine
   kernel.disp                     --   production checker (`TyOp`, eight proof families, `check_cert`)
-  min_kernel.disp                 --   standalone minimal reference kernel (`M_sym`)
   power_kernels.disp              --   separate 10-tier proof-power hierarchy (`H_SUPER`..`H_VOPENKA`)
-  lean/, rocq/                    --   direct compiled-tree proofs (`verify.sh`, `verify_min.sh`, `verify_ext.sh`)
-  export.py                       --   lockfile verification (`*.lock.json`) and proof exporter (`--min`, `--ext`)
-  chk/                            --   two standalone C checkers for `min_kernel` certificates
+  lean/, rocq/                    --   direct compiled-tree proofs (`verify.sh`, `verify_ext.sh`)
+  export.py                       --   lockfile verification (`*.lock.json`) and proof exporter (`--ext`)
+  chk/                            --   two standalone C checkers for `kernel.disp` certificates
 
 lib/                              -- the language and compiler, written in Disp
   frontend/, tools/               --   parser, elaborator, checked loader, CLI, and linter

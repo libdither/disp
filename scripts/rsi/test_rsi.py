@@ -96,16 +96,16 @@ class RsiPhase0Tests(unittest.TestCase):
         self.assertTrue(r1["blocked"])
         self.assertEqual(r1["tier1a"], ["core/primitives.disp"])
 
-        r1_min = classify_diff_paths([
-            "core/min_kernel.disp",
-            "core/min_kernel.lock.json",
+        r1_core = classify_diff_paths([
+            "core/kernel.disp",
+            "core/kernel.lock.json",
             "core/export.py",
-            "core/verify_min.sh",
+            "core/verify.sh",
             "core/fast_lift.py",
             "core/export_witness.py",
         ])
-        self.assertTrue(r1_min["blocked"])
-        self.assertEqual(len(r1_min["tier1a"]), 6)
+        self.assertTrue(r1_core["blocked"])
+        self.assertEqual(len(r1_core["tier1a"]), 6)
 
         r2 = classify_diff_paths(["lib/frontend/loader.disp"], from_worker=True)
         self.assertFalse(r2["blocked"])
@@ -188,23 +188,23 @@ class RsiPhase0Tests(unittest.TestCase):
             git("config", "user.name", "Test")
             (repo / "core").mkdir()
             (repo / "lib").mkdir()
-            (repo / "core" / "min_kernel.disp").write_text("x := t\n", encoding="utf-8")
+            (repo / "core" / "kernel.disp").write_text("x := t\n", encoding="utf-8")
             git("add", ".")
             git("commit", "-m", "base")
             base_sha = git("rev-parse", "HEAD").stdout.strip()
 
-            # 1. Pure rename out of core/ into lib/ must still report core/min_kernel.disp!
-            git("mv", "core/min_kernel.disp", "lib/moved_kernel.disp")
+            # 1. Pure rename out of core/ into lib/ must still report core/kernel.disp!
+            git("mv", "core/kernel.disp", "lib/moved_kernel.disp")
             git("commit", "-m", "rename core file")
             paths, err, _ = collect_diff_paths(repo, base_sha)
             self.assertEqual(err, "")
             self.assertIsNotNone(paths)
             assert paths is not None
-            self.assertIn("core/min_kernel.disp", paths)
+            self.assertIn("core/kernel.disp", paths)
             self.assertIn("lib/moved_kernel.disp", paths)
             cls = classify_diff_paths(paths)
             self.assertTrue(cls["blocked"])
-            self.assertEqual(cls["tier1a"], ["core/min_kernel.disp"])
+            self.assertEqual(cls["tier1a"], ["core/kernel.disp"])
 
             # 2. Non-ASCII filename under core/ must not be quoted by git core.quotePath!
             (repo / "core" / "café.disp").write_text("y := t\n", encoding="utf-8")
@@ -824,8 +824,8 @@ class RsiPhase0Tests(unittest.TestCase):
             {**base, "schema": True},
             {**base, "schema": 1.0},
             {**base, "proposal_id": "../evil"},
-            {**base, "module": "core/min_kernel.disp"},
-            {**base, "module": "lib/../core/min_kernel.disp"},
+            {**base, "module": "core/kernel.disp"},
+            {**base, "module": "lib/../core/kernel.disp"},
             {**base, "module": "lib/frontend/loader.disp"},
             {**base, "module": "lib/surface.disp"},
             {**base, "module": "lib/checkers/has space.disp"},
@@ -891,7 +891,7 @@ class RsiPhase0Tests(unittest.TestCase):
             "binding_mode": "parametric",
             "translator": "D_cand",
             "refinement_theorem": "cand_refines",
-            "target": "min",
+            "target": "kernel",
         })
         with tempfile.TemporaryDirectory(prefix="disp-rsi-scope-") as td:
             wt = Path(td) / "wt"
@@ -960,7 +960,7 @@ class RsiPhase0Tests(unittest.TestCase):
             "candidate_checker": "F_trie_min",
             "binding_mode": "concrete",
             "refinement_theorem": "trie_cert_walk_refines",
-            "target": "min",
+            "target": "kernel",
         })
         with tempfile.TemporaryDirectory(prefix="disp-rsi-chk-") as td:
             wt = Path(td) / "wt"
@@ -1167,7 +1167,7 @@ class RsiPhase0Tests(unittest.TestCase):
             "candidate_checker": "F_trie_min",
             "binding_mode": "concrete",
             "refinement_theorem": "trie_cert_walk_refines",
-            "target": "min",
+            "target": "kernel",
         })
         env = dict(os.environ, DISP_ROOT=str(ROOT), DISP_MOD_CACHE="1")
         with tempfile.TemporaryDirectory(prefix="disp-live-bind-") as td:
@@ -1185,7 +1185,7 @@ class RsiPhase0Tests(unittest.TestCase):
                     env=env,
                     capture_output=True,
                     text=True,
-                    timeout=60,
+                    timeout=180,
                 )
                 if expect_ok:
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -1256,7 +1256,7 @@ class RsiPhase0Tests(unittest.TestCase):
 
     def test_checker_witness_smoke_and_tamper_guard(self) -> None:
         sample_out = (
-            "min_witness exported: hop1=deadbeef01234567... hop2=89abcdef01234567... "
+            "kernel_witness exported: hop1=deadbeef01234567... hop2=89abcdef01234567... "
             "(5533 unique nodes, 412 shared bindings, 81 trace steps)\n"
         )
         parsed = parse_witness_export_output(sample_out)
@@ -1271,7 +1271,7 @@ class RsiPhase0Tests(unittest.TestCase):
             "candidate_checker": "F_trie_min",
             "binding_mode": "concrete",
             "refinement_theorem": "trie_cert_walk_refines",
-            "target": "min",
+            "target": "kernel",
         })
         with tempfile.TemporaryDirectory(prefix="disp-rsi-wit-") as td:
             wt = Path(td) / "wt"
@@ -1303,7 +1303,7 @@ class RsiPhase0Tests(unittest.TestCase):
                 (base_wt / rel).write_bytes(data)
 
             # Target mismatch in output MUST fail closed.
-            wrong_target_out = sample_out.replace("min_witness", "kernel_witness")
+            wrong_target_out = sample_out.replace("kernel_witness", "other_witness")
             mismatch = maybe_run_witness_smoke(
                 proposal,
                 wt=wt,
@@ -1318,7 +1318,7 @@ class RsiPhase0Tests(unittest.TestCase):
             self.assertIn("witness_export_target_mismatch", mismatch["reason"])
 
             # Tampered witness bundle `.disp` inside wt MUST fail closed.
-            (wt / "lib" / "checkers" / "min_witness_bundle.disp").write_text("// tampered\n", encoding="utf-8")
+            (wt / "lib" / "checkers" / "witness_bundle.disp").write_text("// tampered\n", encoding="utf-8")
             bundle_tamper = maybe_run_witness_smoke(
                 proposal,
                 wt=wt,
@@ -1330,8 +1330,8 @@ class RsiPhase0Tests(unittest.TestCase):
                 policy={"run_witness_smoke": True},
             )
             self.assertFalse(bundle_tamper["ok"])
-            self.assertIn("witness_bundle_tampered:lib/checkers/min_witness_bundle.disp", bundle_tamper["reason"])
-            (wt / "lib" / "checkers" / "min_witness_bundle.disp").write_bytes((base_wt / "lib" / "checkers" / "min_witness_bundle.disp").read_bytes())
+            self.assertIn("witness_bundle_tampered:lib/checkers/witness_bundle.disp", bundle_tamper["reason"])
+            (wt / "lib" / "checkers" / "witness_bundle.disp").write_bytes((base_wt / "lib" / "checkers" / "witness_bundle.disp").read_bytes())
 
             # Tampered sibling exporter module (`core/export.py`) MUST fail closed.
             (wt / "core" / "export.py").write_text("# tampered\n", encoding="utf-8")

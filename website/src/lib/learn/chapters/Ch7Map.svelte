@@ -11,9 +11,8 @@
 
   <h3 id="beyond-basics">7.1 · What else runs today</h3>
   <p>
-    Everything else in the repository builds on the same 791-line verified core
-    (<code>core/kernel.disp</code>, alongside the 768-line minimal reference kernel
-    <code>core/min_kernel.disp</code>) and binary-tree substrate with zero custom runtime opcodes:
+    Everything else in the repository builds on the same verified core
+    (<code>core/kernel.disp</code>) and binary-tree substrate with zero custom runtime opcodes:
   </p>
   <table class="two-col">
     <thead>
@@ -107,10 +106,9 @@
       Why anchor kernel soundness externally in Lean 4 and Rocq 9 instead of proving the checker
       sound inside itself? By <strong>Löb's theorem</strong>, no consistent checker can prove its
       own soundness (<a href="https://github.com/libdither/disp/blob/main/research/LOB_AND_CURRY.md" target="_blank" rel="noopener">research/LOB_AND_CURRY.md</a>).
-      Exporting the exact binary trees of <code>core/kernel.disp</code> and
-      <code>core/min_kernel.disp</code> into <code>core/lean/</code> and <code>core/rocq/</code>
-      (<code>./core/verify.sh --strict</code>, <code>./core/verify_min.sh --strict</code>) gives the
-      external anchor directly.
+      Exporting the exact binary trees of <code>core/kernel.disp</code> into
+      <code>core/lean/</code> and <code>core/rocq/</code>
+      (<code>./core/verify.sh --strict</code>) gives the external anchor directly.
     </p>
   </Deep>
 
@@ -181,8 +179,7 @@
       <strong>Core specs &amp; proofs:</strong>
       <a href="{base}/docs/SYNTAX.pdf" data-sveltekit-reload target="_blank" rel="noopener">SYNTAX.pdf</a> (grammar),
       <a href="{base}/docs/TYPE_SYSTEM.pdf" data-sveltekit-reload target="_blank" rel="noopener">TYPE_SYSTEM.pdf</a> (type system &amp; 10-tier extensions),
-      <a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a> &amp;
-      <a href="https://github.com/libdither/disp/blob/main/core/min_kernel.disp" target="_blank" rel="noopener">core/min_kernel.disp</a> (verified cores),
+      <a href="https://github.com/libdither/disp/blob/main/core/kernel.disp" target="_blank" rel="noopener">core/kernel.disp</a> (verified core),
       <a href="https://github.com/libdither/disp/blob/main/core/chk/README.md" target="_blank" rel="noopener">core/chk/</a> (standalone C11 checkers),
       <a href="https://github.com/libdither/disp/blob/main/core/lean/Spec.lean" target="_blank" rel="noopener">core/lean/Spec.lean</a>.<br />
       <strong>Design &amp; research:</strong>

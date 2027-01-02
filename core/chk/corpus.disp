@@ -5,9 +5,7 @@ raw open use raw "../../lib/surface.disp"
 raw open use raw "../../lib/prover/auto.disp"
 raw open use raw "../../lib/prover/tactics.disp"
 raw let Bench := use "../../lib/checkers/rule_elim_bench.disp"
-raw let Witness := use raw "../../lib/checkers/min_witness_bundle.disp"
-raw let Translator := use "../../lib/checkers/prod_translator.disp"
-raw let min_cert := Translator.D_prod
+raw let Witness := use raw "../../lib/checkers/witness_bundle.disp"
 
 raw open use "../../lib/nat.disp"
 raw let spec_add := Nat.add
@@ -19,29 +17,29 @@ raw let fast_add := Nat.add
 // ---- Proofs from the kernel suite: recursion, induction, transfer and tree folds ----
 
 raw accept_nat_add := Bench.cert_nat_add
-raw accept_add_rhs := min_cert(Bench.cert_add_rhs)
-raw accept_ackermann := min_cert(Bench.cert_ack)
-raw accept_reuse_left := min_cert(Bench.cert_reuse_left)
-raw accept_fold_add := min_cert(Bench.cert_tr_add)
-raw accept_fold_ackermann := min_cert(Bench.cert_tr_ack)
+raw accept_add_rhs := Bench.cert_add_rhs
+raw accept_ackermann := Bench.cert_ack
+raw accept_reuse_left := Bench.cert_reuse_left
+raw accept_fold_add := Bench.cert_tr_add
+raw accept_fold_ackermann := Bench.cert_tr_ack
 
 // ---- The refinement proofs that Lean and Rocq replay too ----
 
-raw accept_witness_hop1 := Witness.cert_mhop1
-raw accept_witness_hop2 := Witness.cert_mhop2
+raw accept_witness_hop1 := Witness.cert_hop1
+raw accept_witness_hop2 := Witness.cert_hop2
 
-// ---- A W fold. Its proof names type programs that differ between the two kernels, so it is built for min_kernel. ----
+// ---- A W fold using core/kernel.disp directly ----
 
-raw let Min := use raw "../min_kernel.disp"
-raw let fold_to_unit := seal(Min.w_rec_h, {_a, _f, _ih} => t)
-raw let fold_step := pi_check(256).with_k(pi_check(256).with_k(pi_check(256).with_k(p_check(256).with_k(t))))
-raw accept_w_fold := Cert.new(ROW_HYBRID, [], Min.Fn(Min.W(Min.Bool, {_} => Min.Unit), Min.Unit), fold_to_unit,
-	w_rec_check(256).with_k(fold_step))
+raw let K := use raw "../kernel.disp"
+raw let fold_to_unit := K.w_rec({_a, _f, _ih} => t)
+raw let fold_ty := K.Fn(K.W(K.Bool, {_} => K.Unit), K.Unit)
+raw accept_w_fold := Cert.new(K.ROW_HYBRID, [], fold_ty, fold_to_unit,
+	stem_child(auto_cert_row(K.ROW_HYBRID, 6, 2048, fold_ty, fold_to_unit)))
 
 // ---- Library claims and a rewrite guard, certified by the function that guards call ----
 
 raw let certify := {entries} =>
-	if let Stem((_, cert)) = certify_imports_row(ROW_FULL, CHECK_DEPTH, CHECK_FUEL, [], entries) { min_cert(cert) } else { t }
+	if let Stem((_, cert)) = certify_imports_row(ROW_FULL, CHECK_DEPTH, CHECK_FUEL, [], entries) { cert } else { t }
 raw let binary := Nat -> Nat -> Nat
 raw let rec same_add := {a, b} => if (is_zero(a)) { t } else { same_add(nat_pred(a), b) }
 raw accept_library_nat := certify([("sub", Nat -> Nat -> Nat, nat_sub_lib), ("pred", Nat -> Nat, nat_pred_lib)])
