@@ -20,7 +20,7 @@
     {
       title: '3. Refine the Bool hypothesis into its legal shapes.',
       state: 'u := t (true) ✓  |  u := t(t) (false) ✓  |  other shapes → Bool = false (pruned)',
-      html: '<code>PureOp.StepHyp</code> inverts the <code>Bool(u)</code> hypothesis by stepping its <code>triage</code>: it splits <code>u</code> by shape and immediately prunes forks and non-leaf stems because <code>Bool</code> returns <code>false</code> there, leaving only <code>true</code> and <code>false</code>.'
+      html: 'Repeated <code>PureOp.StepHyp</code> refinement inverts the <code>Bool(u)</code> hypothesis by stepping its <code>triage</code>: the first split prunes forks immediately, and refining the stem child prunes non-leaf stems because <code>Bool</code> returns <code>false</code> there, leaving only <code>true</code> (<code>t</code>) and <code>false</code> (<code>t(t)</code>).'
     },
     {
       title: '4. Verify the output type on every surviving branch.',
@@ -215,18 +215,21 @@
     <code>is_fork</code> and behaving differently for numbers vs booleans?
   </p>
   <p>
-    <strong>Opacity barriers &amp; erased polymorphism.</strong> When the kernel checks an explicit
-    polymorphic parameter <code>&#123;A : Type&#125; -&gt; ...</code>, it records abstract
-    <code>LUniv</code> / <code>LTyped</code> facts without any shape-splitting rule on values of
-    type <code>A</code>, so triage, application, and shape inspection on <code>x : A</code> get
-    stuck and fail. Polymorphic code can pass <code>x</code> along, put it in a pair, or hand it to
-    a callback — never crack it open. To omit type arguments at runtime <em>without</em> giving up
-    parametricity, use Curry-style erased polymorphism
-    <code>ErasedForall(&#123;A&#125; =&gt; A -&gt; A)</code> (or <code>ErasedForall_1</code> for
-    <code>Type_1</code>): the kernel still keeps <code>x : A</code> opaque via <code>LPi</code>
-    while instantiating <code>A</code> bidirectionally from the call spine with zero runtime
-    type-argument passing. The older <code>[A, B] -&gt; ...</code> (<code>Implicit</code>) form
-    stays available for value-indexed GADTs (instantiating to <code>Any</code>):
+    <strong>Opacity under standard profiles &amp; erased polymorphism.</strong> Under the standard
+    non-intensional checker profiles (<code>ROW_PURE</code> through <code>ROW_FULL</code>, without
+    opt-in <code>Cap.Intensional</code>), checking an explicit polymorphic parameter
+    <code>&#123;A : Type&#125; -&gt; ...</code> records abstract <code>LUniv</code> /
+    <code>LTyped</code> facts without any shape-splitting rule on values of type <code>A</code>, so
+    triage, application, and shape inspection on <code>x : A</code> get stuck and fail. Under those
+    profiles, polymorphic code can pass <code>x</code> along, put it in a pair, or hand it to a
+    callback rather than cracking it open (relational parametricity properties are proved per
+    program rather than assumed globally). To omit runtime type arguments while keeping
+    <code>x : A</code> opaque under the same <code>LPi</code> rules, use Curry-style erased
+    polymorphism <code>ErasedForall(&#123;A&#125; =&gt; A -&gt; A)</code> (or
+    <code>ErasedForall_1</code> for <code>Type_1</code>): the kernel instantiates <code>A</code>
+    bidirectionally from the call spine with zero runtime type-argument passing. The older
+    <code>[A, B] -&gt; ...</code> (<code>Implicit</code>) form stays available for value-indexed
+    GADTs (instantiating to <code>Any</code>):
   </p>
   <Code
     code={samples['types-poly'].code}

@@ -159,7 +159,7 @@
       <tr><td><code>impl Type &#123; m := ... &#125;</code></td><td>Scoped method namespace enabling <code>val.m(...)</code> dot calls</td></tr>
       <tr><td><code>&#123;x, y&#125; =&gt; body</code></td><td>Curried value lambda (compiles away via bracket abstraction)</td></tr>
       <tr><td><code>A -&gt; B</code> / <code>&#123;x : A&#125; -&gt; B</code></td><td>Function type / dependent Pi type</td></tr>
-      <tr><td><code>ErasedForall(&#123;A&#125; =&gt; T)</code></td><td>Curry-style erased polymorphism (zero runtime type arg, full parametricity)</td></tr>
+      <tr><td><code>ErasedForall(&#123;A&#125; =&gt; T)</code></td><td>Curry-style erased polymorphism (zero runtime type arg; keeps <code>A</code> opaque under standard profiles)</td></tr>
       <tr><td><code>[A, B] -&gt; T</code></td><td>Implicit type parameters (<code>Implicit</code>, for value-indexed GADTs)</td></tr>
       <tr><td><code>Record &#123; x : Nat; y : Nat &#125;</code></td><td>Anonymous record schema with zero-overhead static <code>.field</code> projection</td></tr>
       <tr><td><code>expr?</code> / <code>let (a, b) := expr?</code></td><td>Short-circuiting error unwrap for <code>Option</code>/<code>Result</code> and raw <code>("Ok", v)</code> pairs</td></tr>

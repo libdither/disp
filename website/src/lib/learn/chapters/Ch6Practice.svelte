@@ -151,7 +151,7 @@ scripts/bootstrap.sh --verify-fixpoint`}</pre>
       </tr>
       <tr>
         <td>Opacity wall / abstract <code>A : Type</code> (e.g. <code>is_fork(x)</code> on <code>x : A</code>)</td>
-        <td>Code tried to triage, compare, or call an opaque polymorphic value <code>x : A</code> (recorded via <code>LUniv</code> / <code>LTyped</code> with no shape-splitting rule).</td>
+        <td>Code tried to triage, compare, or call an opaque polymorphic value <code>x : A</code> under a standard (non-intensional) checker profile (recorded via <code>LUniv</code> / <code>LTyped</code> with no shape-splitting rule).</td>
         <td>Pass the needed operation as a parameter or use the type's exposed eliminator instead of inspecting raw tree structure.</td>
       </tr>
     </tbody>

@@ -73,7 +73,7 @@
 
 == Core judgments & type formers at a glance
 
-Disp separates *type formation* (`Formed k T`, proved in `Realizability.lean` / `Realizability.v`)
+Disp separates *type formation* (`Formed k T`, defined in `Realizability.lean` / `Realizability.v`)
 from *membership* (`Realizes` / `ExactIn`, written $v in T$) so vacuous interpretations are ruled
 out. `check_cert_sound` proves unconditional `SemInhabits` for any accepted certificate; combined
 with a formation proof `Formed k T`, `RealizabilitySpec.certified` yields non-vacuous membership
@@ -90,8 +90,8 @@ with a formation proof `Formed k T`, `RealizabilitySpec.certified` yields non-va
     [Equality], [`Eq(a, b)`], [`PureOp.Check` on sides + leaf witness], [$v = t$ (`qed`) and $a = b$ under valuation],
     [Dependent pair], [`Sigma(A, {x} => B)`], [Sealed `Sigma`; `PureOp.AndThen` (`v.fst : A`, `v.snd : B(v.fst)`)], [$v = t(a, b)$, $a in A$, $b in B(a)$],
     [Dependent function], [`{x : A} -> B` / `A -> B`], [`TyOp.Forall` → `PiOp.Check` / `IndOp.Check` / `TreeRecOp.Check` / `WRecOp.Check` (on `W` domain)], [$forall x in A, exists y, v(x) arrow.b.double y and y in B(x)$],
-    [Well-founded tree], [`W(A, B)`], [`TyOp.InW` → `WOp.Check` (`sup` intro / formation); `WOp.Unpack`], [$v = t(a, f)$, $a in A$, $forall i in B(a), f(i) in W(A, B)$],
-    [Cumulative universe], [`Type_l` (`Type` = `Type_0`)], [`TyOp.InUniv` → `UnivOp.Check`], [$T$ is a formed type code at level $<= l$],
+    [Well-founded tree], [`W(A, B)`], [`TyOp.InW` → `WOp.Check` (`sup` intro / formation); `WOp.Unpack`], [$v = t(a, f)$, $a in A$, $forall i in B(a), exists y, f(i) arrow.b.double y and y in W(A, B)$ (least such predicate)],
+    [Cumulative universe], [`Universe(l)` (aliases `Type` = `Type_0`, `Type_1`, `Type_2`)], [`TyOp.InUniv` → `UnivOp.Check`], [$T$ is a formed type code at level $<= l$],
   ),
   caption: [Core type formers and their realizability semantics over untyped Tree Calculus values.],
 )
@@ -106,7 +106,7 @@ with a formation proof `Formed k T`, `RealizabilitySpec.certified` yields non-va
     [`ROW_PURE`], [`PureOp` only], [Concrete predicates, `Eq`, `Sigma`, closed cuts],
     [`ROW_BASE`], [`+ Pi, Univ`], [Dependent functions and stratified universes],
     [`ROW_DATA`], [`+ W`], [W-type data portable across recursion/fold profiles],
-    [`ROW_IND` / `ROW_FULL`], [`+ Ind` (and `+ W` in `ROW_FULL` = `ROW_FIX`)], [Default stdlib profile: structural/lexicographic induction],
+    [`ROW_IND` / `ROW_FULL`], [`+ Ind` (and `+ W` in `ROW_FULL` = `ROW_FIX`)], [Structural/lexicographic induction (`ROW_FULL` is the stdlib default)],
     [`ROW_ELIM`], [`ROW_DATA + TreeRec, WRec`], [Eliminator-only folds without general `IndOp`],
     [`ROW_HYBRID`], [`ROW_FULL + TreeRec, WRec`], [Combined direct induction and fold eliminators],
     [`ROW_INTENSIONAL`], [`+ Intensional` (`Split`, `SplitEq`)], [Opt-in untyped tree splitting (blocked from importing into weaker rows)],

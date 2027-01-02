@@ -9,7 +9,6 @@
   let pinned = $state(false)
   let shiftX = $state(0)
   let below = $state(false)
-  let pointerDown = false
   let hostEl: HTMLElement | undefined = $state()
   let tipEl: HTMLElement | undefined = $state()
 
@@ -37,32 +36,20 @@
   })
 
   function onPointerEnter(e: PointerEvent) {
-    if (e.pointerType === 'touch') return
-    hovered = true
+    if (e.pointerType !== 'touch') hovered = true
   }
   function onPointerLeave(e: PointerEvent) {
-    pointerDown = false
-    if (e.pointerType === 'touch') return
-    hovered = false
-  }
-  function onPointerDown() {
-    pointerDown = true
+    if (e.pointerType !== 'touch') hovered = false
   }
   function onFocus() {
-    if (pointerDown) {
-      pointerDown = false
-      return
-    }
-    pinned = true
+    if (hostEl?.matches(':focus-visible')) pinned = true
   }
   function onBlur() {
-    pointerDown = false
     pinned = false
     hovered = false
   }
   function onClick(e: MouseEvent) {
     e.stopPropagation()
-    pointerDown = false
     pinned = !pinned
     if (!pinned) hovered = false
   }
@@ -97,7 +84,6 @@
   aria-expanded={visible}
   onpointerenter={onPointerEnter}
   onpointerleave={onPointerLeave}
-  onpointerdown={onPointerDown}
   onfocus={onFocus}
   onblur={onBlur}
   onclick={onClick}

@@ -395,18 +395,42 @@ export class DispRunner {
     }
     const rejected = outcome.error?.match(/^kernel verification failed: (.+)$/)
     if (verify && rejected) {
-      const name = rejected[1]
-      const line = rootDefs.get(name)?.line
-      const span = line ? spanForTokenAt(source, line, undefined, name) : undefined
+      const raw = rejected[1]
+      const entries: { name: string; hint?: string }[] = []
+      let depth = 0
+      let start = 0
+      for (let i = 0; i <= raw.length; i++) {
+        const ch = raw[i]
+        if (ch === '(') depth++
+        else if (ch === ')' && depth > 0) depth--
+        else if (depth === 0 && (i === raw.length || (ch === ',' && raw[i + 1] === ' '))) {
+          const seg = raw.slice(start, i).trim()
+          if (seg) {
+            const paren = seg.indexOf(' (')
+            const name = paren === -1 ? seg : seg.slice(0, paren).trim()
+            const hint = paren === -1 ? undefined : seg.slice(paren + 1).trim()
+            entries.push({ name, hint })
+          }
+          start = i + 2
+          if (i < raw.length) i++
+        }
+      }
+      const primary = entries[0] ?? { name: raw }
       outcome.typeChecked = false
-      const item = locations.find(m => m.tag === 'field' && m.name === name && m.line === line)
-      const declared = item?.tag === 'field' && sourceText(source, item.type)
-      const reason = declared ? `Expected ${declared}. Check that the definition satisfies this type for every input.` : undefined
-      outcome.typeErrors = [{ name, line, col: span?.col, endCol: span?.endCol, reason }]
-      outcome.errorLine = line
-      outcome.errorCol = span?.col
-      outcome.errorEndCol = span?.endCol
-      outcome.error = `Type check rejected \`${name}\`: value does not satisfy its declared type`
+      outcome.typeErrors = (entries.length ? entries : [primary]).map(({ name, hint }) => {
+        const line = rootDefs.get(name)?.line
+        const span = line ? spanForTokenAt(source, line, undefined, name) : undefined
+        const item = locations.find(m => m.tag === 'field' && m.name === name && m.line === line)
+        const declared = item?.tag === 'field' && sourceText(source, item.type)
+        const base = declared ? `Expected ${declared}. Check that the definition satisfies this type for every input.` : undefined
+        const reason = base && hint ? `${base} ${hint}` : (base ?? hint)
+        return { name, line, col: span?.col, endCol: span?.endCol, reason }
+      })
+      const first = outcome.typeErrors[0]
+      outcome.errorLine = first?.line
+      outcome.errorCol = first?.col
+      outcome.errorEndCol = first?.endCol
+      outcome.error = `Type check rejected \`${primary.name}\`: value does not satisfy its declared type`
     }
     // Names before pretty (the printer is name-aware); `__`-prefixed
     // scaffolding (the REPL's __it) stays out of the name table. Root defs
