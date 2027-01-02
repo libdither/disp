@@ -1,0 +1,46 @@
+{
+  "case_id": "spectralnorm:c:nvcc:opt:tuned:gpu",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "backend": "nvcc",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "spectralnorm",
+  "source_sha256": "dd1aa961a7c97f1af7ee1f5b6f8bd68b27536a9c82029984a3fd90ce679ba3f7",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.07,
+  "confidence": 0.92,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.02,
+    "memory_ub": 0.015,
+    "numeric_overflow_fp": 0.05,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.025,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "low",
+      "line": 91,
+      "summary": "Host dot-product loops (vBv += u[i] * v[i], vv += v[i] * v[i]) run on CPU where nvcc --fmad=false does not pass -Xcompiler -ffp-contract=off, allowing host FMA contraction on aarch64 under -O3 (minimal impact at %.9f output)."
+    },
+    {
+      "category": "concurrency_determinism",
+      "severity": "low",
+      "line": 87,
+      "summary": "cudaGetLastError() is checked once after the 40-kernel power-iteration loop rather than after each launch, which could mask an earlier transient launch error (though uniform launch geometry and line 88 cudaDeviceSynchronize() catch persistent faults)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 50,
+      "summary": "Caps N <= 1000000 and rejects whitespace-only argv[1] with exit code 1; BENCH_ITERS at line 61 casts long to int without checking INT_MAX."
+    }
+  ],
+  "rationale": "Exact 64-bit denominator math in eval_a (exact in double for all N <= 1000000) and sequential per-row summation on GPU under nvcc --fmad=false preserve oracle floating-point parity, with serialized default-stream execution, proper sync before host reduction, checked CUDA calls, and an honest gpu badge. Minor caveats are host-side FMA contraction on aarch64 for the final dot product and checking cudaGetLastError once after the launch loop."
+}

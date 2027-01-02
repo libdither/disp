@@ -1,0 +1,46 @@
+{
+  "case_id": "spectralnorm:bend2:bend2_cuda:opt:tuned:gpu",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "bend2",
+  "backend": "bend2_cuda",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "spectralnorm",
+  "source_sha256": "6d9a5038fb388cd3e2c94bb742db2987b7b349cf10235a7c202e9d3802ebbb41",
+  "spec_sha256": "d2b269a90a57f67f857334621c5827e22fc31dcf65d8232aebdc3e5929c97d45",
+  "oracle_sha256": "6cef47f90a597f8f7912058b1e63b730469a3d225ddf21e8d70f6df06b889bdd",
+  "p_defect": 0.29,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.24,
+    "edge_cases": 0.08,
+    "concurrency_determinism": 0.02,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 29,
+      "summary": "Even-factor halving at line 28 raises the overflow bound to N >= 46342, but base and den remain 32-bit U32 and still silently wrap modulo 2^32 for N >= 46342 (wrapping den to 0 at e.g. i=37074, j=55607, dividing by zero in reciprocal)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 121,
+      "summary": "F.show (defined in Real.bend lines 225-233) formats %.9f via double-rounded half-away-from-zero (floor(|a| * 1e9 + 0.5)) rather than IEEE-754/Python round-half-to-even, risking a 1-ULP last-digit difference at exact decimal midpoints."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 114,
+      "summary": "For N = 0 (outside spec N >= 1), F.div(F.zero(), F.zero()) returns 2.0 in Real.bend instead of NaN or an error, printing '1.414213562'."
+    }
+  ],
+  "rationale": "Identical exact software binary64 arithmetic and sequential inner-product ordering to tuned:par, dispatched via power!(10n, ...) with 1,024-way row parallelism and an honest gpu badge. Carries the same 32-bit U32 denominator overflow for N >= 46342, double-rounded half-away-from-zero formatting in Real.bend show, and bogus output for out-of-spec N=0."
+}

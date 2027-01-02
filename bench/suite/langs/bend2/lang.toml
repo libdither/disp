@@ -70,3 +70,47 @@ build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "ve
 multi_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "verified", "{build_dir}", "{src}", "{out}"]
 incr_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "verified", "{build_dir}", "{src}", "{out}"]
 run_cmd = ["{out}", "+RTS", "--threads", "1", "-RTS"]
+
+[backends.bend2_par]
+label = "Bend 2.0.41 (CPU Pool)"
+binary = "bend"
+opt_in = true
+arches = ["x86_64", "aarch64"]
+version_cmd = ["bend", "version"]
+
+[backends.bend2_par.assurance]
+compiler_verified = "small-kernel"
+tcb_loc = 15000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.bend2_par.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "opt", "{build_dir}", "{src}", "{out}"]
+multi_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "opt", "{build_dir}", "{src}", "{out}"]
+incr_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "opt", "{build_dir}", "{src}", "{out}"]
+run_cmd = ["{out}", "+RTS", "--gpu", "off", "-RTS"]
+
+[backends.bend2_cuda]
+label = "Bend 2.0.41 (CUDA GPU)"
+binary = "bend"
+opt_in = true
+requires_gpu = true
+arches = ["x86_64", "aarch64"]
+version_cmd = ["bend", "version"]
+
+[backends.bend2_cuda.assurance]
+# Adds NVRTC/CUDA driver & unified-memory runtime to the native backend TCB.
+compiler_verified = "small-kernel"
+tcb_loc = 25000
+speculative_jit = false
+known_miscompile_class = "moderate"
+
+[backends.bend2_cuda.profiles.opt]
+kind = "compile"
+ub_checks_enabled = "full"
+build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "cuda", "{build_dir}", "{src}", "{out}"]
+multi_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "cuda", "{build_dir}", "{src}", "{out}"]
+incr_build_cmd = ["python", "{repo_root}/bench/suite/langs/bend2/build_bend2.py", "cuda", "{build_dir}", "{src}", "{out}"]
+run_cmd = ["{out}", "+RTS", "--gpu", "4GB", "-RTS"]

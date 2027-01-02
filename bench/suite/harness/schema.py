@@ -72,6 +72,8 @@ class BackendSpec:
     incr_cache_env: dict[str, str] = field(default_factory=dict)
     profiles: dict[str, ProfileSpec] = field(default_factory=dict)
     assurance: BackendAssurance = field(default_factory=BackendAssurance)
+    opt_in: bool = False
+    requires_gpu: bool = False
 
 
 @dataclass
@@ -264,6 +266,8 @@ def load_lang(lang_dir: Path) -> LangSpec:
             incr_cache_env=dict(b_raw.get("incr_cache_env", {})),
             profiles=profiles,
             assurance=b_assurance,
+            opt_in=bool(b_raw.get("opt_in", False)),
+            requires_gpu=bool(b_raw.get("requires_gpu", False)),
         )
     emitter_rel = data.get("stress_emitter")
     emitter = (lang_dir / emitter_rel) if emitter_rel else None
@@ -663,9 +667,31 @@ def detect_machine_info(slug_override: str | None = None) -> dict[str, Any]:
     }
 
 
+def backend_matches_impl(backend: BackendSpec, impl: ImplSpec) -> bool:
+    """Return True if an implementation should run on `backend` (respecting `opt_in`)."""
+    if impl.backends:
+        return backend.id in impl.backends
+    return not backend.opt_in
+
+
+def has_cuda_gpu() -> bool:
+    """Return True when both `nvcc` and a live NVIDIA GPU device are available."""
+    if not shutil.which("nvcc"):
+        return False
+    if Path("/dev/nvidia0").exists():
+        return True
+    smi = shutil.which("nvidia-smi")
+    if not smi:
+        return False
+    res = _run_capture([smi, "-L"], timeout=5)
+    return bool(res is not None and res[0] == 0 and "GPU " in (res[1] or ""))
+
+
 def probe_backend(lang: LangSpec, backend: BackendSpec, arch: str | None = None) -> dict[str, Any] | None:
     arch = arch or platform.machine()
     if arch not in backend.arches:
+        return None
+    if backend.requires_gpu and not has_cuda_gpu():
         return None
     if backend.binary == "{disp_bin}":
         disp = resolve_disp_binary()

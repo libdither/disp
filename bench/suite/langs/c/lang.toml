@@ -3,7 +3,7 @@ label = "C"
 family = "systems"
 safety_tier = 0
 runtime_kind = "aot"
-source_extensions = [".c", ".h"]
+source_extensions = [".c", ".h", ".cu"]
 nix_shell = "c"
 stress_emitter = "stress_emitter.py"
 
@@ -304,6 +304,21 @@ build_cmd = ["zig", "cc", "-O3", "-march=native", "-ffp-contract=off", "-std=gnu
 multi_build_cmd = ["zig", "cc", "-O3", "-march=native", "-ffp-contract=off", "-std=gnu17", "{srcs}", "-o", "{out}", "-lm", "{extra_flags}"]
 run_cmd = ["{out}"]
 
+[backends.nvcc]
+label = "CUDA C (nvcc)"
+binary = "nvcc"
+opt_in = true
+requires_gpu = true
+arches = ["x86_64", "aarch64"]
+version_cmd = ["nvcc", "--version"]
+
+[backends.nvcc.profiles.opt]
+kind = "compile"
+build_cmd = ["nvcc", "-O3", "--fmad=false", "-Xcompiler", "-ffp-contract=off", "-arch=native", "{src}", "-o", "{out}", "{extra_flags}"]
+multi_build_cmd = ["nvcc", "-O3", "--fmad=false", "-Xcompiler", "-ffp-contract=off", "-arch=native", "{srcs}", "-o", "{out}", "{extra_flags}"]
+run_cmd = ["{out}"]
+run_jit_warmup_cmd = ["{out}", "{task_args}"]
+
 [assurance]
 memory_model = "manual-ub"
 type_soundness = "weak-static"
@@ -332,5 +347,11 @@ known_miscompile_class = "elevated"
 [backends.zigcc.assurance]
 compiler_verified = "mature-audited"
 tcb_loc = 3600000
+speculative_jit = false
+known_miscompile_class = "low"
+
+[backends.nvcc.assurance]
+compiler_verified = "mature-audited"
+tcb_loc = 4000000
 speculative_jit = false
 known_miscompile_class = "low"

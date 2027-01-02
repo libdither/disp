@@ -1,0 +1,8 @@
+entry = "main.cu"
+sources = ["main.cu"]
+tracks = ["tuned"]
+badges = ["gpu"]
+variant = "gpu"
+backends = ["nvcc"]
+profiles = ["opt"]
+jit_harness = true

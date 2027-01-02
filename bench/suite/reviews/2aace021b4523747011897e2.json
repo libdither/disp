@@ -1,0 +1,40 @@
+{
+  "case_id": "merkletrees:c:nvcc:opt:tuned:gpu",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "c",
+  "backend": "nvcc",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "merkletrees",
+  "source_sha256": "bc777d2802da56272a883c277bf21c5bc81698288a7e28aa0f479494eae47b56",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.36,
+  "confidence": 0.99,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.06,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.36,
+    "edge_cases": 0.37,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 96,
+      "summary": "A positive strtol result is narrowed to int without checking INT_MAX or ERANGE. On the LP64 targets BENCH_ITERS=4294967296 narrows to zero, skipping all iterations. The host prints a zero hash and zero verified nodes even at D=0."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 85,
+      "summary": "The end-pointer check rejects \"1 \" although the oracle reads 1. The explicit upper limit of 26 also narrows the stated input domain."
+    }
+  ],
+  "rationale": "The guarded depth bounds all heap indices, including the single leaf at D=0. Same-stream kernels materialize each level with the correct SplitMix64 constants before a checked barrier and a separate verification pass. Atomic addition and a monotone failure flag, read after synchronization, give the recursive root count or zero on any mismatch."
+}

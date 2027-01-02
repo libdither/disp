@@ -1,0 +1,40 @@
+{
+  "case_id": "merkletrees:c:nvcc:opt:tuned:gpu",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "c",
+  "backend": "nvcc",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "merkletrees",
+  "source_sha256": "bc777d2802da56272a883c277bf21c5bc81698288a7e28aa0f479494eae47b56",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.055,
+  "confidence": 0.93,
+  "verdict": "clean",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.02,
+    "numeric_overflow_fp": 0.015,
+    "edge_cases": 0.03,
+    "concurrency_determinism": 0.02,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "spec_fidelity",
+      "severity": "low",
+      "line": 60,
+      "summary": "verify_all_kernel iterates linearly over the flat 1-based node arena nodes[1..total_nodes] (dereferencing each node's left/right pointers to re-hash) rather than recursively traversing reachability from root nodes[1]; exact for trees built by build_level_kernel."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 85,
+      "summary": "Caps depth <= 26 (~3 GiB unified memory) and rejects whitespace-only argv[1] with exit code 1; BENCH_ITERS at line 96 also casts long to int without checking INT_MAX."
+    }
+  ],
+  "rationale": "Bit-exact 64-bit SplitMix64 hashing with full Node struct materialization built bottom-up on the serialized default CUDA stream, followed by cudaDeviceSynchronize() and a separate verification pass using atomicAdd/atomicExch, handling D=0 cleanly with checked CUDA calls and an honest gpu badge. Only minor edge-case bounds and flat-arena vs root-walk verification style are noted."
+}

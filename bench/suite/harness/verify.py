@@ -332,7 +332,9 @@ def analyze_strace_log(trace_text: str, *, allow_loopback: bool = False) -> tupl
             violations.append(f"forbidden network/socket syscall '{sc}': {s[:120]}")
         elif sc == "connect":
             if "sa_family=AF_UNIX" in s and (
-                "/var/run/nscd/socket" in s or "lttng-ust-sock-" in s
+                "/var/run/nscd/socket" in s
+                or "lttng-ust-sock-" in s
+                or "/tmp/nvidia-mps/control" in s
             ):
                 continue
             if allow_loopback and (
@@ -1097,7 +1099,7 @@ def _run_verification_inner(
         for b_id, b_spec in lang.backends.items():
             if backends and b_id not in backends:
                 continue
-            if impl.backends and b_id not in impl.backends:
+            if not schema.backend_matches_impl(b_spec, impl):
                 continue
             if available_backends.get((lang.id, b_id)) is None:
                 continue
@@ -1521,6 +1523,8 @@ def _run_verification_inner(
                     continue
                 for b_id, b_spec in sorted(l_spec.backends.items()):
                     if backends and b_id not in backends:
+                        continue
+                    if b_spec.opt_in and not (backends and b_id in backends):
                         continue
                     if available_backends.get((l_id, b_id)) is None:
                         continue

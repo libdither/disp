@@ -1,0 +1,46 @@
+{
+  "case_id": "merkletrees:bend2:bend2_cuda:opt:tuned:gpu",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "bend2",
+  "backend": "bend2_cuda",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "merkletrees",
+  "source_sha256": "3fcddfdfbf309207ab00d5840d626a9d33edbeea76d1353e0b6517d6bb859d06",
+  "spec_sha256": "c34bd3892d4300a31df26751ad815149c782d4c84bc4a37cfeae77359603e6ae",
+  "oracle_sha256": "8d6b11ae4a53ad16ffc1c86bd1461e0c109b7de0df06c7e48711f7586d6e383f",
+  "p_defect": 0.98,
+  "confidence": 0.99,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.98,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.99,
+    "edge_cases": 0.98,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 95,
+      "summary": "D=32 requires 8589934591 verified nodes. Adding the two child counts and one in U32 would report 4294967295 for an intact tree."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 72,
+      "summary": "The leaf index has only a U32 low word and a forced zero high word. At D=33 distinct indices 0 and 2^32 feed the same salted input to mix."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 6,
+      "summary": "U32.read accepts decimal digits only. A supplied \" 0 \" or \"+0\" silently selects 10, while the oracle parses 0. Values above U32 also select the default."
+    }
+  ],
+  "rationale": "The GPU-marked solve function materializes both children and their hashes before a separate recursive verification, including a single leaf at D=0. The two-word multiply, salts, shifts and 17-bit rotation match wrapping SplitMix64, and results merge deterministically. The size failures require very large trees."
+}

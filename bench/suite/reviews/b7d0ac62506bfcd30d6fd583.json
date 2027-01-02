@@ -1,0 +1,52 @@
+{
+  "case_id": "mandelbrot:bend2:bend2_par:opt:tuned:par",
+  "model_id": "gpt-6.3-astra",
+  "prompt_version": "v1",
+  "lang": "bend2",
+  "backend": "bend2_par",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "par",
+  "task": "mandelbrot",
+  "source_sha256": "d2952124e1003a250b77804279155c5fa759ec369e5c528f5b2f6c1fe4fb6b4e",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.999,
+  "confidence": 0.999,
+  "verdict": "likely_buggy",
+  "hazards": {
+    "spec_fidelity": 0.999,
+    "memory_ub": 0.0,
+    "numeric_overflow_fp": 0.999,
+    "edge_cases": 0.99,
+    "concurrency_determinism": 0.0,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "high",
+      "line": 139,
+      "summary": "At N=185361 the row width is 23171 bytes and the U32 product wraps from 4294999731 to 32435. Only that short prefix is generated under the full-size PBM header."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 138,
+      "summary": "For N >= 4294967289 the addition of seven wraps before division, making the row width zero and the body empty."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 7,
+      "summary": "U32.read accepts decimal digits only. A supplied \" 1 \" or \"+1\" silently selects 200, while the oracle parses 1. Values above U32 also select the default."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 144,
+      "summary": "Reopening /dev/stdout for append can fail for a socket or a descriptor without reopen permission, leaving a header with no body even when stdout itself is writable."
+    }
+  ],
+  "rationale": "CPU forks produce disjoint byte ranges that flatten in row order, MSB first with zero padding, including N=1. Outside the bulb and cardioid shortcuts the software arithmetic uses separate products and sums and checks exactly 50 states starting at c. The byte-count overflow is independent of orbit rounding."
+}

@@ -97,6 +97,8 @@ def compute_cell_assurance(
         lam_lang += float(tm_cfg["ffi_hazard"])
     if "par" in badge_set and lang_assurance.race_freedom == "unchecked":
         lam_lang += float(tm_cfg["par_unchecked_hazard"])
+    if "gpu" in badge_set and lang_assurance.race_freedom == "unchecked":
+        lam_lang += float(tm_cfg.get("gpu_unchecked_hazard", tm_cfg["par_unchecked_hazard"]))
     if "simd" in badge_set:
         lam_lang += float(tm_cfg["simd_hazard"])
 
@@ -251,7 +253,7 @@ def score_suite(
             s_sha, o_sha = task_hashes.get(im.task, ("", ""))
             src_sha = schema.sha256_files(im.sources) if all(p.is_file() for p in im.sources) else ""
             for bid, bspec in sorted(lang.backends.items()):
-                if im.backends and bid not in im.backends:
+                if not schema.backend_matches_impl(bspec, im):
                     continue
                 for pid, pspec in sorted(bspec.profiles.items()):
                     if pspec.kind == "check":
@@ -308,6 +310,8 @@ def score_suite(
 
         lang_profile_scores: list[dict[str, Any]] = []
         for bid, bspec in sorted(lang.backends.items()):
+            if bspec.opt_in:
+                continue
             for pid, pspec in sorted(bspec.profiles.items()):
                 if pspec.kind == "check":
                     continue

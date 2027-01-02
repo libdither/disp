@@ -62,6 +62,7 @@ pure-or-verified = 0.001
 unsafe_hazard = 0.240
 ffi_hazard = 0.095
 par_unchecked_hazard = 0.065
+gpu_unchecked_hazard = 0.065
 simd_hazard = 0.035
 # Machine-checked proofs on verified source cut residual source/safety hazard sharply.
 verified_source_multiplier = 0.06

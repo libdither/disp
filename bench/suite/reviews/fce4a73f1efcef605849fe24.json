@@ -1,0 +1,46 @@
+{
+  "case_id": "mandelbrot:bend2:bend2_cuda:opt:tuned:gpu",
+  "model_id": "gemini-4-neon",
+  "prompt_version": "v1",
+  "lang": "bend2",
+  "backend": "bend2_cuda",
+  "profile": "opt",
+  "track": "tuned",
+  "variant": "gpu",
+  "task": "mandelbrot",
+  "source_sha256": "500bce4b6ead3b67fe8da14b0fc99d2e7c68f913ed5a2f8fbb4aad07a9a73f53",
+  "spec_sha256": "79bb7e6e13ebce0e2903a2c65eac4475cc148c1e3034882c926711ad85cb68e0",
+  "oracle_sha256": "7163659bbe12586bd5ecab9ab0149bb59c8dcdad753d6dbabfbbe6c75812cfd9",
+  "p_defect": 0.18,
+  "confidence": 0.89,
+  "verdict": "minor_risk",
+  "hazards": {
+    "spec_fidelity": 0.03,
+    "memory_ub": 0.01,
+    "numeric_overflow_fp": 0.12,
+    "edge_cases": 0.12,
+    "concurrency_determinism": 0.02,
+    "proof_completeness": 0.0
+  },
+  "findings": [
+    {
+      "category": "edge_cases",
+      "severity": "medium",
+      "line": 140,
+      "summary": "For N = 0 (outside spec N >= 1), F.div(F.integer(2), F.integer(0)) divides by zero in Real.bend without trapping, yielding a bogus finite Real (though total = 0 emits 0 body bytes)."
+    },
+    {
+      "category": "numeric_overflow_fp",
+      "severity": "medium",
+      "line": 139,
+      "summary": "total = (n * bpr : U32) overflows 32-bit U32 for N >= 185364; additionally, Real.bend multiply (invoked via F.mul at lines 20-21 and 34-35) lacks underflow/subnormal/Inf/NaN checks (unreachable on valid Mandelbrot coordinates)."
+    },
+    {
+      "category": "edge_cases",
+      "severity": "low",
+      "line": 144,
+      "summary": "Opens Linux-specific '/dev/stdout' in append mode after IO.print (line 143) to write raw PBM bytes, relying on IO.print flushing first."
+    }
+  ],
+  "rationale": "Identical exact software binary64 Mandelbrot and cardioid/bulb interior logic to tuned:par, dispatched via fork_bytes!(7n, ...) (16,384 GPU leaves) with deterministic tree flattening and an honest gpu badge. Carries the same minor Real.bend N=0 divide-by-zero and underflow-check gaps, 32-bit total-byte overflow at N >= 185364, and /dev/stdout reopening."
+}

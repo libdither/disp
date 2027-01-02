@@ -1,0 +1,7 @@
+entry = "main.bend"
+sources = ["main.bend"]
+tracks = ["tuned"]
+badges = ["gpu"]
+variant = "gpu"
+backends = ["bend2_cuda"]
+profiles = ["opt"]
