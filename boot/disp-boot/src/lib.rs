@@ -1101,7 +1101,7 @@ mod tests {
         let lock_txt = std::fs::read_to_string(repo_root().join("core/kernel.lock.json")).unwrap();
         let mut a = arena::Arena::new();
         let mut compiler = stage0::Stage0Compiler::default();
-        let m = compiler.compile_file(&mut a, &kernel_p, false, Vec::new()).unwrap();
+        let m = compiler.compile_file(&mut a, &kernel_p, true, Vec::new()).unwrap();
         let mut diffs = Vec::new();
         for line in lock_txt.lines() {
             let trimmed = line.trim();
@@ -1189,7 +1189,7 @@ mod tests {
     fn checked_diamond_shares_closed_dependencies_until_eviction() {
         let mut a = arena::Arena::new();
         let mut compiler = stage0::Stage0Compiler::default();
-        let m = compiler.compile_file(&mut a, &repo_root().join("core/kernel.disp"), false, vec![]).unwrap();
+        let m = compiler.compile_file(&mut a, &repo_root().join("core/kernel.disp"), true, vec![]).unwrap();
         let check = m.get_export("check_cert").unwrap();
         let nil = arena::LEAF_ID;
         let mut budget = 1_000_000;

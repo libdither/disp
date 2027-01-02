@@ -1,6 +1,6 @@
 open use raw "../../core/primitives.disp"
 open use raw "../../core/sym_machine.disp"
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use raw "auto.disp"
 open use raw "elim.disp"
 

@@ -6,7 +6,7 @@ open use raw "../lib/enum.disp"
 open use raw "../lib/record.disp"
 open use raw "eff.disp"
 open use raw "sym_machine.disp"
-open use "kernel.disp"
+open use raw "kernel.disp"
 
 /// ExtTyOp uses a stem tag. The three core requests use natural numbers.
 ext_ty := {tag, dat, v} => eff_op((t(tag), dat, v), eff_pure)

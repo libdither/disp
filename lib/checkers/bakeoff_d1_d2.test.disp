@@ -1,7 +1,7 @@
 // Runtime test suite for `lib/checkers/bakeoff_d1_d2.disp` (discovered by `native-library`).
 open use "../surface.disp"
 open use "../../core/eff.disp"
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 let C2 := use "rule_elim_bench.disp"
 let Min := use raw "../../core/min_kernel.disp"
 let MinW := use raw "min_witness_bundle.disp"

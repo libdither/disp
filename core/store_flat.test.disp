@@ -1,7 +1,7 @@
 open use raw "primitives.disp"
 open use raw "store_flat.disp"
 open use raw "sym_machine.disp" { Store := FlatStore }
-open use "kernel.disp" { Store := FlatStore }
+open use raw "kernel.disp" { Store := FlatStore }
 open use raw "../lib/prover/auto.disp"
 
 let Stores := use "store_flat.disp"

@@ -27,7 +27,7 @@ CFLAGS = "-std=c11 -O2 -Wall -Wextra -Wpedantic -Werror".split()
 OPERATIONS = {0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18}
 
 SHARDS = 8  # Fixed, so that every run makes the same mutations.
-ROWS = re.findall(r"^H_(\w+) :=", (ROOT / "core/kernel.disp").read_text(), re.M)
+ROWS = re.findall(r"^(?:raw\s+)?H_(\w+)(?:\s*:[^=]+)?\s*:=", (ROOT / "core/kernel.disp").read_text(), re.M)
 
 # The suite runs on core/kernel.disp. Translation drops operation 12 (MemoEval), so a proof with one useless bad
 # step can become valid. Operation 16 (WRecOp) names type programs whose trees differ between the two kernels.

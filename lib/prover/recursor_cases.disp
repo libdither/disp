@@ -1,7 +1,7 @@
 // Programs shared by the native tests and the stage-zero certificate measurements.
 raw open use raw "../../core/primitives.disp"
 raw open use raw "../../core/sym_machine.disp"
-raw open use "../../core/kernel.disp"
+raw open use raw "../../core/kernel.disp"
 raw open use raw "auto.disp"
 
 raw right_depth := tree_rec(0, {c, ih} => succ(ih((c, t))), {_l, r, _il, ir} => succ(ir((r, t))))

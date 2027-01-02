@@ -163,7 +163,7 @@ raw fixture := {name, sample} =>
 		} else if (sample == "cs_collide") {
 			IO.pure((tuple_idx(256, []), raw_append(tuple_bs(64, 1, []), tuple_bs(192, 2, []))))
 		} else { fail(raw_append("unknown fixture ", sample)) }
-	} else if (sample == "loader") { before_open([("core/kernel.disp", false), ("lib/surface.disp", false)], []) }
+	} else if (sample == "loader") { before_open([("core/kernel.disp", true), ("lib/surface.disp", false)], []) }
 	else if (sample == "synth") { before_open([("lib/surface.disp", true), ("lib/surface.disp", false)], []) }
 	else if (sample == "eq") { before_open([("lib/surface.disp", false), ("lib/base.disp", false), ("lib/eq.disp", false)], []) }
 	else if (sample == "std_list") {

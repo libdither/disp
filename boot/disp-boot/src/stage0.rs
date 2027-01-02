@@ -271,6 +271,7 @@ enum Expr {
     ListSpread(Vec<Expr>, Box<Expr>),
     Tuple(Vec<Expr>),
     Record(Vec<(String, Expr)>),
+    RecordUpdate(Box<Expr>, Vec<(String, Expr)>),
     RecType(Vec<RecTypeField>),
     SumType(Vec<(SumVarHead, Vec<Expr>)>),
     Use { path: String, is_raw: bool, fills: Option<Vec<(String, Expr)>> },
@@ -470,7 +471,7 @@ impl<'a> Parser<'a> {
                 return "pi";
             }
         }
-        if self.is_sym("}") {
+        if self.is_sym("}") || self.is_sym("...") {
             return "rec";
         }
         let t0 = self.peek();
@@ -674,12 +675,88 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, String> {
-        let a = self.parse_or()?;
+        let a = self.parse_path()?;
         if self.maybe_sym("->") {
             let b = self.parse_expr()?;
             Ok(Expr::Arrow(Box::new(a), Box::new(b)))
         } else {
             Ok(a)
+        }
+    }
+
+    fn parse_test_lhs(&mut self) -> Result<Expr, String> {
+        let a = self.parse_path_no_eq()?;
+        if self.maybe_sym("->") {
+            let b = self.parse_test_lhs()?;
+            Ok(Expr::Arrow(Box::new(a), Box::new(b)))
+        } else {
+            Ok(a)
+        }
+    }
+
+    fn parse_path_no_eq(&mut self) -> Result<Expr, String> {
+        let lhs = self.parse_or()?;
+        if self.maybe_sym("<->") {
+            let carrier = if self.maybe_sym("[") {
+                let ty = self.parse_expr()?;
+                self.expect_sym("]")?;
+                Some(ty)
+            } else {
+                None
+            };
+            let rhs = self.parse_or()?;
+            if self.is_sym("<->") {
+                return Err("non-associative path operator".into());
+            }
+            if let Some(ty) = carrier {
+                Ok(Expr::App(
+                    Box::new(Expr::App(
+                        Box::new(Expr::App(Box::new(Expr::Sugar("Path".into())), Box::new(ty))),
+                        Box::new(lhs),
+                    )),
+                    Box::new(rhs),
+                ))
+            } else {
+                Ok(Expr::BinOp("<->".into(), Box::new(lhs), Box::new(rhs)))
+            }
+        } else {
+            Ok(lhs)
+        }
+    }
+
+    fn parse_path(&mut self) -> Result<Expr, String> {
+        let lhs = self.parse_or()?;
+        if self.maybe_sym("<->") {
+            let carrier = if self.maybe_sym("[") {
+                let ty = self.parse_expr()?;
+                self.expect_sym("]")?;
+                Some(ty)
+            } else {
+                None
+            };
+            let rhs = self.parse_or()?;
+            if self.is_sym("<->") || self.is_sym("=") {
+                return Err("non-associative path operator".into());
+            }
+            if let Some(ty) = carrier {
+                Ok(Expr::App(
+                    Box::new(Expr::App(
+                        Box::new(Expr::App(Box::new(Expr::Sugar("Path".into())), Box::new(ty))),
+                        Box::new(lhs),
+                    )),
+                    Box::new(rhs),
+                ))
+            } else {
+                Ok(Expr::BinOp("<->".into(), Box::new(lhs), Box::new(rhs)))
+            }
+        } else if self.maybe_sym("=") {
+            let rhs = self.parse_or()?;
+            if self.is_sym("=") || self.is_sym("<->") {
+                return Err("non-associative equality operator".into());
+            }
+            Ok(Expr::BinOp("=".into(), Box::new(lhs), Box::new(rhs)))
+        } else {
+            Ok(lhs)
         }
     }
 
@@ -828,7 +905,16 @@ impl<'a> Parser<'a> {
                 let cod = self.parse_expr()?;
                 Ok(wrap_pis(&ps, cod))
             }
-            "rec" => Ok(Expr::Record(self.parse_rec_fields()?)),
+            "rec" => {
+                if self.maybe_sym("...") {
+                    let base = self.parse_expr()?;
+                    self.skip_sep();
+                    let fs = self.parse_rec_fields()?;
+                    Ok(Expr::RecordUpdate(Box::new(base), fs))
+                } else {
+                    Ok(Expr::Record(self.parse_rec_fields()?))
+                }
+            }
             "rectype" => Ok(Expr::RecType(self.parse_rectype_fields()?)),
             _ => self.parse_block(),
         }
@@ -1178,7 +1264,7 @@ impl<'a> Parser<'a> {
         }
         if self.is_kw("test") && self.is_test_decl_next() {
             self.eat();
-            let lhs = self.parse_expr()?;
+            let lhs = self.parse_test_lhs()?;
             self.expect_sym("=")?;
             let rhs = self.parse_expr()?;
             return Ok(Item::Test(lhs, rhs));
@@ -1765,6 +1851,10 @@ fn desugar_expr(e: Expr) -> Expr {
         Expr::Record(fs) => {
             Expr::Record(fs.into_iter().map(|(k, v)| (k, desugar_expr(v))).collect())
         }
+        Expr::RecordUpdate(base, fs) => Expr::RecordUpdate(
+            Box::new(desugar_expr(*base)),
+            fs.into_iter().map(|(k, v)| (k, desugar_expr(v))).collect(),
+        ),
         Expr::RecType(fs) => Expr::RecType(
             fs.into_iter()
                 .map(|f| RecTypeField {
@@ -2011,6 +2101,10 @@ fn mut_subst(targets: &FxHashMap<String, (usize, Expr)>, sh: &FxHashSet<String>,
         Expr::Record(fs) => {
             Expr::Record(fs.into_iter().map(|(k, v)| (k, mut_subst(targets, sh, v))).collect())
         }
+        Expr::RecordUpdate(base, fs) => Expr::RecordUpdate(
+            Box::new(mut_subst(targets, sh, *base)),
+            fs.into_iter().map(|(k, v)| (k, mut_subst(targets, sh, v))).collect(),
+        ),
         Expr::Ann(x, ty) => {
             Expr::Ann(Box::new(mut_subst(targets, sh, *x)), Box::new(mut_subst(targets, sh, *ty)))
         }
@@ -3046,6 +3140,20 @@ fn elab_expr_cir(
             Ok(sel)
         }
         Expr::BinOp(op, a, b) => match op.as_str() {
+            "=" => {
+                let e2 = Expr::App(
+                    Box::new(Expr::App(Box::new(Expr::Sugar("Eq".into())), a.clone())),
+                    b.clone(),
+                );
+                elab_expr_cir(arena, scope, bound, &e2, budget)
+            }
+            "<->" => {
+                let e2 = Expr::App(
+                    Box::new(Expr::App(Box::new(Expr::Sugar("Path".into())), a.clone())),
+                    b.clone(),
+                );
+                elab_expr_cir(arena, scope, bound, &e2, budget)
+            }
             "==" => {
                 if let Some(lh) = scope.sugar_lookup(arena, "is_leaf") {
                     if is_zero_or_nil_e(b) {
@@ -3213,6 +3321,23 @@ fn elab_expr_cir(
             }
             let e2 = Expr::App(Box::new(Expr::Var(fld.clone())), recv.clone());
             elab_expr_cir(arena, scope, bound, &e2, budget)
+        }
+        Expr::RecordUpdate(base, fs) => {
+            let mut cur = base.as_ref().clone();
+            for (k, v) in fs {
+                let kv = Expr::App(
+                    Box::new(Expr::App(
+                        Box::new(Expr::Sugar("pair".into())),
+                        Box::new(Expr::Str(k.clone())),
+                    )),
+                    Box::new(v.clone()),
+                );
+                cur = Expr::App(
+                    Box::new(Expr::App(Box::new(Expr::Sugar("pair".into())), Box::new(kv))),
+                    Box::new(cur),
+                );
+            }
+            elab_expr_cir(arena, scope, bound, &cur, budget)
         }
         Expr::Record(fs) => {
             let mk = scope.sugar_lookup(arena, "make_record").ok_or("record literal requires make_record")?;

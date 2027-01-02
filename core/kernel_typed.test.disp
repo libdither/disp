@@ -1,0 +1,34 @@
+// Dual raw/checked verification of `core/sym_machine.disp` and `core/kernel.disp`.
+// Raw bootstrap imports erase `:=>` annotations with zero circularity or hash change;
+// checked imports verify the same definitions under the pinned kernel and confirm
+// both views evaluate to identical combinator trees.
+open use raw "primitives.disp"
+open use raw "store_buckets.disp"
+open use raw "sym_machine.disp"
+open use raw "kernel.disp"
+
+let CheckedSM := use "sym_machine.disp"
+let CheckedK := use "kernel.disp"
+
+test CheckedSM.empty_env = empty_env
+test CheckedSM.resolve_head = resolve_head
+test CheckedSM.compare_val = compare_val
+test CheckedSM.m_deliver_go = m_deliver_go
+test CheckedSM.m_step_core_go = m_step_core_go
+test CheckedSM.assume_eq = assume_eq
+test CheckedSM.learn_stuck = learn_stuck
+
+test CheckedK.project_changes = project_changes
+test CheckedK.row_has = row_has
+test CheckedK.row_subset = row_subset
+test CheckedK.env_has_univ_le = env_has_univ_le
+test CheckedK.returns_bool = returns_bool
+test CheckedK.request = request
+test CheckedK.sigma_parts = sigma_parts
+test CheckedK.product_parts = product_parts
+test CheckedK.dispatch_row = dispatch_row
+test CheckedK.H_FULL = H_FULL
+test CheckedK.eff_engine = eff_engine
+test CheckedK.cert_walk_th = cert_walk_th
+test CheckedK.core_theory = core_theory
+test CheckedK.check_cert = check_cert

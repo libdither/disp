@@ -295,6 +295,8 @@ def definitions(export):
         explicit[key] = (["go", "frame"], None)
     for k, spec in export.methods.items():
         explicit.setdefault(k.replace(".", "_"), spec)
+    from export import _strip_comments, extract_decl_params
+    clean_source = _strip_comments(export.source)
     for k, node in (export.core | export.defs).items():
         name = k.replace(".", "_")
         if name in excluded:
@@ -302,12 +304,15 @@ def definitions(export):
         if name in explicit:
             params, rec = explicit[name]
         else:
-            m = re.search(r"^[ \t]*(?:raw\s+)?(rec\s+)?" + re.escape(name) +
-                          r"(?:\s*:[^:=\n]+)?\s*:=\s*\{([^}]*)\}\s*=>", export.source, re.M)
-            if not m:
+            params, rec = None, None
+            for m in re.finditer(r"^[ \t]*(?:raw\s+)?(rec\s+)?" + re.escape(name) + r"\b", clean_source, re.M):
+                ok, ps, _ = extract_decl_params(clean_source, m.end())
+                if ok and ps:
+                    params = ps
+                    rec = rec_arg.get(name, 0) if m.group(1) else None
+                    break
+            if not params:
                 continue
-            params = [s.strip() for s in m[2].split(",") if s.strip()]
-            rec = rec_arg.get(name, 0) if m[1] else None
         if params:
             yield Definition(name, node, params, rec), export.ext and k in export.core
 

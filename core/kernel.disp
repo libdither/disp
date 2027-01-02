@@ -1,16 +1,42 @@
 /// Proof effects are scoped by the row. Only operation nodes carry proof steps.
-open use raw "primitives.disp"
-open use raw "../lib/enum.disp"
-open use raw "../lib/record.disp"
-open use raw "eff.disp"
+open given K : K.Any := use raw "../lib/typeset.disp" {}
+
+raw open use raw "primitives.disp"
+raw open use raw "../lib/enum.disp"
+raw open use raw "../lib/record.disp"
+raw open use raw "eff.disp"
 raw open use raw "store_buckets.disp"
-raw given Store : ({_} => true) := SixBucketStore
-open use raw "sym_machine.disp" { Store := Store }
-export Record.new("Sig", { dom : Val, fam : Val })
+open use "store_buckets.disp"
+raw given Store : Pair(Pair(Bool, Tree), Pair(Tree, Tree)) := SixBucketStore
+raw open use raw "sym_machine.disp" { Store := Store }
+open use "sym_machine.disp"
+let elab_settings := cons(("seed_depth", 8), K.elab_settings)
+
+// Checked-mode CutHints and local type aliases (skipped by `use raw`).
+let _c_nat_le := (nat_le : Tree -> Tree -> Bool)
+let _c_nat_lt := (nat_lt : Tree -> Tree -> Bool)
+let _c_is_nat := (Nat : Tree -> Bool)
+let _c_v_is_leaf := (v_is_leaf : Tree -> Bool)
+let _c_v_is_stem := (v_is_stem : Tree -> Bool)
+let _c_v_is_fork := (v_is_fork : Tree -> Bool)
+let _c_v_is_eq1 := (v_is_eq1 : Tree -> Bool)
+let _c_v_left := (v_left : Tree -> Tree)
+let _c_v_right := (v_right : Tree -> Tree)
+let _c_ordinary := (ordinary : Tree -> Bool)
+let _c_is_fix_val := (is_fix_val : Tree -> Bool)
+let _c_is_wait_of := (is_wait_of : Tree -> Tree -> Bool)
+let _c_env_has_pair := (env_has_pair : Tree -> Tree -> Tree -> Tree -> Bool)
+let _c_v_strict_subterm := (v_strict_subterm : Tree -> Tree -> Bool)
+let _c_env_deep_val := (Env.deep_val : Env -> Tree -> Tree)
+let Val := {v} => is_stem(v) || (is_fork(v) &&
+	(Val.is_v_stem(v) || Val.is_v_fork(v) || Val.is_v_sym(v) || Val.is_v_eq1(v)))
+let Goal := {g} => is_fork(g) && (Goal.is_eff(g) || Goal.is_valid(g))
+
+raw export Record.new("Sig", { dom : Val, fam : Val })
 
 // Preserve the shared store's existing tags for certificates and induction facts.
-let fact_tag := {_name, i} => if (i == 5) { 4 } else if (i == 4) { 11 } else { succ(succ(succ(succ(succ(i))))) }
-export Enum.with_tags(fact_tag, "Layer", <
+raw let fact_tag := {_name, i} => if (i == 5) { 4 } else if (i == 4) { 11 } else { succ(succ(succ(succ(succ(i))))) }
+raw export Enum.with_tags(fact_tag, "Layer", <
 	LPi     : { key : Val, dom : Val, fam : Val },
 	LRec    : { fn : Val, sig : Sig, orig : Val },
 	LUniv   : { key : Val, lvl : Nat },
@@ -21,46 +47,50 @@ export Enum.with_tags(fact_tag, "Layer", <
 
 /// Logical histories retain order and duplicate writes. Dedicated buckets already
 /// are projections, so their compiled comparisons remain direct tree equality.
-rec project_changes := {xs, subst} =>
+raw rec project_changes : {xs : Tree, subst : Bool} -> Tree :=>
 	if let Fork(entry, rest) = xs {
 		let tail := project_changes(rest, subst)
 		let keep := if (subst) { OpEnv.is_l_subst(entry) } else { OpEnv.is_l_eq(entry) || OpEnv.is_l_neq(entry) }
 		if (keep) { cons(entry, tail) } else { tail }
 	} else { t }
+let _c_project_changes := (project_changes : Tree -> Bool -> Tree)
 
-let history_eq := {subst} => if (is_leaf(empty_env.snd)) {
+raw let history_eq := {subst} => if (is_leaf(empty_env.snd)) {
 	{a, b} => project_changes(a, subst) == project_changes(b, subst)
 } else { tree_eq }
-same_subst := history_eq(true)
-same_eqs := history_eq(false)
+raw same_subst : Tree -> Tree -> Bool := history_eq(true)
+raw same_eqs : Tree -> Tree -> Bool := history_eq(false)
 
-rec row_has := {row, cap} =>
+raw rec row_has : {row : Tree, cap : Tree} -> Bool :=>
 	if let Fork(c, rest) = row { c == cap || row_has(rest, cap) } else { false }
-ENV_VALID := Layer.LValid(t, v_leaf).fst
-ENV_PI := Layer.LPi(v_leaf, v_leaf, v_leaf).fst
-ENV_REC := Layer.LRec(v_leaf, Sig.new(v_leaf, v_leaf), v_leaf).fst
-ENV_UNIV := Layer.LUniv(v_leaf, 0).fst
-ENV_TYPED := Layer.LTyped(v_leaf, v_leaf).fst
-ENV_W := Layer.LW(v_leaf, v_leaf, v_leaf).fst
+let _c_row_has := (row_has : Tree -> Tree -> Bool)
+raw ENV_VALID : Nat := Layer.LValid(t, v_leaf).fst
+raw ENV_PI : Nat := Layer.LPi(v_leaf, v_leaf, v_leaf).fst
+raw ENV_REC : Nat := Layer.LRec(v_leaf, Sig.new(v_leaf, v_leaf), v_leaf).fst
+raw ENV_UNIV : Nat := Layer.LUniv(v_leaf, 0).fst
+raw ENV_TYPED : Nat := Layer.LTyped(v_leaf, v_leaf).fst
+raw ENV_W : Nat := Layer.LW(v_leaf, v_leaf, v_leaf).fst
 
-impl Env {
-	push_fact := {env, l} => env.with_facts(cons(l, env.facts))
-	has_type := {env, v, ty} => env_has_pair(env.facts, ENV_TYPED, v, ty)
+raw impl Env {
+	push_fact : {env : Env, l : Tree} -> Env :=> env.with_facts(cons(l, env.facts))
+	has_type  : {env : Tree, v : Tree, ty : Tree} -> Bool :=> env_has_pair(env.facts, ENV_TYPED, v, ty)
 }
+let _c_env_push_fact := (Env.push_fact : Env -> Tree -> Env)
 
 /// Universe membership is cumulative. A newer, weaker bound cannot hide a stronger one.
-rec env_has_univ_le := {xs, key, lvl} =>
+raw rec env_has_univ_le : {xs : Tree, key : Tree, lvl : Tree} -> Bool :=>
 	if (is_nil(xs)) { false }
 	else if (Layer.is_l_univ(xs.fst) && xs.fst.snd.fst == key && not(nat_lt(lvl, xs.fst.snd.snd))) { true }
 	else { env_has_univ_le(xs.snd, key, lvl) }
-export Effect.idx("TyOp", <
+let _c_env_has_univ_le := (env_has_univ_le : Tree -> Tree -> Tree -> Bool)
+raw export Effect.idx("TyOp", <
 	Forall : { dom : Tree, fam : Tree, fn : Tree } -> Tree
 	InUniv : { lvl : Nat, ty : Tree } -> Tree
 	InW    : { dom : Tree, fam : Tree, val : Tree } -> Tree
 >)
 
 /// A nested induction may use earlier hypotheses on strict descendants of its new root.
-rec valid_ancestors := {facts, env, x, u} =>
+raw rec valid_ancestors : {facts : Tree, env : Env, x : Tree, u : Tree} -> Env :=>
 	if let Fork(entry, tail) = facts {
 		let rest := valid_ancestors(tail, env, x, u)
 		let (key, orig) := entry.snd
@@ -69,36 +99,38 @@ rec valid_ancestors := {facts, env, x, u} =>
 		} else { rest }
 	} else { env }
 
-Eq       := {a, b, v} => pair(v, a) == pair(t, b)
-Sigma    := {A, fam} => seal(sigma_body, pair(A, fam))
-Pi       := {A, fam, f} => TyOp.Forall(A, fam, f)
-Universe := {k, X} => TyOp.InUniv(k, X)
-W        := {A, B, v} => TyOp.InW(A, B, v)
-Pair   := {A, B} => Sigma(A, pair(t, B))
-Fn     := {A, B} => Pi(A, pair(t, B))
-Type_0 := Universe(0)
-Type_1 := Universe(1)
-Type_2 := Universe(2)
-sup    := {a, f} => pair(a, f)
-Any   := {_v} => true
-Empty := {_v} => false
-Unit  := is_leaf
-Bool  := {v} => triage(true, is_leaf, {_l, _r} => false, v)
+raw Eq       : {a : Tree, b : Tree, v : Tree} -> Bool :=> pair(v, a) == pair(t, b)
+raw Sigma    :: {A : Type_0, fam : A -> Type_0} -> Type_0 :=> seal(sigma_body, pair(A, fam))
+raw Pi       :: {A : Type_0, fam : A -> Type_0, f : Tree} -> Any :=> TyOp.Forall(A, fam, f)
+raw Universe :: {k : Nat, X : Tree} -> Any :=> TyOp.InUniv(k, X)
+raw W        :: {A : Type_0, B : A -> Type_0, v : Tree} -> Any :=> TyOp.InW(A, B, v)
+raw Pair   :: {A : Type_0, B : Type_0} -> Type_0 :=> Sigma(A, pair(t, B))
+raw Fn     :: {A : Type_0, B : Type_0} -> Type_0 :=> Pi(A, pair(t, B))
+raw Type_0 :: Type_1 := Universe(0)
+raw Type_1 :: Type_2 := Universe(1)
+raw Type_2 :: Any := Universe(2)
+raw sup    : {a : Tree, f : Tree} -> Tree :=> pair(a, f)
+raw Any    : {v : Tree} -> Bool :=> true
+raw Empty  : {v : Tree} -> Bool :=> false
+/// Doc-typed: `is_leaf` is shared with `is_nil`, so a checked `LPi` would add extra dep lookups.
+raw Unit   :: Tree -> Bool := is_leaf
+raw Bool   : {v : Tree} -> Bool :=> triage(true, is_leaf, {_l, _r} => false, v)
 // Re-export recursive Tree from core/eff.disp.
-Tree  := Tree
-Data  := {P, x} => true == P(x)
+raw Tree   :: Type_0 := Tree
+raw Data   :: {P : Tree -> Bool, x : Tree} -> Bool :=> true == P(x)
 
 /// Only the outermost frame determines the final result. An equality
 /// there gives a Boolean even when its argument is opaque or diverges.
-rec returns_bool := {st, f} =>
+raw rec returns_bool : {st : Tree, f : Tree} -> Bool :=>
 	if (is_nil(st)) { v_is_eq1(f) || f == v_conc(tree_eq(true)) }
 	else if let MFrame.FRes(g) = st.fst { returns_bool(st.snd, g) }
 	else { returns_bool(st.snd, v_leaf) }
+let _c_returns_bool := (returns_bool : Tree -> Tree -> Bool)
 
-run_ctor := {ctor, A, F} => eval_mach(empty_env, 512, Mach.MRun(v_conc(ctor), A, [MFrame.FTo(F)]))
-construct_ty := {ctor, A, F} => run_ctor(ctor, A, F).fst
+raw run_ctor :: {ctor : Tree, A : Tree, F : Tree} -> Tree :=> eval_mach(empty_env, 512, Mach.MRun(v_conc(ctor), A, [MFrame.FTo(F)]))
+raw construct_ty :: {ctor : Tree, A : Tree, F : Tree} -> Tree :=> run_ctor(ctor, A, F).fst
 
-decides := {ctx, ty, steps} =>
+raw decides :: {ctx : Ctx, ty : Tree, steps : Nat} -> Bool :=>
 	ty == v_conc(Nat) || ty == v_conc(Bool) || ty == v_conc(Unit) || ty == v_conc(Any) || ty == v_conc(Tree) ||
 	match m_steps_env_go(steps, ctx.env, true, Mach.MRun(ty, v_sym(ctx.next), nil)) {
 		Mach.MDone(r) => r == v_leaf || r == v_false,
@@ -108,42 +140,42 @@ decides := {ctx, ty, steps} =>
 
 // The tree thunk is S(K f)(K x). Its argument proves x belongs to the domain.
 // The W thunk is S(K f) children. Neither evaluates a child until application.
-rec tree_rec_h := {x, args} => {
+raw rec tree_rec_h :: {x : Tree, args : Tree} -> Any :=> {
 	let (leaf, stem, fork) := args
 	let self := seal(tree_rec_h, args)
 	triage(leaf, {c} => stem(c, delayed(self, c)),
 		{l, r} => fork(l, r, delayed(self, l), delayed(self, r)), x)
 }
-tree_rec := {on_leaf, on_stem, on_fork} => seal(tree_rec_h, (on_leaf, on_stem, on_fork))
+raw tree_rec :: {on_leaf : Tree, on_stem : Tree, on_fork : Tree} -> Tree :=> seal(tree_rec_h, (on_leaf, on_stem, on_fork))
 
-rec w_rec_h := {w, step} => step(w.fst, w.snd, compose(seal(w_rec_h, step), w.snd))
-w_rec := {step} => seal(w_rec_h, step)
+raw rec w_rec_h :: {w : Tree, step : Tree} -> Any :=> step(w.fst, w.snd, compose(seal(w_rec_h, step), w.snd))
+raw w_rec :: {step : Tree} -> Tree :=> seal(w_rec_h, step)
 
-eq_with := {y, x} => Eq(y, x)
+raw eq_with : {y : Tree, x : Tree} -> Tree -> Bool :=> Eq(y, x)
 
 // Delay B(a) until Pi introduction has a shape, and fam(a, f) until it has f.
-w_at_children := {f, data} => {
+raw w_at_children :: {f : Tree, data : Tree} -> Any :=> {
 	let (pos, fam, a) := data
 	Pi(Pi(pos, compose(fam, f)), delayed(fam, pair(a, f)))
 }
-w_at_pos := {pos, data} => {
+raw w_at_pos :: {pos : Tree, data : Tree} -> Any :=> {
 	let (a, W_ty, fam) := data
 	Pi(Fn(pos, W_ty), seal(w_at_children, (pos, fam, a)))
 }
-w_at_shape := {a, data} => seal(w_at_pos, pair(a, data))
-export Enum.idx("Cap", < Pi, Univ, Ind, W, TreeRec, WRec, Intensional >)
-export Record.new("Frame", { ctx : Ctx, goal : Goal, op : Tree, k : Tree })
+raw w_at_shape :: {a : Tree, data : Tree} -> Any :=> seal(w_at_pos, pair(a, data))
+raw export Enum.idx("Cap", < Pi, Univ, Ind, W, TreeRec, WRec, Intensional >)
+raw export Record.new("Frame", { ctx : Ctx, goal : Goal, op : Tree, k : Tree })
 
-ROW_PURE := nil
-ROW_BASE := [Cap.Pi, Cap.Univ]
-ROW_IND  := [Cap.Pi, Cap.Univ, Cap.Ind]
-ROW_FULL := [Cap.Pi, Cap.Univ, Cap.Ind, Cap.W]
-ROW_FIX  := ROW_FULL
-ROW_DATA := [Cap.Pi, Cap.Univ, Cap.W]
-ROW_ELIM := [Cap.Pi, Cap.Univ, Cap.W, Cap.TreeRec, Cap.WRec]
-ROW_HYBRID := [Cap.Pi, Cap.Univ, Cap.Ind, Cap.W, Cap.TreeRec, Cap.WRec]
-ROW_INTENSIONAL := cons(Cap.Intensional, ROW_HYBRID)
-export Effect.idx("PureOp", <
+raw ROW_PURE : Tree := nil
+raw ROW_BASE : Tree := [Cap.Pi, Cap.Univ]
+raw ROW_IND  : Tree := [Cap.Pi, Cap.Univ, Cap.Ind]
+raw ROW_FULL : Tree := [Cap.Pi, Cap.Univ, Cap.Ind, Cap.W]
+raw ROW_FIX  : Tree := ROW_FULL
+raw ROW_DATA : Tree := [Cap.Pi, Cap.Univ, Cap.W]
+raw ROW_ELIM : Tree := [Cap.Pi, Cap.Univ, Cap.W, Cap.TreeRec, Cap.WRec]
+raw ROW_HYBRID : Tree := [Cap.Pi, Cap.Univ, Cap.Ind, Cap.W, Cap.TreeRec, Cap.WRec]
+raw ROW_INTENSIONAL : Tree := cons(Cap.Intensional, ROW_HYBRID)
+raw export Effect.idx("PureOp", <
 	Check      : { steps : Nat } -> Tree
 	AndThen    : { steps : Nat } -> Tree
 	StepHyp    : { var : Nat, pred : Val, steps : Nat } -> Tree
@@ -151,32 +183,32 @@ export Effect.idx("PureOp", <
 	Cut        : { ty : Tree, val : Tree } -> Tree               // prove and use a closed lemma
 	StepGoal   : { steps : Nat } -> Tree
 >)
-export Effect.idx("PiOp", <
+raw export Effect.idx("PiOp", <
 	Check : { steps : Nat } -> Tree                            // Pi introduction or Pi formation in Universe
 	App   : { fn : Val, sig : Tree, arg : Val, steps : Nat } -> Nat // choose a verified LPi
 >)
-export Effect.idx("UnivOp", <
+raw export Effect.idx("UnivOp", <
 	Check : { steps : Nat } -> Tree                            // cumulative universe formation
 	Transfer : { steps : Nat, lvl : Nat } -> Tree
 >)
-export Effect.idx("IndOp", <
+raw export Effect.idx("IndOp", <
 	Check    : { steps : Nat } -> Tree
 	App      : { fn : Val, arg : Val, steps : Nat } -> Nat
 	MemoEval : { fn : Val, arg : Val, steps : Nat } -> Nat
 >)
-export Effect.idx("WOp", <
+raw export Effect.idx("WOp", <
 	Check  : { steps : Nat } -> Tree
 	Unpack : { var : Nat, steps : Nat } -> Tree
 >)
-export Effect.idx("TreeRecOp", < Check : { steps : Nat } -> Tree >)
-export Effect.idx("WRecOp", < Check : { steps : Nat } -> Tree >)
-export Effect.idx("IntensionalOp", <
+raw export Effect.idx("TreeRecOp", < Check : { steps : Nat } -> Tree >)
+raw export Effect.idx("WRecOp", < Check : { steps : Nat } -> Tree >)
+raw export Effect.idx("IntensionalOp", <
 	Split   : { var : Nat } -> Nat                             // raw 3-way structural tree split on u
 	SplitEq : { lhs : Val, rhs : Val } -> Bool                 // raw 2-way equality case split on a == b
 >)
 
 /// The family order and each schema’s variant order determine the numeric proof tags.
-export Effect.idx("ProofOp",
+raw export Effect.idx("ProofOp",
 	Enum.prefix("Pure", PureOp.schema) +
 	Enum.prefix("Pi",   PiOp.schema)   +
 	Enum.prefix("Univ", UnivOp.schema) +
@@ -187,16 +219,17 @@ export Effect.idx("ProofOp",
 	Enum.prefix("Intensional", IntensionalOp.schema))
 
 /// Read a request only when the entire operation header is known.
-request := {r} =>
+raw request : {r : Tree} -> Tree :=>
 	if (v_is_fork(r) && v_is_fork(v_left(r)) && v_is_leaf(v_left(v_left(r)))) {
 		let op := v_right(v_left(r))
 		if (v_is_fork(op) && v_is_fork(v_right(op))) {
 			t((v_left(op), v_left(v_right(op)), v_right(v_right(op)), v_right(r)))
 		} else { t }
 	} else { t }
+let _c_request := (request : Tree -> Tree)
 
 /// The fresh argument must occur unchanged, only in the request's value slot.
-inspect_ty := {ctx, tv} => {
+raw inspect_ty :: {ctx : Ctx, tv : Tree} -> Tree :=> {
 	let x := v_sym(ctx.next)
 	if let Stem(r) = eval_mach(ctx.env, 128, Mach.MRun(tv, x, nil)) {
 		if let Stem((tag, a, rest, k)) = request(r) {
@@ -210,24 +243,24 @@ inspect_ty := {ctx, tv} => {
 	} else { t }
 }
 
-inspect_family := {ctx, tag, tv} =>
+raw inspect_family :: {ctx : Ctx, tag : Tree, tv : Tree} -> Tree :=>
 	if let Stem((code, data)) = inspect_ty(ctx, tv) {
 		if (code == v_conc(tag)) { t(data) } else { t }
 	} else { t }
 
-sigma_parts := {tv} => {
+raw sigma_parts : {tv : Tree} -> Tree :=> {
 	let fields := v_right(v_right(tv))
 	if (is_wait_of(sigma_body, tv) && v_is_fork(fields)) { t(pair(v_left(fields), v_right(fields))) } else { t }
 }
-product_parts := {T} => {
+raw product_parts : {T : Tree} -> Tree :=> {
 	let (_, _, A, family) := T
 	if (T == Pair(A, family.snd)) { t(pair(A, family.snd)) } else { t }
 }
 
 /// Type hypotheses grant elimination directly: TyOp requests record semantic facts,
 /// and StepHyp inverts predicates that themselves run triage on their subject.
-impl Ty {
-	fact := {env, tag, A, rest} =>
+raw impl Ty {
+	fact : {env : Env, tag : Tree, A : Tree, rest : Tree} -> Env :=>
 		if (tag == v_conc(1) && v_is_conc(A) && Nat(v_conc_val(A))) {
 			env.push_fact(Layer.LUniv(rest, v_conc_val(A)))
 		} else if (v_is_fork(rest)) {
@@ -237,14 +270,14 @@ impl Ty {
 			else if (tag == v_conc(2)) { env.push_fact(Layer.LW(x, A, F)) }
 			else { env }
 		} else { env }
-	result := {env, r} =>
+	result : {env : Env, r : Tree} -> Env :=>
 		if let Stem((tag, A, rest, k)) = request(r) {
 			let next := Ty.fact(env, tag, A, rest)
 			if (k == v_conc(eff_pure)) { next } else { next.push_fact(Layer.LTyped(v_leaf, k)) }
 		} else if (v_is_conc(r) && ordinary(r) && r != v_leaf && r != v_conc(eff_pure(true))) {
 			env.with_pruned(true)
 		} else { env }
-	assume_base := {ctx, tv0, vv} => {
+	assume_base :: {ctx : Ctx, tv0 : Tree, vv : Tree} -> Env :=> {
 		let tv := Env.resolve(ctx.env, tv0)
 		let env := ctx.env.push_fact(Layer.LTyped(vv, tv))
 		if (v_is_sym(tv)) { env }
@@ -259,9 +292,9 @@ impl Ty {
 	}
 }
 
-impl Ops {
+raw impl Ops {
 	/// Assume the first symbolic tail call, or learn positive/negated equality branches.
-	rec invert_base := {steps, ctx, m, tail} =>
+	rec invert_base :: {steps : Nat, ctx : Ctx, m : Tree, tail : Bool} -> Env :=>
 		match m {
 			Mach.MRun(f, x, st) => {
 				let learn := tail && is_nil(st) && v_is_sym(x)
@@ -287,14 +320,14 @@ impl Ops {
 				} else { ctx.env },
 		}
 	/// Enter the predicate before consulting its cache. Ordinary predicates still need StepHyp.
-	decompose := {go, ctx, steps, P, v} => {
+	decompose :: {go : Tree -> Env, ctx : Ctx, steps : Nat, P : Tree, v : Tree} -> Env :=> {
 		let m := m_step_core_go(true, Env.resolve(ctx.env, P), Env.resolve(ctx.env, v), nil)
 		if let Stem(parts) = sequence_at(steps, ctx, true, m) { go(parts) }
 		else if (decides(ctx, P, 64)) { ctx.env }
 		else { Ops.invert_base(steps, ctx, m, true) }
 	}
-	composite := {v} => not(v_is_conc(v)) && (v_is_stem(v) || v_is_fork(v))
-	rec learn_sequence_base := {fuel, ctx, steps, parts} => {
+	composite : {v : Tree} -> Bool :=> not(v_is_conc(v)) && (v_is_stem(v) || v_is_fork(v))
+	rec learn_sequence_base :: {fuel : Nat, ctx : Ctx, steps : Nat, parts : Tree} -> Env :=> {
 		let (A, v, thunk) := parts
 		let head := ctx.with_env(Ty.assume_base(ctx, A, v))
 		let next := ctx.with_env(if (not(is_zero(fuel)) && Ops.composite(v)) {
@@ -307,7 +340,7 @@ impl Ops {
 	}
 	/// Revisit each distinct (value, type) once per split. Inversion can record
 	/// the same premise again when it learns a projection of a nested package.
-	rec split_facts := {facts, ctx, before} =>
+	rec split_facts :: {facts : Tree, ctx : Ctx, before : Env} -> Env :=>
 		if let Fork(entry, rest) = facts {
 			let (x, P) := entry.snd
 			let next := if (Layer.is_l_typed(entry) && not(ctx.env.pruned) && (v_is_sym(x) || Ops.composite(x)) &&
@@ -319,43 +352,43 @@ impl Ops {
 			Ops.split_facts(rest, ctx.with_env(next), before)
 		} else { ctx.env }
 	/// Finish an inversion once, using only facts that predate the learned substitutions.
-	after_subst := {ctx, env} =>
+	after_subst :: {ctx : Ctx, env : Env} -> Env :=>
 		if (same_subst(ctx.env.subst, env.subst)) { env }
 		else { Ops.split_facts(ctx.env.facts, ctx.with_env(env), ctx.env) }
-	invert := {steps, ctx, m, tail} => Ops.after_subst(ctx, Ops.invert_base(steps, ctx, m, tail))
-	learn_sequence := {fuel, ctx, steps, parts} =>
+	invert :: {steps : Nat, ctx : Ctx, m : Tree, tail : Bool} -> Env :=> Ops.after_subst(ctx, Ops.invert_base(steps, ctx, m, tail))
+	learn_sequence :: {fuel : Nat, ctx : Ctx, steps : Nat, parts : Tree} -> Env :=>
 		Ops.after_subst(ctx, Ops.learn_sequence_base(fuel, ctx, steps, parts))
 }
 
-impl Ty {
-	assume_val := {ctx, tv, v} => Ops.after_subst(ctx, Ty.assume_base(ctx, tv, v))
-	assume := {env, tv, u} => Ty.assume_val(Ctx.new(env, succ(u)), tv, v_sym(u))
-	assume_closed := {env, T, v} => Ty.assume_base(Ctx.new(env, 0), v_conc(T), v_conc(v))
-	rec import_product := {v, env, T} =>
+raw impl Ty {
+	assume_val :: {ctx : Ctx, tv : Tree, v : Tree} -> Env :=> Ops.after_subst(ctx, Ty.assume_base(ctx, tv, v))
+	assume :: {env : Env, tv : Tree, u : Nat} -> Env :=> Ty.assume_val(Ctx.new(env, succ(u)), tv, v_sym(u))
+	assume_closed :: {env : Env, T : Tree, v : Tree} -> Env :=> Ty.assume_base(Ctx.new(env, 0), v_conc(T), v_conc(v))
+	rec import_product :: {v : Tree, env : Env, T : Tree} -> Env :=>
 		if let Fork(x, rest) = v {
 			if let Stem((A, B)) = product_parts(T) {
 				Ty.import_product(rest, Ty.assume_closed(env, A, x), B)
 			} else { Ty.assume_closed(env, T, v) }
 		} else { Ty.assume_closed(env, T, v) }
-	assume_verified := {env, T, v} => Ty.import_product(v, env, T)
+	assume_verified :: {env : Env, T : Tree, v : Tree} -> Env :=> Ty.import_product(v, env, T)
 }
 
-impl Ops {
+raw impl Ops {
 	let on_frame := {frame, run} => run(Frame.ctx(frame), Frame.goal(frame), Frame.op(frame), Frame.k(frame))
-	effect := {env, goal, steps} =>
+	effect :: {env : Env, goal : Goal, steps : Nat} -> Tree :=>
 		if let Goal.Valid(_, _, m) = goal { m_steps_env_go(steps, env, true, m) }
 		else { m_steps_env_go(steps, env, false, to_call(steps, env, goal.snd)) }
 
-	read := {env, goal, steps} =>
+	read :: {env : Env, goal : Goal, steps : Nat} -> Tree :=>
 		if let Mach.MDone(r) = Ops.effect(env, goal, steps) { request(Env.resolve(env, r)) } else { t }
 
 	/// The continuation can only use facts established by the head.
-	finish_k := {go, ctx, goal, tag, A, rest, resume, pf} =>
+	finish_k :: {go : Req -> Bool, ctx : Ctx, goal : Goal, tag : Tree, A : Tree, rest : Tree, resume : Tree, pf : Tree} -> Bool :=>
 		resume == v_conc(eff_pure) || {
 			let next := ctx.with_env(Ty.fact(ctx.env, tag, A, rest))
 			go(Req.new(next, with_mach(goal, Mach.MRun(resume, v_leaf, nil)), pf.snd))
 		}
-	form := {go, ctx, lvl, A, fam, k} => {
+	form :: {go : Req -> Bool, ctx : Ctx, lvl : Nat, A : Tree, fam : Tree, k : Tree} -> Bool :=> {
 		let U := v_conc(Universe(lvl))
 		let u := ctx.next
 		is_fork(k) &&
@@ -371,14 +404,14 @@ impl Ops {
 	let on_family := {go, ctx, goal, steps, k, code, check} =>
 		on_op(go, ctx, goal, steps, k, code, {A, rest, pf} =>
 			v_is_fork(rest) && check(A, v_left(rest), v_right(rest), pf))
-	call_env := {ctx, f, x, rty} => {
+	call_env :: {ctx : Ctx, f : Tree, x : Tree, rty : Tree} -> Env :=> {
 		let u := ctx.next
 		let next := Ctx.new(ctx.env, succ(u))
 		let env0 := if (v_k_shaped(f)) { Ty.assume_base(next, rty, v_right(f)) } else { ctx.env }
 		let env1 := Ty.assume_base(next.with_env(env0), rty, v_sym(u))
 		Ops.after_subst(next, env1).push_memo(pair(f, x), u)
 	}
-	fn_call := {go, ctx, goal, f, A, fam, x, steps, pf_x, k} =>
+	fn_call :: {go : Req -> Bool, ctx : Ctx, goal : Goal, f : Tree, A : Tree, fam : Tree, x : Tree, steps : Nat, pf_x : Tree, k : Tree} -> Bool :=>
 		v_wf(ctx.next, x) &&
 		go(Req.new(ctx, goal_call(A, x), pf_x)) &&
 		if let Stem(rty) = eval_mach(ctx.env, steps, Mach.MRun(fam, x, nil)) {
@@ -386,15 +419,15 @@ impl Ops {
 			go(Req.new(Ctx.new(env1, succ(ctx.next)), goal, k))
 		} else { false }
 
-	refine_ctx := {env, next, n} => Ctx.new(Ops.split_facts(env.facts, Ctx.new(next, n), env), n)
-	split_ctx := {env, u, v, n} => Ops.refine_ctx(env, env.push_subst(u, v), n)
-	is_triage_val := {q} => v_is_fork(q) && v_is_fork(v_left(q)) && not(is_fix_val(q))
-	invert_step := {ctx, steps, m} => {
+	refine_ctx :: {env : Env, next : Env, n : Nat} -> Ctx :=> Ctx.new(Ops.split_facts(env.facts, Ctx.new(next, n), env), n)
+	split_ctx :: {env : Env, u : Tree, v : Tree, n : Nat} -> Ctx :=> Ops.refine_ctx(env, env.push_subst(u, v), n)
+	is_triage_val : {q : Tree} -> Bool :=> v_is_fork(q) && v_is_fork(v_left(q)) && not(is_fix_val(q))
+	invert_step :: {ctx : Ctx, steps : Nat, m : Tree} -> Env :=> {
 		let scan := sequence_at(steps, ctx, true, m)
 		if let Stem(parts) = scan { Ops.learn_sequence_base(8, ctx, steps, parts) }
 		else { Ops.invert_base(steps, ctx, scan.snd, false) }
 	}
-	step_hyp := {go, ctx, goal, u, P, steps, k} => {
+	step_hyp :: {go : Req -> Bool, ctx : Ctx, goal : Goal, u : Nat, P : Tree, steps : Nat, k : Tree} -> Bool :=> {
 		let x := v_sym(u)
 		let env := ctx.env
 		let cont := {c, p} => go(Req.new(c, goal, p))
@@ -430,7 +463,7 @@ impl Ops {
 			}
 		}
 	}
-	split_valid := {go, ctx, goal, steps, k} =>
+	split_valid :: {go : Req -> Bool, ctx : Ctx, goal : Goal, steps : Nat, k : Tree} -> Bool :=>
 		if let Goal.Valid(_, root, m) = goal {
 			let cur := m_steps_env_go(steps, ctx.env, true, m)
 			if let Mach.MStuck(q, w, _) = cur {
@@ -459,27 +492,27 @@ impl Ops {
 				}
 			} else { false }
 		} else { false }
-	struct_step := {go, frame} => on_frame(frame, {ctx, goal, op, k} => match op {
+	struct_step :: {go : Req -> Bool, frame : Frame} -> Bool :=> on_frame(frame, {ctx, goal, op, k} => match op {
 		PureOp.StepHyp(u, P, steps) => Ops.step_hyp(go, ctx, goal, u, P, steps, k),
 		PureOp.SplitValid(steps) => Ops.split_valid(go, ctx, goal, steps, k),
 		PureOp.StepGoal(n) => Goal.is_eff(goal) &&
 			go(Req.new(ctx, Goal.Eff(to_call(n, ctx.env, goal.snd)), k)),
 		_ => false,
 	})
-	sequence := {go, ctx, goal, steps, k} =>
+	sequence :: {go : Req -> Bool, ctx : Ctx, goal : Goal, steps : Nat, k : Tree} -> Bool :=>
 		is_fork(k) && if let Stem((A, v, thunk)) = sequence_at(steps, ctx, valid_goal(goal), goal_mach(goal)) {
 			let next := ctx.with_env(Ty.assume_val(ctx, A, v))
 			go(Req.new(ctx, with_mach(goal, Mach.MRun(A, v, nil)), k.fst)) &&
 			go(Req.new(next, with_mach(goal, Mach.MRun(thunk, v_leaf, nil)), k.snd))
 		} else { false }
-	valid_call := {ctx, lvl, f, x, st} => {
+	valid_call :: {ctx : Ctx, lvl : Nat, f : Tree, x : Tree, st : Tree} -> Bool :=> {
 		let env := ctx.env
 		returns_bool(st, f) || (is_nil(st) && (decides(ctx, f, 64) || env_has_univ_le(env.facts, f, lvl) ||
 			if let Stem(orig) = env_lookup_tagged(env.facts, ENV_VALID, pair(f, lvl)) {
 				v_strict_subterm(Env.deep_val(env, x), Env.deep_val(env, orig))
 			} else { false }))
 	}
-	close := {ctx, goal, steps} => {
+	close :: {ctx : Ctx, goal : Goal, steps : Nat} -> Bool :=> {
 		let m := Ops.effect(ctx.env, goal, steps)
 		if let Mach.MDone(r) = m {
 			let v := Env.resolve(ctx.env, r)
@@ -490,7 +523,7 @@ impl Ops {
 			Ops.valid_call(ctx, j, f, x, st)
 		} else { false }
 	}
-	pure_step := {go, frame} => on_frame(frame, {ctx, goal, op, k} => match op {
+	pure_step :: {go : Req -> Bool, frame : Frame} -> Bool :=> on_frame(frame, {ctx, goal, op, k} => match op {
 		PureOp.Check(steps) => Ops.close(ctx, goal, steps) ||
 			Goal.is_eff(goal) && if let Stem((T, v)) = call_at(steps, ctx.env, goal.snd) {
 				Env.has_type(ctx.env, v, T) && decides(ctx, T, steps)
@@ -502,7 +535,7 @@ impl Ops {
 		_ => Ops.struct_step(go, frame),
 	})
 	/// A continuation may project a field before making its typed tail call.
-	rec transfer := {steps, env, m} =>
+	rec transfer :: {steps : Nat, env : Env, m : Tree} -> Tree :=>
 		if let Mach.MRun(f, x, st) = m {
 			let T := Env.resolve(env, f)
 			let v := Env.resolve(env, x)
@@ -511,7 +544,7 @@ impl Ops {
 			else { Ops.transfer(nat_pred(steps), env, m_step_env(env, false, m)) }
 		} else { t }
 
-	univ_step := {go, frame} => on_frame(frame, {ctx, goal, op, k} => match op {
+	univ_step :: {go : Req -> Bool, frame : Frame} -> Bool :=> on_frame(frame, {ctx, goal, op, k} => match op {
 		UnivOp.Check(steps) => {
 			let fuel := if (is_zero(steps)) { 32 } else { steps }
 			on_op(go, ctx, goal, fuel, k, 1, {j, X, pf} =>
@@ -533,7 +566,7 @@ impl Ops {
 		} else { false },
 		_ => false,
 	})
-	intro := {go, ctx, goal, steps, k, ind} =>
+	intro :: {go : Req -> Bool, ctx : Ctx, goal : Goal, steps : Nat, k : Tree, ind : Bool} -> Bool :=>
 		on_family(go, ctx, goal, steps, k, 0, {A, fam, fn, pf} =>
 			if let Goal.Valid(lvl, _, _) = goal { not(ind) && Ops.form(go, ctx, lvl, A, fam, pf) }
 			else {
@@ -543,7 +576,7 @@ impl Ops {
 				let body := goal_body(fam, fn, v_sym(u))
 				go(Req.new(Ctx.new(env, succ(u)), body, pf))
 			})
-	pi_step := {go, frame} => on_frame(frame, {ctx, goal, op, k} => match op {
+	pi_step :: {go : Req -> Bool, frame : Frame} -> Bool :=> on_frame(frame, {ctx, goal, op, k} => match op {
 		PiOp.Check(steps) => Ops.intro(go, ctx, goal, steps, k, false),
 		PiOp.App(f0, sig, x0, steps) => {
 			let f := Env.resolve(ctx.env, f0)
@@ -553,7 +586,7 @@ impl Ops {
 		},
 		_ => false,
 	})
-	memo_step := {go, frame} => on_frame(frame, {ctx, goal, op, k} => match op {
+	memo_step :: {go : Req -> Bool, frame : Frame} -> Bool :=> on_frame(frame, {ctx, goal, op, k} => match op {
 		IndOp.MemoEval(f, x, steps) => v_wf(ctx.next, f) && v_wf(ctx.next, x) &&
 			if let Stem(y) = eval_mach(ctx.env, steps, Mach.MRun(f, x, nil)) {
 				let r := ctx.next
@@ -562,7 +595,7 @@ impl Ops {
 			} else { false },
 		_ => false,
 	})
-	ind_valid := {go, ctx, lvl, m, steps, k} =>
+	ind_valid :: {go : Req -> Bool, ctx : Ctx, lvl : Nat, m : Tree, steps : Nat, k : Tree} -> Bool :=>
 		if let Mach.MRun(f, x, st) = m_resume(m_steps_env_go(steps, ctx.env, true, m)) {
 			let u := ctx.next
 			let e := valid_ancestors(ctx.env.facts, ctx.env, x, u).push_fact(Layer.LValid(pair(f, lvl), v_sym(u)))
@@ -571,7 +604,7 @@ impl Ops {
 		} else { false }
 
 	/// Recursive calls require a strict subterm of the original argument.
-	ind_step := {go, frame} => on_frame(frame, {ctx, goal, op, k} => match op {
+	ind_step :: {go : Req -> Bool, frame : Frame} -> Bool :=> on_frame(frame, {ctx, goal, op, k} => match op {
 		IndOp.Check(steps) =>
 			if let Goal.Valid(lvl, _, m) = goal { Ops.ind_valid(go, ctx, lvl, m, steps, k) }
 			else { Ops.intro(go, ctx, goal, steps, k, true) },
@@ -585,8 +618,8 @@ impl Ops {
 		},
 		_ => Ops.memo_step(go, frame),
 	})
-	children := {A, B, pos} => construct_ty(Fn, pos, construct_ty(W, A, B))
-	w_step := {go, frame} => on_frame(frame, {ctx, goal, op, k} => match op {
+	children :: {A : Tree, B : Tree, pos : Tree} -> Tree :=> construct_ty(Fn, pos, construct_ty(W, A, B))
+	w_step :: {go : Req -> Bool, frame : Frame} -> Bool :=> on_frame(frame, {ctx, goal, op, k} => match op {
 		WOp.Check(steps) => on_family(go, ctx, goal, steps, k, 2, {A, B, w, pf} =>
 			if let Goal.Valid(lvl, _, _) = goal { Ops.form(go, ctx, lvl, A, B, pf) }
 			else {
@@ -613,14 +646,14 @@ impl Ops {
 	})
 
 	/// An ordinary Pi fact for the actual delayed call, with domain Sigma(A, y => Eq(y, x)).
-	tree_ih := {env, A, fam, fn, x} =>
+	tree_ih :: {env : Env, A : Tree, fam : Tree, fn : Tree, x : Tree} -> Env :=>
 		if let Stem(dom) = run_ctor(Sigma, A, v_seal(eq_with, x)) {
 			let thunk := {f} => v_fork(v_stem(v_fork(v_leaf, f)), v_fork(v_leaf, x))
 			env.push_fact(Layer.LPi(thunk(fn), dom, thunk(fam)))
 		} else { env }
 
 	/// Bind the parent before refining its shape so StepHyp can invert a predicate on it.
-	tree_cases := {ctx, A, fam, fn} => {
+	tree_cases :: {ctx : Ctx, A : Tree, fam : Tree, fn : Tree} -> Tree :=> {
 		let u := ctx.next
 		let env := Ty.assume(ctx.env, A, u)
 		let n := succ(u)
@@ -635,11 +668,11 @@ impl Ops {
 		}
 		(branch(env, n, v_leaf), branch(left, succ(n), v_stem(l)), branch(both, succ(succ(n)), v_fork(l, r)))
 	}
-	triage_domain := {ctx, A, u, steps} =>
+	triage_domain :: {ctx : Ctx, A : Tree, u : Nat, steps : Nat} -> Bool :=>
 		if let Mach.MStuck(q, w, _) = m_steps_env_go(steps, ctx.env, true, start_hyp(ctx.env, A, u)) {
 			Ops.is_triage_val(q) && w == v_sym(u)
 		} else { false }
-	tree_rec_step := {go, frame} => on_frame(frame, {ctx, goal, op, k} =>
+	tree_rec_step :: {go : Req -> Bool, frame : Frame} -> Bool :=> on_frame(frame, {ctx, goal, op, k} =>
 		if let TreeRecOp.Check(steps) = op {
 			if let Goal.Valid(lvl, _, m) = goal { Ops.ind_valid(go, ctx, lvl, m, steps, k) }
 			else { on_family(go, ctx, goal, steps, k, 0, {A, fam, fn, pf} =>
@@ -651,12 +684,12 @@ impl Ops {
 					go(Req.new(fork.fst, fork.snd, pf.snd.snd))
 				}) }
 		} else { false })
-	w_step_goal := {A, B, fam, step} => {
+	w_step_goal :: {A : Tree, B : Tree, fam : Tree, step : Tree} -> Goal :=> {
 		let data := v_fork(construct_ty(W, A, B), fam)
 		let at_shape := v_fork(v_stem(v_seal(w_at_shape, data)), B)
 		goal_call(construct_ty(Pi, A, at_shape), step)
 	}
-	w_rec_step := {go, frame} => on_frame(frame, {ctx, goal, op, k} =>
+	w_rec_step :: {go : Req -> Bool, frame : Frame} -> Bool :=> on_frame(frame, {ctx, goal, op, k} =>
 		not(valid_goal(goal)) && if let WRecOp.Check(steps) = op {
 			on_family(go, ctx, goal, steps, k, 0, {dom, fam, fn, pf} =>
 				if let Stem((A, B)) = inspect_family(ctx, 2, dom) {
@@ -665,7 +698,7 @@ impl Ops {
 					go(Req.new(ctx, Ops.w_step_goal(A, B, fam, step), pf))
 				} else { false })
 		} else { false })
-	intensional_step := {go, frame} => on_frame(frame, {ctx, goal, op, k} => match op {
+	intensional_step :: {go : Req -> Bool, frame : Frame} -> Bool :=> on_frame(frame, {ctx, goal, op, k} => match op {
 		IntensionalOp.Split(u) => Nat(u) && nat_lt(u, ctx.next) &&
 			is_fork(k) && is_fork(k.snd) && {
 			let n := ctx.next
@@ -683,18 +716,18 @@ impl Ops {
 		_ => false,
 	})
 }
-let proof_projection := {schema} => Prism.proj(Enum.prism(schema, ProofOp.schema))
-proj_pure := proof_projection(PureOp.schema)
-proj_pi   := proof_projection(PiOp.schema)
-proj_univ := proof_projection(UnivOp.schema)
-proj_ind  := proof_projection(IndOp.schema)
-proj_w    := proof_projection(WOp.schema)
-proj_tree_rec := proof_projection(TreeRecOp.schema)
-proj_w_rec := proof_projection(WRecOp.schema)
-proj_intensional := proof_projection(IntensionalOp.schema)
+raw let proof_projection := {schema} => Prism.proj(Enum.prism(schema, ProofOp.schema))
+raw proj_pure : Tree -> Tree := proof_projection(PureOp.schema)
+raw proj_pi   : Tree -> Tree := proof_projection(PiOp.schema)
+raw proj_univ : Tree -> Tree := proof_projection(UnivOp.schema)
+raw proj_ind  : Tree -> Tree := proof_projection(IndOp.schema)
+raw proj_w    : Tree -> Tree := proof_projection(WOp.schema)
+raw proj_tree_rec : Tree -> Tree := proof_projection(TreeRecOp.schema)
+raw proj_w_rec : Tree -> Tree := proof_projection(WRecOp.schema)
+raw proj_intensional : Tree -> Tree := proof_projection(IntensionalOp.schema)
 
 /// An operation has to project to a known family and be permitted by the row.
-dispatch_row := {row, go, frame} => {
+raw dispatch_row :: {row : Tree, go : Req -> Bool, frame : Frame} -> Bool :=> {
 	let op := Frame.op(frame)
 	let run := {step, p} => step(go, Frame.with_op(frame, p))
 	if let Stem(p) = proj_pure(op) { run(Ops.pure_step, p) }
@@ -707,18 +740,18 @@ dispatch_row := {row, go, frame} => {
 	else if let Stem(p) = proj_intensional(op) { row_has(row, Cap.Intensional) && run(Ops.intensional_step, p) }
 	else { false }
 }
-H_PURE := dispatch_row(ROW_PURE)
-H_BASE := dispatch_row(ROW_BASE)
-H_IND := dispatch_row(ROW_IND)
-H_DATA := dispatch_row(ROW_DATA)
-H_ELIM := dispatch_row(ROW_ELIM)
-H_FULL := dispatch_row(ROW_FULL)
-H_FIX := H_FULL
-H_HYBRID := dispatch_row(ROW_HYBRID)
-H_INTENSIONAL := dispatch_row(ROW_INTENSIONAL)
+raw H_PURE :: (Req -> Bool) -> Frame -> Bool := dispatch_row(ROW_PURE)
+raw H_BASE :: (Req -> Bool) -> Frame -> Bool := dispatch_row(ROW_BASE)
+raw H_IND :: (Req -> Bool) -> Frame -> Bool := dispatch_row(ROW_IND)
+raw H_DATA :: (Req -> Bool) -> Frame -> Bool := dispatch_row(ROW_DATA)
+raw H_ELIM :: (Req -> Bool) -> Frame -> Bool := dispatch_row(ROW_ELIM)
+raw H_FULL :: (Req -> Bool) -> Frame -> Bool := dispatch_row(ROW_FULL)
+raw H_FIX :: (Req -> Bool) -> Frame -> Bool := H_FULL
+raw H_HYBRID :: (Req -> Bool) -> Frame -> Bool := dispatch_row(ROW_HYBRID)
+raw H_INTENSIONAL :: (Req -> Bool) -> Frame -> Bool := dispatch_row(ROW_INTENSIONAL)
 
-/// All subproofs live in k, either directly or in a right-associated tuple.
-rec eff_engine := {h, branch, req} => {
+/// All subproofs live in k, either directly or in a right-associated tuple (doc-typed: recurses on arg 2).
+raw rec eff_engine :: {h : (Req -> Bool) -> Frame -> Bool, branch : Tree, req : Req} -> Bool :=> {
 	let (ctx, goal, pf) := req
 	if (ctx.env.pruned) { true }
 	else if let Fork(l, r) = branch {
@@ -729,11 +762,11 @@ rec eff_engine := {h, branch, req} => {
 	} else { false }
 }
 
-check_eff := {h, T, v, pf} =>
+raw check_eff :: {h : (Req -> Bool) -> Frame -> Bool, T : Tree, v : Tree, pf : Tree} -> Bool :=>
 	eff_engine(h, pf, Req.new(Ctx.new(empty_env, 0), goal_call(v_conc(T), v_conc(v)), pf))
-export Record.new("Cert", { row : Tree, deps : Tree, ty : Tree, val : Tree, proof : Tree })
+raw export Record.new("Cert", { row : Tree, deps : Tree, ty : Tree, val : Tree, proof : Tree })
 
-rec row_subset := {row, allowed} =>
+raw rec row_subset : {row : Tree, allowed : Tree} -> Bool :=>
 	match row {
 		Leaf => true,
 		Fork(cap, rest) => row_has(allowed, cap) && row_subset(rest, allowed),
@@ -741,7 +774,7 @@ rec row_subset := {row, allowed} =>
 	}
 
 /// A theory answers four questions about certificate modes. It is first-order: a question and its argument, one answer.
-export Enum.idx("Ask", <
+raw export Enum.idx("Ask", <
 	Allowed, // mode -> may a certificate use this mode?
 	Le,      // (dep_mode, mode) -> may `mode` import `dep_mode`?
 	Check,   // (mode, env, ty, val, proof) -> does the proof hold?
@@ -749,8 +782,8 @@ export Enum.idx("Ask", <
 >)
 
 /// With a leaf state, `node` is a certificate. With `t((mode, env))` it is a list of imports to add to `env`.
-/// Every shared dependency is checked with the same closed function, `cert_walk_th(th, t)`.
-rec cert_walk_th := {th, state, node} =>
+/// Every shared dependency is checked with the same closed function, `cert_walk_th(th, t)` (doc-typed: recurses on arg 3).
+raw rec cert_walk_th :: {th : Tree -> Tree -> Any, state : Tree, node : Tree} -> Any :=>
 	if (is_leaf(state)) {
 		let (mode, deps, claim) := node
 		is_fork(node) && is_fork(node.snd) && is_fork(claim) && is_fork(claim.snd) &&
@@ -770,13 +803,13 @@ rec cert_walk_th := {th, state, node} =>
 	}
 
 /// Run a proof of `val : ty` from `env` under one handler.
-check_claim := {h, env, claim} => {
+raw check_claim :: {h : (Req -> Bool) -> Frame -> Bool, env : Env, claim : Tree} -> Bool :=> {
 	let (ty, val, pf) := claim
 	eff_engine(h, pf, Req.new(Ctx.new(env, 0), goal_call(v_conc(ty), v_conc(val)), pf))
 }
 
 /// The kernel's own theory: a mode is a capability row, ordered by inclusion.
-core_theory := {tag, arg} =>
+raw core_theory :: {tag : Tree, arg : Tree} -> Any :=>
 	if (tag == Ask.Allowed.fst) { row_subset(arg, ROW_INTENSIONAL) }
 	else if (tag == Ask.Le.fst) { row_subset(arg.fst, arg.snd) }
 	else if (tag == Ask.Check.fst) {
@@ -787,5 +820,5 @@ core_theory := {tag, arg} =>
 		Ty.assume_verified(env, Cert.ty(dep), Cert.val(dep))
 	}
 
-cert_walk := {state, node} => cert_walk_th(core_theory, state, node)
-check_cert := {c} => cert_walk(t, c)
+raw cert_walk :: {state : Tree, node : Tree} -> Any :=> cert_walk_th(core_theory, state, node)
+raw check_cert :: {c : Tree} -> Bool :=> cert_walk(t, c)

@@ -429,12 +429,12 @@ def build_binding_check_sources(proposal: dict[str, Any]) -> tuple[str, str]:
         "// Gate-generated refinement binding check (ephemeral, outside candidate diff).",
         'open use "lib/surface.disp"',
         'open use "core/primitives.disp"',
-        'open use "core/kernel.disp"',
+        'open use raw "core/kernel.disp"',
     ]
     if target == "min":
         lines.append('raw let GateMin := use raw "core/min_kernel.disp"')
     else:
-        lines.append('let GateKernel := use "core/kernel.disp"')
+        lines.append('let GateKernel := use raw "core/kernel.disp"')
     if translator is not None:
         lines.append(f'let TrustedSpec := use "{TRUSTED_SAME_CLAIM_SPEC}"')
     lines.append(f'let Cand := use "{mod}"')

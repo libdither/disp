@@ -1,7 +1,7 @@
 // Re-prove closed instances independently so replay has no ambient hypotheses.
 raw open use raw "../../core/primitives.disp"
 raw open use raw "../../core/sym_machine.disp"
-raw open use "../../core/kernel.disp"
+raw open use raw "../../core/kernel.disp"
 raw open use raw "auto.disp"
 raw open use "../hott/presheaf.disp"
 

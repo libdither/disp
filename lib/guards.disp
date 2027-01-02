@@ -3,7 +3,7 @@
 // ============================================================================
 // `lib/prover/auto.disp` supplies b_check and proof search.
 // `core/kernel.disp` replays the proofs with check_cert and check_eff.
-raw open use "../core/kernel.disp"
+raw open use raw "../core/kernel.disp"
 raw open use raw "surface.disp"
 raw open use raw "frontend/rows.disp"
 

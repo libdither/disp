@@ -1,7 +1,7 @@
 // Eliminator signatures specialize to a motive P. Put the input first so the
 // ordinary Pi rule can apply the checked recursor before it sees the branches.
 raw open use raw "../../core/primitives.disp"
-raw open use "../../core/kernel.disp"
+raw open use raw "../../core/kernel.disp"
 
 // Delay recursive calls until a branch demands the result.
 raw rec tree_rec := {x, leaf, stem, fork} =>
@@ -10,7 +10,7 @@ raw rec tree_rec := {x, leaf, stem, fork} =>
 		{l, r} => fork(l, r, {_} => tree_rec(l, leaf, stem, fork), {_} => tree_rec(r, leaf, stem, fork)), x)
 
 // The kernel W eliminator takes the step first, then the node.
-raw let kernel := use "../../core/kernel.disp"
+raw let kernel := use raw "../../core/kernel.disp"
 raw w_rec := kernel.w_rec
 
 raw TreeRec := {P} =>

@@ -189,7 +189,7 @@ let rec bits_add_c := {z, a, b, c} =>
 	else if (a) { (not(U64.bit_xor(b, c)), b || c) }
 	else { (U64.bit_xor(b, c), b && c) }
 
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use raw "../../core/sym_machine.disp"
 open use raw "../prover/auto.disp"
 

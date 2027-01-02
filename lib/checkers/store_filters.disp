@@ -28,8 +28,9 @@ rec filter_facts : Log -> Log := {xs} =>
 
 proj_tot : Log -> Bool -> Log := project_changes
 
-// Base unfolding lemmas BEFORE totality wrappers so non-recursive branches reduce cleanly.
-deep_conc_log : {env : Log, c : Tree} -> deep_resolve(env, t(c)) = t(c) := {_, _} => t
+// Base unfolding lemmas: split `env` so typed recursive functions unfold on concrete constructors.
+deep_conc_log : {env : Log, c : Tree} -> deep_resolve(env, t(c)) = t(c) :=
+	{env, _} => if (env.is_nil) { t } else { t }
 
 resolve_non_sym : {env : Log, v : Tree} -> (if (v_is_sym(v)) { v } else { resolve_head(env, v) }) = v :=
 	{env, v} => if (env.is_nil) { t } else if (v_is_sym(v)) { t } else { t }

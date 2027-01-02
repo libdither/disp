@@ -5,7 +5,7 @@ open use raw "primitives.disp"
 open use raw "../lib/enum.disp"
 open use raw "eff.disp"
 open use raw "sym_machine.disp"
-open use "kernel.disp"
+open use raw "kernel.disp"
 
 // ---- Local Open-Effect Helpers ----
 open use raw "../lib/prover/tactics.disp"
@@ -495,7 +495,7 @@ test chk_ind(Fn(Nat, Fn(Nat, Nat)), ack, pf_ack) = true
 
 // Both layouts replay the same nested-induction proof, including its row check.
 let FlatLog := use raw "store_flat.disp"
-let FlatChecker := use "kernel.disp" { Store := FlatLog.FlatStore }
+let FlatChecker := use raw "kernel.disp" { Store := FlatLog.FlatStore }
 let ack_cert := {row} => Cert.new(row, [], Fn(Nat, Fn(Nat, Nat)), ack, pf_ack)
 test check_cert(ack_cert(ROW_IND)) = true
 test FlatChecker.check_cert(ack_cert(ROW_IND)) = true

@@ -1,6 +1,6 @@
 // Shared module loader for the CLI and optimizer. Only the root can opt out of checking.
 // lint-allow-file(no-tree-type, no-raw-tag-pair, prefer-if-let, prefer-try, max-params, max-line-length, max-nesting-depth, inline-single-use-lambda)
-raw open use "../../core/kernel.disp"
+raw open use raw "../../core/kernel.disp"
 raw open use raw "../../core/sym_machine.disp"
 raw open use raw "../prelude.disp"
 raw open use raw "../nat.disp"

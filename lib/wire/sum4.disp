@@ -16,7 +16,7 @@ let elab_settings := [("seed_depth", 8), ...elab_settings]
 let sum_at : {d : Nat} -> Word(d) -> Word(d) -> Word(d) -> Word(d) -> Word(d) :=
 	{d, a, b, c, e} => plus(d, plus(d, plus(d, a, b), c), e)
 
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use raw "../../core/sym_machine.disp"
 open use raw "../prover/auto.disp"
 

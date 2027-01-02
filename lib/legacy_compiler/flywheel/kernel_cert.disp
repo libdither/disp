@@ -12,7 +12,7 @@
 // `fw_kernel_cert_entries` returns `true` ONLY if pinned `check_cert`
 // accepts the synthesized or explicit proof list over the exact module entries.
 
-raw open use "../../../core/kernel.disp"
+raw open use raw "../../../core/kernel.disp"
 raw open use raw "../../prover/auto.disp"
 raw open use raw "../../prelude.disp"
 raw open use raw "../../list.disp"

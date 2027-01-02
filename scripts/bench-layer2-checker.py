@@ -123,7 +123,7 @@ def _make_harness_source(
         'open use raw "lib/raw_util.disp"',
         'open use raw "lib/io.disp"',
         'let Min := use raw "core/min_kernel.disp"',
-        'let K := use "core/kernel.disp"',
+        'let K := use raw "core/kernel.disp"',
     ]
     # Load benchmark workload fixtures from `baseline_root` by absolute path so candidate diffs can never alter them.
     if uses_bench:

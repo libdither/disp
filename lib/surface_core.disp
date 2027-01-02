@@ -8,7 +8,7 @@
 raw open use raw "../core/primitives.disp"
 raw open use raw "../core/eff.disp"
 raw open use raw "../core/sym_machine.disp"
-raw open use "../core/kernel.disp"
+raw open use raw "../core/kernel.disp"
 raw open use raw "prover/auto.disp"
 raw open use raw "list.disp"
 raw open use raw "record.disp"

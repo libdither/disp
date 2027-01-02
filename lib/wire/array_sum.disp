@@ -159,7 +159,7 @@ box_sim_congruence : {A : Type_0, B : Type_0, C : Type_0, I : Type_0, O : Type_0
 	{_A, _B, _C, _I, _O, _R, _spec, _enter, _run, _expect, _b1, _b2, _context, p, q, x} =>
 		seq(p(x), seq(q(x), qed))
 
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use raw "../../core/sym_machine.disp"
 open use raw "../prover/auto.disp"
 

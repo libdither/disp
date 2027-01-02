@@ -4,7 +4,7 @@
 open use raw "../../core/primitives.disp"
 open use raw "../../core/eff.disp"
 open use raw "../../core/sym_machine.disp"
-open use "../../core/kernel.disp"
+open use raw "../../core/kernel.disp"
 open use raw "../prover/auto.disp"
 
 let C2 := use "rule_elim_bench.disp"

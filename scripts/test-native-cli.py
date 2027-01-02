@@ -534,7 +534,7 @@ def incremental_roots(write, run_session):
 
     # The consumer reads no name from the premise. Replay finds it by looking
     # for the identity function in the pool of previously verified certificates.
-    setup = """open use "core/kernel.disp"
+    setup = """open use raw "core/kernel.disp"
 open use raw "core/sym_machine.disp"
 let F := Fn(Unit, Unit)
 let pure_pf := ProofOp.Pure_Check(128)

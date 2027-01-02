@@ -15,7 +15,7 @@ raw open use raw "expr.disp"
 raw open use raw "implicits.disp"
 raw open use raw "parse.disp"
 raw open use raw "state.disp"
-raw let kernel := use "../../core/kernel.disp"
+raw let kernel := use raw "../../core/kernel.disp"
 
 // ---- 1. Pure expression & record-value helpers in the current `FrontState`
 
