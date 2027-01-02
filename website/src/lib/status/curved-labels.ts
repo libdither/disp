@@ -66,6 +66,79 @@ export interface CurvedPlotLayout {
   labels: CurvedLabelLayout[]
 }
 
+export interface CurvedPlotLayoutOptions {
+  curves: CurveInput[]
+  bounds: PlotBounds
+  phone: boolean
+  xBetterHigh: boolean
+  yBetterHigh: boolean
+  zoomFactor?: number
+  showIdeal?: boolean
+  includeScore?: boolean
+}
+
+export function curvedPlotLayoutKey(opts: CurvedPlotLayoutOptions): string {
+  const { curves, bounds, phone, xBetterHigh, yBetterHigh, zoomFactor = 1, showIdeal = false, includeScore = true } = opts
+  const head = [
+    phone ? '1' : '0',
+    xBetterHigh ? '1' : '0',
+    yBetterHigh ? '1' : '0',
+    showIdeal ? '1' : '0',
+    includeScore ? '1' : '0',
+    zoomFactor.toFixed(3),
+    bounds.xMin.toFixed(1),
+    bounds.xMax.toFixed(1),
+    bounds.yMin.toFixed(1),
+    bounds.yMax.toFixed(1),
+  ].join(',')
+  const body = curves
+    .map(
+      c =>
+        `${c.lang.id}:${c.score == null ? '' : c.score.toFixed(2)}:${c.pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(';')}:${c.rawPts.map(r => `${r[0].toFixed(4)},${r[1].toFixed(4)}`).join(';')}`,
+    )
+    .join('|')
+  return `${head}#${body}`
+}
+
+/// Bounded LRU cache for `computeCurvedPlotLayout` so rapid Cold/Warm toggles and preset
+/// revisits reuse exact collision layouts in O(1) without recomputing spline placement.
+export function createCurvedLayoutCache(maxEntries = 12): {
+  peek: (opts: CurvedPlotLayoutOptions) => CurvedPlotLayout | null
+  get: (opts: CurvedPlotLayoutOptions) => CurvedPlotLayout
+  size: () => number
+} {
+  const cache = new Map<string, CurvedPlotLayout>()
+  const touch = (key: string, val: CurvedPlotLayout) => {
+    cache.delete(key)
+    cache.set(key, val)
+    if (cache.size > maxEntries) {
+      const oldest = cache.keys().next().value
+      if (oldest !== undefined) cache.delete(oldest)
+    }
+  }
+  return {
+    peek(opts) {
+      const key = curvedPlotLayoutKey(opts)
+      const hit = cache.get(key)
+      if (!hit) return null
+      touch(key, hit)
+      return hit
+    },
+    get(opts) {
+      const key = curvedPlotLayoutKey(opts)
+      const hit = cache.get(key)
+      if (hit) {
+        touch(key, hit)
+        return hit
+      }
+      const computed = computeCurvedPlotLayout(opts)
+      touch(key, computed)
+      return computed
+    },
+    size: () => cache.size,
+  }
+}
+
 /// Real-world familiarity prior (0..1) used alongside active-chart Pareto non-domination
 /// to build a clear visual hierarchy without hiding any language.
 const LANG_POPULARITY: Record<string, number> = {
@@ -962,16 +1035,7 @@ interface PreparedCurve {
 
 /// Compute smooth curve paths + curved, line-embedded, prominence-prioritized label layout
 /// for all visible languages.
-export function computeCurvedPlotLayout(opts: {
-  curves: CurveInput[]
-  bounds: PlotBounds
-  phone: boolean
-  xBetterHigh: boolean
-  yBetterHigh: boolean
-  zoomFactor?: number
-  showIdeal?: boolean
-  includeScore?: boolean
-}): CurvedPlotLayout {
+export function computeCurvedPlotLayout(opts: CurvedPlotLayoutOptions): CurvedPlotLayout {
   const { curves, bounds, phone, xBetterHigh, yBetterHigh, zoomFactor = 1, showIdeal = false, includeScore = true } = opts
   const curvePaths = new Map<string, string>()
   const prominenceByLang = new Map<string, LangVisualMeta>()

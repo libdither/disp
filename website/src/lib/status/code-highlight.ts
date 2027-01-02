@@ -927,6 +927,10 @@ export function tokenizeCode(
   return tokens
 }
 
+const MAX_HIGHLIGHT_CACHE = 32
+const MAX_CACHED_SOURCE_CHARS = 50_000
+const highlightCache = new Map<string, string>()
+
 /// Render `code` as safe syntax-highlighted HTML using global `.hl-*` classes.
 export function highlightCode(
   code: string,
@@ -935,13 +939,35 @@ export function highlightCode(
 ): string {
   if (!code) return ''
   if (code.length > MAX_HIGHLIGHT_CHARS) return escHtml(code)
+  const cacheable = code.length <= MAX_CACHED_SOURCE_CHARS
+  const cacheKey = cacheable ? `${filename}\0${syntaxHint ?? ''}\0${code}` : ''
+  if (cacheable) {
+    const cached = highlightCache.get(cacheKey)
+    if (cached !== undefined) {
+      highlightCache.delete(cacheKey)
+      highlightCache.set(cacheKey, cached)
+      return cached
+    }
+  }
   const resolved = resolveSpec(filename, syntaxHint)
-  if (resolved === 'disp') return code.length > MAX_DISP_HIGHLIGHT_CHARS ? escHtml(code) : highlightDisp(code)
-  if (!resolved) return escHtml(code)
-  const tokens = tokenizeCode(code, filename, syntaxHint)
-  let out = ''
-  for (const t of tokens) {
-    out += t.cls ? `<span class="hl-${t.cls}">${escHtml(t.text)}</span>` : escHtml(t.text)
+  let out: string
+  if (resolved === 'disp') {
+    out = code.length > MAX_DISP_HIGHLIGHT_CHARS ? escHtml(code) : highlightDisp(code)
+  } else if (!resolved) {
+    out = escHtml(code)
+  } else {
+    const tokens = tokenizeCode(code, filename, syntaxHint)
+    out = ''
+    for (const t of tokens) {
+      out += t.cls ? `<span class="hl-${t.cls}">${escHtml(t.text)}</span>` : escHtml(t.text)
+    }
+  }
+  if (cacheable) {
+    highlightCache.set(cacheKey, out)
+    if (highlightCache.size > MAX_HIGHLIGHT_CACHE) {
+      const oldest = highlightCache.keys().next().value
+      if (oldest !== undefined) highlightCache.delete(oldest)
+    }
   }
   return out
 }

@@ -169,3 +169,205 @@ export function stepPlotSelectionDot(
   const next = Math.max(0, Math.min(dotCount - 1, currentDotIdx + delta))
   return { langId: focusLangId, dotIdx: next }
 }
+
+export interface AnimPoint {
+  x: number
+  y: number
+}
+
+export interface AnimCurveLike<TLang = unknown> {
+  id: string
+  lang: TLang
+  pts: AnimPoint[]
+  rawPts: [number, number][]
+  isKey: boolean
+  score: number | null
+  alpha: number
+  exiting?: boolean
+}
+
+export interface CurveAnimTrack<TLang = unknown> {
+  id: string
+  lang: TLang
+  fromPts: AnimPoint[]
+  toPts: AnimPoint[]
+  rawPts: [number, number][]
+  fromAlpha: number
+  toAlpha: number
+  isKey: boolean
+  score: number | null
+  exiting: boolean
+  staticSnap: AnimCurveLike<TLang> | null
+}
+
+export function easeOutCubic(t: number): number {
+  const u = Math.max(0, Math.min(1, t))
+  return 1 - Math.pow(1 - u, 3)
+}
+
+export function resampleAnimPts(
+  pts: AnimPoint[],
+  count: number,
+  fallback: AnimPoint = { x: 0, y: 0 },
+): AnimPoint[] {
+  if (pts.length === count) return pts
+  if (pts.length <= 1 || count <= 1) {
+    const p = pts[0] ?? fallback
+    return Array.from({ length: Math.max(1, count) }, () => ({ x: p.x, y: p.y }))
+  }
+  const out: AnimPoint[] = []
+  const maxSeg = pts.length - 1
+  for (let i = 0; i < count; i++) {
+    const pos = (i / (count - 1)) * maxSeg
+    const idx = Math.min(maxSeg - 1, Math.floor(pos))
+    const frac = pos - idx
+    const a = pts[idx]!
+    const b = pts[idx + 1]!
+    out.push({ x: a.x + (b.x - a.x) * frac, y: a.y + (b.y - a.y) * frac })
+  }
+  return out
+}
+
+/// Build entering, exiting, and morphing curve tracks from the exact current on-screen curves.
+export function buildCurveAnimTracks<TLang>(
+  fromCurves: AnimCurveLike<TLang>[],
+  toCurves: AnimCurveLike<TLang>[],
+  fallbackPt: AnimPoint = { x: 0, y: 0 },
+): CurveAnimTrack<TLang>[] {
+  const startById = new Map(fromCurves.map(c => [c.id, c]))
+  const targetIds = new Set(toCurves.map(c => c.id))
+  const tracks: CurveAnimTrack<TLang>[] = []
+
+  for (const sc of fromCurves) {
+    if (!targetIds.has(sc.id) && sc.alpha > 0.02) {
+      tracks.push({
+        id: sc.id,
+        lang: sc.lang,
+        fromPts: sc.pts,
+        toPts: sc.pts,
+        rawPts: sc.rawPts,
+        fromAlpha: sc.alpha,
+        toAlpha: 0,
+        isKey: sc.isKey,
+        score: sc.score,
+        exiting: true,
+        staticSnap: null,
+      })
+    }
+  }
+
+  for (const tc of toCurves) {
+    const sc = startById.get(tc.id)
+    if (sc) {
+      const n = Math.max(sc.pts.length, tc.pts.length)
+      const fromPts = resampleAnimPts(sc.pts, n, fallbackPt)
+      const toPts = resampleAnimPts(tc.pts, n, fallbackPt)
+      let stationary = Math.abs(sc.alpha - 1) < 0.005 && sc.pts.length === tc.pts.length
+      if (stationary) {
+        for (let i = 0; i < n; i++) {
+          if (Math.hypot(toPts[i]!.x - fromPts[i]!.x, toPts[i]!.y - fromPts[i]!.y) > 0.05) {
+            stationary = false
+            break
+          }
+        }
+      }
+      tracks.push({
+        id: tc.id,
+        lang: tc.lang,
+        fromPts,
+        toPts,
+        rawPts: tc.rawPts,
+        fromAlpha: sc.alpha,
+        toAlpha: 1,
+        isKey: tc.isKey,
+        score: tc.score,
+        exiting: false,
+        staticSnap: stationary ? tc : null,
+      })
+    } else {
+      tracks.push({
+        id: tc.id,
+        lang: tc.lang,
+        fromPts: tc.pts,
+        toPts: tc.pts,
+        rawPts: tc.rawPts,
+        fromAlpha: 0,
+        toAlpha: 1,
+        isKey: tc.isKey,
+        score: tc.score,
+        exiting: false,
+        staticSnap: null,
+      })
+    }
+  }
+  return tracks
+}
+
+/// Measure maximum point displacement (in SVG px) and alpha delta across a set of tracks.
+export function maxTrackDisplacement<TLang>(tracks: CurveAnimTrack<TLang>[]): {
+  maxPx: number
+  maxAlpha: number
+} {
+  let maxPx = 0
+  let maxAlpha = 0
+  for (const tr of tracks) {
+    maxAlpha = Math.max(maxAlpha, Math.abs(tr.toAlpha - tr.fromAlpha))
+    for (let i = 0; i < tr.fromPts.length; i++) {
+      const a = tr.fromPts[i]!
+      const b = tr.toPts[i]!
+      const d = Math.hypot(b.x - a.x, b.y - a.y)
+      if (d > maxPx) maxPx = d
+    }
+  }
+  return { maxPx, maxAlpha }
+}
+
+/// Compute a crisp duration that scales down proportionally when reversing an in-flight animation.
+export function computeReversibleDuration(
+  maxPx: number,
+  maxAlpha: number,
+  refFullPx: number,
+  wasAnimating: boolean,
+  baseMs = 240,
+  minMs = 85,
+): number {
+  if (maxPx < 0.5 && maxAlpha < 0.01) return 0
+  if (!wasAnimating || refFullPx <= 1) return baseMs
+  const frac = Math.max(0, Math.min(1, maxPx / refFullPx))
+  const alphaFrac = Math.max(0, Math.min(1, maxAlpha))
+  const scale = Math.max(Math.sqrt(frac), alphaFrac)
+  return Math.round(minMs + (baseMs - minMs) * scale)
+}
+
+export function evalCurveAnimTracks<TLang>(
+  tracks: CurveAnimTrack<TLang>[],
+  easedT: number,
+): AnimCurveLike<TLang>[] {
+  const e = Math.max(0, Math.min(1, easedT))
+  return tracks.map(tr => {
+    if (tr.staticSnap) return tr.staticSnap
+    return {
+      id: tr.id,
+      lang: tr.lang,
+      pts: tr.fromPts.map((fp, i) => {
+        const tp = tr.toPts[i]!
+        return { x: fp.x + (tp.x - fp.x) * e, y: fp.y + (tp.y - fp.y) * e }
+      }),
+      rawPts: tr.rawPts,
+      isKey: tr.isKey,
+      score: tr.score,
+      alpha: tr.fromAlpha + (tr.toAlpha - tr.fromAlpha) * e,
+      exiting: tr.exiting,
+    }
+  })
+}
+
+/// Build an SVG path `d` string for straight segments so `<path>` stays mounted during animation.
+export function polylinePathD(pts: AnimPoint[]): string {
+  if (pts.length < 2) return ''
+  let d = `M${pts[0]!.x.toFixed(1)},${pts[0]!.y.toFixed(1)}`
+  for (let i = 1; i < pts.length; i++) {
+    d += `L${pts[i]!.x.toFixed(1)},${pts[i]!.y.toFixed(1)}`
+  }
+  return d
+}

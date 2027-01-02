@@ -25,10 +25,16 @@ import {
 import {
   UNIT_ZOOM,
   acceptsPointerPreview,
+  buildCurveAnimTracks,
+  computeReversibleDuration,
   computeSheetTransform,
   createPointerPreviewState,
+  easeOutCubic,
+  evalCurveAnimTracks,
   isUnitZoom,
+  maxTrackDisplacement,
   panZoomWindow,
+  polylinePathD,
   recordPointerMove,
   resolveActiveDotIdx,
   stepPlotSelectionDot,
@@ -53,6 +59,7 @@ import {
   computeCurvedPlotLayout,
   computeLanguageDeemphasis,
   computeLocalClutter,
+  createCurvedLayoutCache,
 } from "../src/lib/status/curved-labels.ts"
 import {
   buildFrontierInspectorState,
@@ -1201,5 +1208,127 @@ describe("zoom-state live window math and sheet transform", () => {
     assert.deepEqual(stepped, { langId: "python", dotIdx: 1 })
     // After transient hover clears, the committed selection stays on Python dot 1 (never reverts to Rust)
     assert.equal(resolveActiveDotIdx(stepped!.langId, 4, stepped!, null), 1)
+  })
+
+  it("reverses in-flight 2D curve animations smoothly from exact current positions with proportional duration", () => {
+    const cold = [
+      {
+        id: "java",
+        lang: "java",
+        pts: [{ x: 100, y: 400 }, { x: 200, y: 380 }],
+        rawPts: [[700, 38], [1100, 42]] as [number, number][],
+        isKey: true,
+        score: 38,
+        alpha: 1,
+      },
+      {
+        id: "rust",
+        lang: "rust",
+        pts: [{ x: 120, y: 180 }, { x: 260, y: 160 }, { x: 340, y: 150 }],
+        rawPts: [[720, 74], [1000, 79], [1300, 81]] as [number, number][],
+        isKey: true,
+        score: 81,
+        alpha: 1,
+      },
+    ]
+    const warm = [
+      {
+        id: "java",
+        lang: "java",
+        pts: [{ x: 100, y: 260 }, { x: 190, y: 240 }, { x: 280, y: 230 }],
+        rawPts: [[700, 62], [950, 65], [1200, 68]] as [number, number][],
+        isKey: true,
+        score: 68,
+        alpha: 1,
+      },
+      {
+        id: "rust",
+        lang: "rust",
+        pts: [{ x: 120, y: 180 }, { x: 260, y: 160 }, { x: 340, y: 150 }],
+        rawPts: [[720, 74], [1000, 79], [1300, 81]] as [number, number][],
+        isKey: true,
+        score: 81,
+        alpha: 1,
+      },
+    ]
+
+    const fwdTracks = buildCurveAnimTracks(cold, warm)
+    const fwdDisp = maxTrackDisplacement(fwdTracks)
+    assert.ok(fwdDisp.maxPx > 130, `expected >130px full displacement, got ${fwdDisp.maxPx}`)
+    const fullDur = computeReversibleDuration(fwdDisp.maxPx, fwdDisp.maxAlpha, fwdDisp.maxPx, false)
+    assert.equal(fullDur, 240)
+
+    // Frame 0 must equal starting Cold coordinates with zero flash to destination,
+    // and stationary AOT curves (rust) must reuse the exact same object reference across frames.
+    const frame0 = evalCurveAnimTracks(fwdTracks, 0)
+    const java0 = frame0.find(c => c.id === "java")!
+    assert.ok(Math.abs(java0.pts[0]!.y - 400) < 1e-9)
+    const rust0 = frame0.find(c => c.id === "rust")!
+    const rustMid = evalCurveAnimTracks(fwdTracks, easeOutCubic(0.2)).find(c => c.id === "rust")!
+    assert.equal(rust0, rustMid, "stationary AOT curves should preserve object identity across animation frames")
+
+    // Interrupt at 20% raw time (~48.8% eased) and reverse back to Cold
+    const midFrame = evalCurveAnimTracks(fwdTracks, easeOutCubic(0.2))
+    const midJavaY0 = midFrame.find(c => c.id === "java")!.pts[0]!.y
+    assert.ok(midJavaY0 < 400 && midJavaY0 > 260)
+
+    const revTracks = buildCurveAnimTracks(midFrame, cold)
+    const revDisp = maxTrackDisplacement(revTracks)
+    assert.ok(revDisp.maxPx < fwdDisp.maxPx, "mid-flight reversal displacement must be smaller than full")
+    const revDur = computeReversibleDuration(revDisp.maxPx, revDisp.maxAlpha, fwdDisp.maxPx, true)
+    assert.ok(revDur >= 85 && revDur < fullDur, `expected proportional reversal duration < ${fullDur}, got ${revDur}`)
+
+    // Reversal frame 0 must match exact mid-flight position with zero jump, then end at Cold
+    const rev0 = evalCurveAnimTracks(revTracks, 0).find(c => c.id === "java")!
+    assert.ok(Math.abs(rev0.pts[0]!.y - midJavaY0) < 1e-6, "reversal frame 0 must not jump")
+    const revEnd = evalCurveAnimTracks(revTracks, 1).find(c => c.id === "java")!
+    assert.ok(Math.abs(revEnd.pts[0]!.y - 400) < 1e-6, "reversal frame 1 must settle at Cold")
+
+    // Zero displacement settles immediately
+    const noopTracks = buildCurveAnimTracks(cold, cold)
+    const noopDisp = maxTrackDisplacement(noopTracks)
+    assert.equal(computeReversibleDuration(noopDisp.maxPx, noopDisp.maxAlpha, fwdDisp.maxPx, false), 0)
+    assert.equal(polylinePathD([{ x: 10.24, y: 20.56 }, { x: 30, y: 40 }]), "M10.2,20.6L30.0,40.0")
+  })
+
+  it("caches curved plot layouts accurately by geometry and evicts LRU entries past capacity", () => {
+    const cache = createCurvedLayoutCache(2)
+    const rust = langById.get("rust")!
+    const java = langById.get("java")!
+    const baseOpts = {
+      curves: [
+        { lang: rust, pts: [{ x: 200, y: 120 }, { x: 340, y: 100 }], rawPts: [[800, 82], [1200, 86]] as [number, number][], score: 82 },
+        { lang: java, pts: [{ x: 220, y: 360 }, { x: 360, y: 330 }], rawPts: [[850, 42], [1250, 48]] as [number, number][], score: 42 },
+      ],
+      bounds: { xMin: 56, xMax: 1280, yMin: 18, yMax: 560 },
+      phone: false,
+      xBetterHigh: false,
+      yBetterHigh: true,
+      zoomFactor: 1,
+      showIdeal: false,
+      includeScore: true,
+    }
+    assert.equal(cache.peek(baseOpts), null)
+    const first = cache.get(baseOpts)
+    assert.equal(cache.peek(baseOpts), first, "identical inputs must hit layout cache")
+    assert.equal(cache.size(), 1)
+
+    const warmOpts = {
+      ...baseOpts,
+      curves: [
+        baseOpts.curves[0]!,
+        { lang: java, pts: [{ x: 220, y: 220 }, { x: 360, y: 200 }], rawPts: [[850, 68], [1250, 72]] as [number, number][], score: 68 },
+      ],
+    }
+    const second = cache.get(warmOpts)
+    assert.notEqual(second, first)
+    assert.equal(cache.size(), 2)
+    // Touch first so second becomes LRU, then insert third
+    assert.equal(cache.peek(baseOpts), first)
+    const third = cache.get({ ...baseOpts, includeScore: false })
+    assert.notEqual(third, first)
+    assert.equal(cache.size(), 2)
+    assert.equal(cache.peek(baseOpts), first, "recently touched Cold layout must remain cached")
+    assert.equal(cache.peek(warmOpts), null, "LRU entry must be evicted past capacity")
   })
 })

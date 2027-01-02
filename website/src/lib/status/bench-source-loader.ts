@@ -19,8 +19,19 @@ const CODE_EXT_RE = /\.(rs|c|cc|cpp|cxx|h|hpp|go|zig|nim|py|js|mjs|ts|java|kt|cs
 const ENTRY_NAME_RE = /(main|server|app|index|program|handler|benchmark|http|web)/i
 
 const langBundleCache = new Map<string, Promise<Record<string, string> | null>>()
+const langBundleDataCache = new Map<string, Record<string, string>>()
+const attemptedPrefetchLangs = new Set<string>()
 const resolvedCache = new Map<string, LoadedSource>()
 const rawFileCache = new Map<string, string>()
+
+function sourceCacheKey(opts: {
+  langId: string
+  variant: string
+  sourceFile?: string
+  codeUrl?: string
+}): string {
+  return `${opts.langId}|${opts.sourceFile ?? ''}|${opts.codeUrl ?? ''}|${opts.variant}`
+}
 
 export async function fetchRawText(url: string): Promise<string> {
   const cached = rawFileCache.get(url)
@@ -44,7 +55,9 @@ async function loadLangBundle(langId: string): Promise<Record<string, string> | 
         langBundleCache.delete(key)
         return null
       }
-      return (await res.json()) as Record<string, string>
+      const data = (await res.json()) as Record<string, string>
+      langBundleDataCache.set(key, data)
+      return data
     } catch {
       langBundleCache.delete(key)
       return null
@@ -52,6 +65,38 @@ async function loadLangBundle(langId: string): Promise<Record<string, string> | 
   })()
   langBundleCache.set(key, promise)
   return promise
+}
+
+/// Silently warm a language's local source bundle on hover/pointerdown so clicking a dot renders code immediately.
+/// Attempts at most once per language on silent prefetch so offline hover never loops; explicit clicks still retry via `loadBenchmarkSource`.
+export function prefetchLangBundle(langId: string): void {
+  const key = langId.trim()
+  if (!key || key === 'disp-ideal') return
+  if (attemptedPrefetchLangs.has(key) || langBundleDataCache.has(key) || langBundleCache.has(key)) return
+  attemptedPrefetchLangs.add(key)
+  void loadLangBundle(key)
+}
+
+/// Synchronous cache read so DotInspectorModal renders already-prefetched code on frame 0 without a loading flash.
+export function peekBenchmarkSource(opts: {
+  langId: string
+  variant: string
+  sourceFile?: string
+  codeUrl?: string
+}): LoadedSource | null {
+  const key = sourceCacheKey(opts)
+  const hit = resolvedCache.get(key)
+  if (hit) return hit
+  if (opts.sourceFile) {
+    const bundle = langBundleDataCache.get(opts.langId.trim())
+    const localCode = bundle?.[opts.sourceFile]
+    if (localCode != null) {
+      const res: LoadedSource = { filename: opts.sourceFile, code: localCode }
+      resolvedCache.set(key, res)
+      return res
+    }
+  }
+  return null
 }
 
 async function listGitHubFiles(apiUrl: string, depth = 0): Promise<RepoFile[]> {
@@ -92,8 +137,8 @@ export async function loadBenchmarkSource(opts: {
   sourceFile?: string
   codeUrl?: string
 }): Promise<LoadedSource> {
-  const key = `${opts.langId}|${opts.sourceFile ?? ''}|${opts.codeUrl ?? ''}|${opts.variant}`
-  const hit = resolvedCache.get(key)
+  const key = sourceCacheKey(opts)
+  const hit = peekBenchmarkSource(opts)
   if (hit) return hit
 
   try {
