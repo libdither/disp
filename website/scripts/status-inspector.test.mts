@@ -30,6 +30,8 @@ import {
   isUnitZoom,
   panZoomWindow,
   recordPointerMove,
+  resolveActiveDotIdx,
+  stepPlotSelectionDot,
   suppressPointerPreview,
   toCommittedZoom,
   zoomFactorOf,
@@ -1185,5 +1187,19 @@ describe("zoom-state live window math and sheet transform", () => {
     // 3. Real pointer motion (>= 2 px) restores hover preview
     ps = recordPointerMove(ps, 506, 302)
     assert.equal(acceptsPointerPreview(ps), true)
+  })
+
+  it("commits hovered language and dot index atomically on keyboard step and never bleeds dot index across languages", () => {
+    const pinnedRust = { langId: "rust", dotIdx: 1 }
+    // Hovering Python's curve (without a specific dot) must NOT inherit Rust's dotIdx=1
+    assert.equal(resolveActiveDotIdx("python", 4, pinnedRust, { langId: "python", dotIdx: null }), 3)
+    // Hovering Python dot 0 resolves to 0
+    const curPythonDot = resolveActiveDotIdx("python", 4, pinnedRust, { langId: "python", dotIdx: 0 })
+    assert.equal(curPythonDot, 0)
+    // Pressing ArrowRight while hovering Python dot 0 commits Python dot 1 atomically
+    const stepped = stepPlotSelectionDot("python", 4, curPythonDot, 1)
+    assert.deepEqual(stepped, { langId: "python", dotIdx: 1 })
+    // After transient hover clears, the committed selection stays on Python dot 1 (never reverts to Rust)
+    assert.equal(resolveActiveDotIdx(stepped!.langId, 4, stepped!, null), 1)
   })
 })

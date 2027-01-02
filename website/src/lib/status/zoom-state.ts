@@ -130,3 +130,42 @@ export function recordPointerMove(state: PointerPreviewState, x: number, y: numb
 export function acceptsPointerPreview(state: PointerPreviewState): boolean {
   return state.source === 'pointer'
 }
+
+export interface PlotSelection {
+  langId: string
+  dotIdx: number | null
+}
+
+/// Resolve the active dot index for `focusLangId` without ever bleeding a different pinned
+/// language's dot index onto a transiently hovered curve.
+export function resolveActiveDotIdx(
+  focusLangId: string,
+  dotCount: number,
+  selection: PlotSelection,
+  pointerHover: PlotSelection | null,
+): number {
+  if (dotCount <= 0) return 0
+  const clampIdx = (i: number) => Math.max(0, Math.min(dotCount - 1, i))
+  if (pointerHover && pointerHover.langId === focusLangId) {
+    if (pointerHover.dotIdx != null) return clampIdx(pointerHover.dotIdx)
+    if (selection.langId === focusLangId && selection.dotIdx != null) return clampIdx(selection.dotIdx)
+    return dotCount - 1
+  }
+  if (selection.langId === focusLangId && selection.dotIdx != null) {
+    return clampIdx(selection.dotIdx)
+  }
+  return dotCount - 1
+}
+
+/// Atomically step the focused curve's dot by `delta`, committing both language and dot index
+/// together so clearing transient hover can never land the stepped index on another language.
+export function stepPlotSelectionDot(
+  focusLangId: string,
+  dotCount: number,
+  currentDotIdx: number,
+  delta: number,
+): PlotSelection | null {
+  if (dotCount <= 1) return null
+  const next = Math.max(0, Math.min(dotCount - 1, currentDotIdx + delta))
+  return { langId: focusLangId, dotIdx: next }
+}
